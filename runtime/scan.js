@@ -24,7 +24,7 @@ export function scanFrame(list, comp, out = [], M = I3, op = 1, clips = [], scen
       out.push({ k: "t", id: o.id ?? null, tx: text, ink: o.spans?.[0]?.color ?? o.color ?? "#000", b: rb(b), a: r2(a), v: clipShare(b, clips), px: r2((b[3] - b[1]) / 0.96), sc: scene, ...(o.decor ? { d: 1 } : {}), ...(bright < 1 ? { br: r2(bright) } : {}), ...(gblur + (o.blur ?? 0) > 0.05 ? { gb: r2(gblur + (o.blur ?? 0)) } : {}) });
     } else if (o.op === "rect") {
       const b = box(m, o.x, o.y, o.x + o.w, o.y + o.h);
-      out.push({ k: "r", id: o.id ?? null, c: o.color ?? null, b: rb(b), a: r2(a), v: clipShare(b, clips), sc: scene });
+      out.push({ k: "r", id: o.id ?? null, c: o.color ?? null, b: rb(b), a: r2(a), v: clipShare(b, clips), sc: scene, ...(bright < 1 ? { br: r2(bright) } : {}), ...(gblur > 0.05 ? { gb: r2(gblur) } : {}) });
     } else if (o.op === "image") {
       const b = box(m, o.x, o.y, o.x + o.w, o.y + o.h);
       out.push({ k: "i", id: String(o.key ?? "img"), b: rb(b), a: r2(a), v: clipShare(b, clips), sc: scene });

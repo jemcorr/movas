@@ -108,13 +108,15 @@ const landedFrame = (rows: Map<number, Item[]>, id: string, tx: string, from: nu
   for (let f = from; f < to; f++) {
     const items = rows.get(f); if (!items) continue;
     const idx = items.findIndex((x) => x.k === "t" && (x.id === id || (x.id?.startsWith(`${id}.`) ?? false) || (!x.id && x.tx && stem(x.tx).length >= 3 && want.startsWith(stem(x.tx)))));
-    if (idx >= 0 && items[idx].a >= 0.9) { best = { f, it: items[idx], idx }; if (f >= from + 12) break; }
+    // Facts are read where the line is in focus: a later frame may dim or blur it under another element.
+    if (idx >= 0 && items[idx].a >= 0.9 && (items[idx].br ?? 1) * items[idx].a >= 0.35 && (items[idx].gb ?? 0) <= 3) { best = { f, it: items[idx], idx }; if (f >= from + 12) break; }
   }
   return best;
 };
 const containers = (items: Item[], idx: number) => {
   const t = items[idx]; const out: Item[] = [];
-  for (let j = idx - 1; j >= 0; j--) { const o = items[j]; if (o.k === "r" && (parseCss(o.c)?.[3] ?? 1) > 0.3 && inside(o.b, t.b, 4)) out.push(o); }
+  // A box dimmed or blurred out of focus (the same bounds as readable text above) is backdrop, not the text's own box.
+  for (let j = idx - 1; j >= 0; j--) { const o = items[j]; if (o.k === "r" && (parseCss(o.c)?.[3] ?? 1) > 0.3 && (o.br ?? 1) * o.a >= 0.35 && (o.gb ?? 0) <= 3 && inside(o.b, t.b, 4)) out.push(o); }
   return out.sort((a, b) => area(a.b) - area(b.b));
 };
 const drawnFacts = (rows: Map<number, Item[]>, r: Row, W: number, H: number, sceneEnd: number) => {

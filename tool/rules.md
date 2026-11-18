@@ -56,7 +56,7 @@ A link anywhere else is an error, and so is a term that reads as a link but has 
 - One row per scene, `verb=scene`: `words_cut jitter_elements spikes group_snap flow_jitter`.
 - One row for the film, `verb=film`: `clip_samples silence_s cue_lag_frames bed_off_ms`.
 
-`drawn.boxed` is 1 when the text sits on its own filled box no larger than 6 times the text's area, and 0 otherwise. `drawn.inPanel` is true when the text is drawn inside a panel.
+`drawn.boxed` is 1 when the text sits on its own filled box no larger than 6 times the text's area, and 0 otherwise. Drawn facts are read on a frame where the line is in focus, and a box dimmed or blurred past the readable bounds is backdrop, not the text's own box. `drawn.inPanel` is true when the text is drawn inside a panel.
 
 `drawn.text~/re/` reads the words a line shows over time. When it selects a line, `first` and `last` are the moments those words hold. That is how a rule reads a label at a moment.
 
