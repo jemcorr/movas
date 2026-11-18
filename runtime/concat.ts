@@ -153,8 +153,13 @@ export async function joinChunks(paths: string[], out: string): Promise<{ frames
   const key0 = descKey(c0.stsd);
   for (const c of chunks) {
     if (!same(descKey(c.stsd), key0)) throw new Error("chunks do not share one sample description");
-    if (c.mdhdTs !== c0.mdhdTs || c.mediaTime !== c0.mediaTime) throw new Error("chunks do not share timescale and edit");
+    if (c.mdhdTs !== c0.mdhdTs) throw new Error("chunks do not share timescale");
+    if (c.mediaTime < 0) throw new Error("negative edit");
   }
+  // x264 gives a chunk of one frame no reorder delay (edit 0) where longer chunks start at the B-frame delay. The concat
+  // demuxer loses that delay at the join (a 180-frame range lasted 178 frames). One edit at the largest delay, with each
+  // chunk's composition offsets raised by the difference, keeps every frame at its own time. Equal edits leave all as before.
+  const editTime = Math.max(...chunks.map((c) => c.mediaTime));
   const ps = paramSets(c0.stsd);
   const d0 = c0.deltas.reduce((a, b) => a + b, 0), b0 = c0.samples.reduce((a, x) => a + x.length, 0);
   const firstBitRate = Number((BigInt(b0) * 8n * BigInt(c0.mdhdTs) * 2n + BigInt(d0)) / (2n * BigInt(d0))); // av_rescale(data_size, time_scale * 8, duration)
@@ -167,7 +172,7 @@ export async function joinChunks(paths: string[], out: string): Promise<{ frames
     const smp = withParamSets(c.samples, ps);
     for (let i = 0; i < smp.length; i++) {
       if (c.sync.has(i)) sync.push(total + i + 1);
-      media.push(shift + d); d += c.deltas[i]; cts.push(c.cts[i]); sizes.push(smp[i].length); data.push(smp[i]);
+      media.push(shift + d); d += c.deltas[i]; cts.push(c.cts[i] + editTime - c.mediaTime); sizes.push(smp[i].length); data.push(smp[i]);
     }
     total += smp.length;
     // The file's duration as the demuxer reads it: the edit's segment, in the movie time scale. mvhd keeps one 1 ms longer on partial chunks.
@@ -187,7 +192,7 @@ export async function joinChunks(paths: string[], out: string): Promise<{ frames
       w.bytes(patched(patched(c0.mvhd, 20, ts), 24, seg)); // mvhd time scale and duration: the movie uses the track's scale, so the edit needs no rounding
       w.box("trak", () => {
         w.bytes(patched(c0.tkhd, 28, seg)); // tkhd duration, in the movie time scale
-        w.box("edts", () => w.box("elst", () => { w.u32(0); w.u32(1); w.u32(seg); w.i32(c0.mediaTime); w.u32(0x10000); }));
+        w.box("edts", () => w.box("elst", () => { w.u32(0); w.u32(1); w.u32(seg); w.i32(editTime); w.u32(0x10000); }));
         w.box("mdia", () => {
           w.bytes(patched(c0.mdhd, 24, mediaDur));
           w.bytes(c0.hdlr);
