@@ -1260,7 +1260,7 @@ const handReport = async (ctx: DoCtx, preview: boolean): Promise<number> => {
   if (notes.length) out.push(`  note: ${notes.join("; ")}`);
   if (frame1) out.push(`  ${frame1}`);
   if (prev) out.push(...prev);
-  out.push("  undo: hand edits have no do undo. ./movas undo restores film/ from the last saved version and leaves programs/ unchanged.");
+  out.push("  undo: hand edits have no do undo. ./movas undo restores film/, film/programs included, from the last saved version.");
   const R = costSentences(cost);
   if (md?.newValidated) R.push(`${md.newValidated} new meaning-rule misses: ${md.lines[1]?.replace(/^NEW rule /, "") ?? ""}.`);
   if (newD.length === 0 && newW.length === 0 && !md?.newValidated) R.push("Checks clean.");
