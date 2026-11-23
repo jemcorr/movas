@@ -912,3 +912,9 @@ At the smoke test the gate of A25 measures its share on movas and on at least on
 The choice holds for every arm alike, and it is recorded with the measured shares before the first counted run. In both cases everything that the benchmark installs lives under the benchmark's folder or in a run's own `HOME`, and it is moved to the Trash at teardown.
 
 Reason: owner ruling of 2026-11-23. A25 allowed a sandbox cost of up to 125% in every wall and render time. Over 110% on a measured arm, the account replaces the sandbox. The account keeps the tools out of the owner's files through file permissions. It does not block the network, and it does not hold a run's writes to that run's folders.
+
+### A34. 2026-11-23. The mode of A33 is decided on three paired rounds (A33, A25)
+
+For the decision of A33 only, each measured arm's share is the median of three time-paired rounds. A round is one preview render inside the sandbox and one outside, back to back, in alternating order (inside first in rounds 1 and 3, outside first in round 2), one render at a time under the render lock. Every round is recorded. The 110% bar of A33 applies to the median. A25's per-arm gate share of 125% is unchanged and may still use one pair.
+
+Reason: owner ruling of 2026-11-23. Earlier movas work saw wall times drift by about 7% within one session, so one pair can put a true share near 110% on either side of the bar. Brief section 9, point 10, is closed by this amendment.
