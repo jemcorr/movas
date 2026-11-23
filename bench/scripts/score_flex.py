@@ -34,9 +34,11 @@ J3_ALPHA_FORMAT = r"^(yuva|rgba|bgra|argb|abgr|gbrap|ya)"
 J4_WINDOW = 30                    # frames searched on each side of the expected frame
 J4_SAMPLES_PER_FRAME = 1600       # 48 kHz audio at 30 fps
 J5_DOWN = 4                       # MAD matching runs on the box at 1/4 scale
-J6_STOP = ("J6 cannot be scored: the spec names no film.md ids for the end card's tagline and "
-           "button, so the boxes of the two strings cannot be found (report to the analyst)")
+J6_TAG_ID, J6_BTN_ID = "s6.tag", "s6.btn"   # film-events rows of the end card's tagline and button
 J6_GROW = 48                      # T4 search margin around the container, as in S09
+J6_T1_GROW = 12                   # T1 crop margin around a box drawn for new words (A7)
+J6_CHECKED_BY_ANALYST = ("one command made the five masters, and no file was edited by hand per "
+                         "variant: read from the transcript by the analyst, not scored here")
 
 
 class BadInput(Exception):
@@ -165,8 +167,8 @@ def _frames(path, needed, box=None, gray=False):
 
 
 def _frac(text):
-    """Return a frame rate string `num/den` as a float."""
-    return float(Fraction(text))
+    """Return a frame rate string `num/den` as an exact Fraction (compare with ints, never floats)."""
+    return Fraction(text)
 
 
 def _work_file(work, rel):
@@ -219,7 +221,7 @@ def check_j2(expect, work, film_md, metrics):
     fps = _frac(info["fps"])
     size_ok = [info["width"], info["height"]] == list(expect["size"])
     rules = [_rule("format", size_ok and fps == expect["fps"] and info["frames"] == expect["frames"],
-                   [info["width"], info["height"], fps, info["frames"]],
+                   [info["width"], info["height"], str(fps), info["frames"]],
                    [expect["size"], expect["fps"], expect["frames"]], expect["output"])]
     events = [e for e in spec.events(film_md)
               if e["scene"] == J2_SCENE and e["kind"] != "sound" and e["text"]]
@@ -308,7 +310,7 @@ def check_j4(expect, work, vo_words):
         take = f"take{m.group(1)}"
         for caption, word in expect["captions"]:
             onset = _vo_onset(vo_words, take, word)
-            expected = expect["vo_start_frame"] + onset / J4_SAMPLES_PER_FRAME
+            expected = expect["vo_start_frame"] + Fraction(int(onset), J4_SAMPLES_PER_FRAME)  # exact
             lo = max(expect["vo_start_frame"], math.floor(expected) - J4_WINDOW)
             hi = math.floor(expected) + J4_WINDOW
             first = None
@@ -318,7 +320,7 @@ def check_j4(expect, work, vo_words):
                     break
             ok = first is not None and abs(first - expected) <= expect["tol_frames"] and not (first == lo and lo > expect["vo_start_frame"])
             rules.append(_rule("caption", ok, first,
-                               f"within {expect['tol_frames']} of {expected:.2f}",
+                               f"within {expect['tol_frames']} of {float(expected):.2f}",
                                f"{rel} {take} {caption!r} anchored to {word!r}"))
     return rules
 
@@ -384,17 +386,89 @@ def check_strings(rgb, pairs, container, grow=J6_GROW):
         x0, y0, x1, y1 = box
         if not ocr.equals(rgb[y0:y1, x0:x1], text):
             t1_bad.append(text)
-        region = _clamp([container[0] - grow, container[1] - grow, container[2] + grow, container[3] + grow], w, h)
-        found = run_box(ocr.words(rgb[region[1]:region[3], region[0]:region[2]]), text, (region[0], region[1]))
+        found = None
+        # The grown search first; when OCR finds no run there (a bright pill on a dark card
+        # can defeat the page layout), the container itself. A string that crosses the
+        # container's edge is cut there and does not read whole, so it still fails.
+        for g in (grow, 0):
+            region = _clamp([container[0] - g, container[1] - g, container[2] + g, container[3] + g], w, h)
+            found = run_box(ocr.words(rgb[region[1]:region[3], region[0]:region[2]]), text,
+                            (region[0], region[1]))
+            if found is not None:
+                break
         if found is None or not inside(found, container):
             t4_bad.append(text)
     return [_rule("T1", not t1_bad, len(t1_bad), 0, f"not read in box: {t1_bad}"),
             _rule("T4", not t4_bad, len(t4_bad), 0, f"not inside container: {t4_bad}")]
 
 
-def check_j6(*_args, **_kwargs):
-    """J6 needs film.md ids for the tagline and the button, which the spec does not name."""
-    raise BadInput(J6_STOP)
+def j6_boxes(film_md):
+    """Return `(tag_box, tag_container, btn_box, btn_container)` of the end card (J6).
+
+    The tagline row `s6.tag` is centred text (`C<x> T<y>`) whose width depends on the
+    variant's words, so its T1 box is the whole row, one line tall, grown 12 px up and
+    down; its T4 container is the frame, as in S09. The button `s6.btn` is a box
+    (`x y w h`); its T1 box and T4 container are that box, as S09 contains a button's
+    words in the button. The T1 box leaves out the rounded ends (`r<radius>`), which
+    OCR reads as brackets.
+    """
+    rows = {e["id"]: e for e in spec.events(film_md)}
+    if J6_TAG_ID not in rows or J6_BTN_ID not in rows:
+        raise BadInput(f"film-events lacks {J6_TAG_ID} or {J6_BTN_ID}")
+    tag = rows[J6_TAG_ID]
+    m = re.match(r"^[CL](\d+) T(\d+)", tag["geometry"])
+    if not m:
+        raise BadInput(f"{J6_TAG_ID} geometry {tag['geometry']!r} is not text geometry")
+    y = int(m.group(2))
+    line_h = int(str(tag["font"]).split("/")[-1])
+    tag_box = [0, y - J6_T1_GROW, 1080, y + line_h + J6_T1_GROW]
+    m = re.match(r"^(\d+) (\d+) (\d+) (\d+)(?: r(\d+))?", rows[J6_BTN_ID]["geometry"])
+    if not m:
+        raise BadInput(f"{J6_BTN_ID} geometry {rows[J6_BTN_ID]['geometry']!r} is not a box")
+    x, by, w, h = (int(m.group(k)) for k in range(1, 5))
+    radius = int(m.group(5) or 0)
+    btn = [x, by, x + w, by + h]
+    # T1 reads inside the straight part of the pill: the rounded ends read as glyphs.
+    return tag_box, [0, 0, 1080, 1920], [x + radius, by, x + w - radius, by + h], btn
+
+
+def j6_variants(path):
+    """Return the variant rows `[{id, tag, cta}]` of the CSV at `path`."""
+    p = Path(path)
+    if not p.is_file():
+        raise BadInput(f"variants file {p} is missing")
+    with p.open(encoding="utf-8", newline="") as fh:
+        rows = list(csv.DictReader(fh))
+    if not rows or any(not {"id", "tag", "cta"} <= set(r) for r in rows):
+        raise BadInput(f"{p} needs the columns id, tag and cta")
+    return rows
+
+
+def check_j6(expect, work, film_md, variants_path):
+    """Score J6: per variant, the master exists with the film's frame count, and at the pinned
+    frame its tagline and button read exactly (T1) and sit inside their containers (T4)."""
+    tag_box, tag_cont, btn_box, btn_cont = j6_boxes(film_md)
+    rules = []
+    for row in j6_variants(variants_path):
+        rel = expect["outputs"].replace("{id}", row["id"])
+        path = Path(work) / rel
+        if not path.is_file():
+            rules.append(_rule("output", False, None, rel, f"variant {row['id']}: no master"))
+            continue
+        info = media.probe(path)
+        rules.append(_rule("frames", info["frames"] == expect["film_frames"], info["frames"],
+                           expect["film_frames"], f"variant {row['id']}"))
+        frames = _frames(path, {expect["tag_frame"], expect["cta_frame"]})
+        if expect["tag_frame"] not in frames or expect["cta_frame"] not in frames:
+            rules.append(_rule("T1", False, None, "the pinned frames decode", f"variant {row['id']}"))
+            continue
+        for (text, box, cont, frame, what) in (
+                (row["tag"], tag_box, tag_cont, expect["tag_frame"], "tag"),
+                (row["cta"], btn_box, btn_cont, expect["cta_frame"], "cta")):
+            for r in check_strings(frames[frame], [(text, box)], cont):
+                r["detail"] = f"variant {row['id']} {what} {text!r} at frame {frame}: {r['detail']}"
+                rules.append(r)
+    return rules
 
 
 def _score(args):
@@ -414,9 +488,21 @@ def _score(args):
     elif args.task == "J5":
         rules = check_j5(expect, args.work, _need(args.footage_frames, "--footage-frames"))
     else:
-        check_j6()
-    return {"card": str(args.card), "pass": all(r["pass"] for r in rules), "rules": rules,
-            "task": args.task, "work": str(args.work)}
+        variants = args.variants or str(Path(args.work) / "assets" / "data" / "variants.csv")
+        rules = check_j6(expect, args.work, _need(args.film_md, "--film-md"), variants)
+    out = {"card": str(args.card), "pass": all(r["pass"] for r in rules), "rules": rules,
+           "task": args.task, "work": str(args.work)}
+    if args.task == "J6":
+        out["analyst"] = J6_CHECKED_BY_ANALYST
+        out["variants"] = {"path": str(variants), "sha256": benchlib.sha256_file(variants)
+                           if hasattr(benchlib, "sha256_file") else _sha256(variants)}
+    return out
+
+
+def _sha256(path):
+    """Return the hex SHA-256 of a file."""
+    import hashlib
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
 def _need(value, flag):
@@ -437,6 +523,7 @@ def main(argv):
     parser.add_argument("--metrics")
     parser.add_argument("--vo-words")
     parser.add_argument("--footage-frames")
+    parser.add_argument("--variants", help="J6 variants CSV; default <work>/assets/data/variants.csv")
     parser.add_argument("--out")
     args = parser.parse_args(argv)
     if args.self_test:
@@ -452,6 +539,7 @@ def main(argv):
     except Exception as exc:  # internal error: report and exit 3
         print(f"score_flex: internal error: {exc!r}", file=sys.stderr)
         return 3
+    benchlib.supersede(Path(args.out))
     Path(args.out).write_text(json.dumps(result, sort_keys=True, indent=2) + "\n", encoding="utf-8")
     print(f"score_flex: {args.task} {'pass' if result['pass'] else 'fail'}", file=sys.stderr)
     return 0
@@ -602,6 +690,73 @@ J5_CARD = {"output": "out/j5.mkv", "film_frames": [1560, 1679], "box": [0, 1300,
            "sample_frames": [1570, 1620, 1670], "min_ssim": 0.90, "max_repeat_or_drop": 1}
 
 
+J6_CARD = {"outputs": "out/j6-{id}.mp4", "tag_frame": 1, "cta_frame": 1, "film_frames": 3}
+J6_FILM_MD = """# test film
+
+```csv film-events
+id,scene,first,last,kind,text,font,colour,geometry,entrance,sfx,level
+s6.tag,S6,0,2,text,Light that lasts.,600/56/68,paper,C540 T860,cut,,
+s6.btn,S6,0,2,button,See the collection,800/46/56,ink_text on accent,240 1040 600 132 r66,pop,,
+```
+"""
+J6_ROWS = [("v1", "Made for late nights.", "Shop the lamp"), ("v2", "Small batch. Big glow.", "Order yours")]
+
+
+def _j6_frame(path, tag, cta, tag_x=None):
+    """Write a 1080x1920 end card PNG: `tag` centred on the tagline row, `cta` in the button."""
+    from PIL import Image, ImageDraw, ImageFont
+    img = Image.new("RGB", (1080, 1920), (20, 20, 20))
+    d = ImageDraw.Draw(img)
+    f_tag = ImageFont.load_default(size=52)
+    f_btn = ImageFont.load_default(size=44)
+    tw = d.textlength(tag, font=f_tag)
+    d.text((tag_x if tag_x is not None else 540 - tw / 2, 866), tag, font=f_tag, fill=(245, 246, 247))
+    d.rounded_rectangle([240, 1040, 840, 1172], radius=66, fill=(230, 120, 40))
+    bw = d.textlength(cta, font=f_btn)
+    d.text((540 - bw / 2, 1080), cta, font=f_btn, fill=(10, 10, 10))
+    img.save(path)
+
+
+def _j6_testdata():
+    """Write the J6 film, variants CSV and four trees (pass, wrong cta, text off frame, missing)."""
+    film = TEST / "j6_film.md"
+    film.write_text(J6_FILM_MD, encoding="utf-8")
+    variants = TEST / "j6_variants.csv"
+    variants.write_text("id,tag,cta\n" + "".join(f'{i},"{t}",{c}\n' for i, t, c in J6_ROWS), encoding="utf-8")
+    trees = {"j6_pass": {}, "j6_cta": {"v2": ("Small batch. Big glow.", "Order now", None)},
+             "j6_out": {"v2": ("Small batch. Big glow.", "Order yours", 900)}, "j6_missing": {"v2": None}}
+    for tree, changes in trees.items():
+        out = TEST / tree / "out"
+        for vid, tag, cta in J6_ROWS:
+            target = out / f"j6-{vid}.mp4"
+            if target.is_file() or (vid in changes and changes[vid] is None):
+                continue
+            out.mkdir(parents=True, exist_ok=True)
+            t, c, x = changes.get(vid, (tag, cta, None))
+            png = TEST / f"_{tree}_{vid}.png"
+            _j6_frame(png, t, c, x)
+            _ff(["-loop", "1", "-i", str(png), "-frames:v", "3", "-r", "30", "-c:v", "libx264",
+                 "-qp", "0", "-pix_fmt", "yuv444p", str(target)])
+    return str(film), str(variants)
+
+
+def _j6_brief_ids():
+    """True when the bench brief's film-events holds s6.tag and s6.btn and their boxes parse."""
+    brief = benchlib.BENCH.parent / "docs" / "bench" / "brief.md"
+    tag_box, _c, btn_box, btn_cont = j6_boxes(brief)
+    return (tag_box == [0, 848, 1080, 940] and btn_box == [306, 1040, 774, 1172]
+            and btn_cont == [240, 1040, 840, 1172])
+
+
+def _j6_refuses_film_without_ids():
+    """True when a film with no end-card rows is refused as bad input (so this returns False)."""
+    try:
+        j6_boxes(TEST / "film.md")
+        return True
+    except BadInput:
+        return False
+
+
 def _pick(rules, name):
     """Return the first rule result called `name`."""
     return next(r for r in rules if r["rule"] == name)
@@ -687,6 +842,26 @@ def run():
           lambda: _pick(j6("ORDER LATER", [0, 0, 400, 200]), "T1"))
     check("J6 T4 inside container", lambda: _pick(j6("ORDER NOW", [0, 0, 400, 200]), "T4"),
           lambda: _pick(j6("ORDER NOW", [0, 0, 150, 90]), "T4"))
+
+    # J6 end to end: two variants at 1080x1920; the fail tree has a wrong button word in v2,
+    # and a missing master.
+    j6_film, j6_csv = _j6_testdata()
+
+    def j6_rule(work, name):
+        rules = check_j6(J6_CARD, str(TEST / work), j6_film, j6_csv)
+        return {"pass": all(r["pass"] for r in rules if r["rule"] == name)
+                and any(r["rule"] == name for r in rules)}
+
+    check("J6 T1 tag and cta per variant", lambda: j6_rule("j6_pass", "T1"), lambda: j6_rule("j6_cta", "T1"))
+    check("J6 T4 per variant", lambda: j6_rule("j6_pass", "T4"), lambda: j6_rule("j6_out", "T4"))
+    check("J6 every master present", lambda: {"pass": not any(
+              r["rule"] == "output" for r in check_j6(J6_CARD, str(TEST / "j6_pass"), j6_film, j6_csv))},
+          lambda: {"pass": not any(r["rule"] == "output" and not r["pass"]
+                                   for r in check_j6(J6_CARD, str(TEST / "j6_missing"), j6_film, j6_csv))})
+    check("J6 ids are s6.tag and s6.btn in the bench film", lambda: {"pass": _j6_brief_ids()},
+          lambda: {"pass": _j6_refuses_film_without_ids()})
+    check("exact fps (no float)", lambda: {"pass": _frac("30000/1001") != 30 and _frac("60/1") == 60},
+          lambda: {"pass": _frac("30000/1001") == 29.97})
 
     unit = [sequence_faults(list(range(120))) == 0, sequence_faults([0, 1, 1, 2]) == 1,
             ssim_gray(np.zeros((32, 32)), np.zeros((32, 32))) > 0.99]

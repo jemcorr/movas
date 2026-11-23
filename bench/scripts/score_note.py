@@ -2,16 +2,30 @@
 """Rules of rubric 3.2 for one note run (harness S10).
 
 Run from `scripts/`:
-  uv run score_note.py --note N1 --video V --reference R --notes-md M --film-md F --arm-json A
+  uv run score_note.py --note N1 --video V --reference R --notes-md M --film-md F --arm-json A [--out O]
   uv run score_note.py --note F1 --video V --reference R --notes-md M --film-md F --arm-json A
-      --preview P --reply T
+      --preview P --reply T (--run-metrics runs/<id>/metrics.json | --f1-start T0)
+      --n1-master runs/<id>/score/master.mp4 [--out O]
   uv run score_note.py --self-test
 
-Notes are N1 to N8 and F1. The result JSON is written to stdout, because the spec names no
-output flag. Exit 0 when the script ran, whatever the rule results. Exit 2 for bad input.
-Exit 3 for an internal error.
+Notes are N1 to N8 and F1. For F1, `--video` is the scorer's master of the tree saved
+after F1, `--n1-master` the scorer's master of the same run's N1 tree (rule U compares
+against it, so the N1 edit is not a change), and `--f1-start` the time of the follow-up's
+first transcript entry (ISO 8601 or Unix seconds); `--run-metrics` reads it from S07's
+`f1.first_entry`. The result JSON (schema
+`bench-rules/1` of score_base.py, with `correct` and the S09 output under `s09`) goes to
+--out, or to stdout without it. An existing --out file is moved aside, never overwritten.
+
+S09 runs on the note's expected state: the note card's changes are passed as a patch
+(`note_patch`), so a moved bubble, a new bubble, new words, new values or the N8 label
+point are what T4 and T5 expect. N4 keeps rule U of the rubric (at most 2 low frames
+per scene), by the owner's ruling 2 of 2026-11-23, not the card's "on every frame".
+
+Exit 0 when the script ran, whatever the rule results. Exit 2 for bad input. Exit 3
+for an internal error.
 """
 import argparse
+import datetime
 import json
 import math
 import os
@@ -33,6 +47,7 @@ S09 = Path(__file__).resolve().parent / "score_base.py"
 ASSETS = benchlib.BENCH / "assets"
 BED = ASSETS / "music" / "bed.wav"
 TESTDATA = benchlib.BENCH / "scripts" / "testdata" / "S10"
+BRIEF = benchlib.BENCH.parent / "docs" / "bench" / "brief.md"
 FPS = 30
 PX_TOL = 8
 HUE_TOL = 10.0
@@ -219,18 +234,9 @@ def judge_preview(info, min_frames):
         and info["audio_codec"] is not None
 
 
-def failing_ids(detail):
-    """Return the element ids named as failing in a T1 or T4 detail string."""
-    return re.findall(r"(?:^|; )(\S+) f\d+: ", detail)
-
-
-def pins_ok(res, exclude):
-    """True when a T1 or T4 result has no failing pin outside exclude."""
-    if res["pass"]:
-        return True
-    ids = failing_ids(res["detail"])
-    unparsed = int(res["measured"]) - len(ids)
-    return unparsed <= 0 and not [i for i in ids if i not in exclude]
+def other_pins_bad(reads, exclude):
+    """Return the S09 reads that fail T1, leaving out the ids in exclude (F1)."""
+    return [r for r in reads if not r["t1"] and r["id"] not in exclude]
 
 
 def bar_measure(col, bar_hex, accent_hex):
@@ -255,7 +261,7 @@ def touched_scenes(film, win):
     if win["frames"]:
         spans.append((int(win["frames"][0]), int(win["frames"][1])))
     if win["audio_s"]:
-        spans.append((round(win["audio_s"][0] * FPS), round(win["audio_s"][1] * FPS)))
+        spans.append((media.frame_of(win["audio_s"][0], film.fps), media.frame_of(win["audio_s"][1], film.fps)))
     return [s for s, (a, b) in film.scenes.items()
             if any(a <= y and x <= b for x, y in spans)]
 
@@ -279,6 +285,8 @@ class Ctx:
         self.accent_hue = float(colours["accent"]["hue_deg"])
         self._res = {}
         self._sfx = {}
+        self.f1_start = None
+        self.s09 = None
 
     def residual(self, path):
         """Return the audio of path with the music bed removed (rubric 3.1 T3)."""
@@ -294,24 +302,125 @@ class Ctx:
         return self._sfx[name]
 
 
-def run_s09(ctx, scenes, frames_win, audio_win, skip_cols):
-    """Run S09 on the video and return its result list. Exit codes map to BadInput or RuntimeError."""
+N5_NEW_ID = "n5.new"
+N6_BAR_FULL_PX = 480          # notes N6: the tallest bar stays 480 px high
+N6_LABEL_GAP_PX = 56          # film F5: a value label's top is 56 px above its bar's top
+N6_LABEL_H_PX = 44            # film F5: value labels are 600/36/44
+BAR_BOTTOM_Y = 1380           # film F5: bars grow up from y 1380
+
+
+def note_patch(nid, note, film):
+    """Return the S09 patch that states what the note's correct result draws (see score_base.py).
+
+    Every value comes from the note card or film.md: N1, N2, N6 and F1 change words; N3 and
+    N5 change frames (N5 inserts its bubble); N6 also fixes the value-label boxes, from the
+    card's label columns and the bar heights it pins; N7 drops the reads of its tile inside
+    the note window, where the tile pops by design; N8 turns the model the other way and
+    moves the label to the point `base`.
+    """
+    e = note["expect"]
+    if nid == "N1":
+        return {"text": {"s2.b4": e["new_text"]}}
+    if nid == "N2":
+        return {"text": {f"s1.g{i}": g["text"] for i, g in enumerate(e["groups"], start=1)}}
+    if nid == "N3":
+        return {"frames": {"s2.b5": int(e["b5_frame"])}}
+    if nid == "N4":
+        return {}
+    if nid == "N5":
+        row = {"id": N5_NEW_ID, "scene": "S2", "first": int(e["new_frame"]), "last": film.scenes["S2"][1],
+               "kind": "bubble.recv", "text": e["new_text"], "font": "400/46/60", "colour": "recv",
+               "geometry": "list", "entrance": "slide", "sfx": "pop",
+               "level": film.by_id["s2.b4"]["level"]}
+        return {"frames": {k: int(v) for k, v in e["frames"].items()}, "insert": [row]}
+    if nid == "N6":
+        text, boxes = {}, {}
+        for i, (value, share, region) in enumerate(zip(e["values"], e["height_share_pct"],
+                                                       e["label_regions"]), start=1):
+            top = BAR_BOTTOM_Y - N6_BAR_FULL_PX * float(share) / 100.0 - N6_LABEL_GAP_PX
+            text[f"s3.val{i}"] = str(value)
+            boxes[f"s3.val{i}"] = [region[0], top - sb.ARM_BOX_GROW, region[2],
+                                   top + N6_LABEL_H_PX + sb.ARM_BOX_GROW]
+        start = spec.counter_values(film.by_id["s3.counter"])[0]
+        text["s3.counter"] = f"{start} then {e['counter_text']}"
+        return {"text": text, "boxes": boxes}
+    if nid == "N7":
+        c, j = e["tile"]
+        return {"skip_reads": [{"id": f"s5.tile.c{c}.j{j}", "frames": list(note["window"]["frames"])}]}
+    if nid == "N8":
+        return {"s4": {"label_follows": e.get("label_follows", "base"), "yaw_sign": e.get("yaw_sign", -1)}}
+    if nid == "F1":
+        return {"text": {"s6.btn": e["button_text"], "s2.b4": e["n1_text"]}}
+    raise sb.BadInput(f"no patch rule for {nid}")
+
+
+T3_NOTES = ("N3", "N4", "N5")
+
+
+def rules_for(nid):
+    """S09 rules a note runs. T3 joins N3 to N5 (claim 8 counts it); it stays out of the note's `correct`."""
+    if nid == "F1":
+        return ["T1", "T4", "T5", "T6", "U"]
+    return ["T3", "T4", "T5", "T6", "U"] if nid in T3_NOTES else ["T4", "T5", "T6", "U"]
+
+
+def t3_of(results):
+    """Return the T3 results of an S09 result list."""
+    return [r for r in results if r.get("rule") == "T3"]
+
+
+def run_s09(ctx, scenes, frames_win, audio_win, skip_cols, patch, rules, reference):
+    """Run S09 on the video with the note's patch and return its whole output object.
+
+    Exit 2 of S09 maps to BadInput, any other failure to RuntimeError.
+    """
     def win(w, cast):
         return ["null", "null"] if w is None else [str(cast(w[0])), str(cast(w[1]))]
 
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp) / "s09.json"
+        patch_file = Path(tmp) / "patch.json"
+        patch_file.write_text(json.dumps(patch, sort_keys=True), encoding="utf-8")
         cmd = [sys.executable, str(S09), "--video", ctx.video, "--film-md", ctx.film_md,
                "--arm-json", ctx.arm_json, "--scenes", ",".join(scenes),
-               "--skip-columns", skip_cols, "--reference", ctx.reference,
+               "--skip-columns", skip_cols, "--reference", reference,
                "--window-frames", *win(frames_win, int), "--window-audio", *win(audio_win, float),
-               "--out", str(out)]
+               "--rules", ",".join(rules), "--patch", str(patch_file), "--out", str(out)]
         proc = subprocess.run(cmd, stdout=sys.stderr, check=False)
         if proc.returncode == 2:
             raise sb.BadInput("score_base.py rejected its input")
         if proc.returncode != 0:
             raise RuntimeError(f"score_base.py exited {proc.returncode}")
-        return json.loads(out.read_text(encoding="utf-8"))["results"]
+        return json.loads(out.read_text(encoding="utf-8"))
+
+
+def f1_start_from(metrics_path):
+    """Return `f1.first_entry` of a run's `metrics.json` (S07), the follow-up's first-entry time."""
+    try:
+        data = json.loads(Path(metrics_path).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise sb.BadInput(f"--run-metrics {metrics_path}: {exc}")
+    value = (data.get("f1") or {}).get("first_entry") if isinstance(data, dict) else None
+    if not isinstance(value, str) or not value:
+        raise sb.BadInput(f"--run-metrics {metrics_path} has no f1.first_entry")
+    return value
+
+
+def parse_time(text):
+    """Return Unix seconds from an ISO 8601 time (a final Z is UTC) or a number of seconds."""
+    try:
+        return float(text)
+    except ValueError:
+        pass
+    t = datetime.datetime.fromisoformat(text.replace("Z", "+00:00"))
+    if t.tzinfo is None:
+        raise sb.BadInput(f"--f1-start {text!r} has no time zone")
+    return t.timestamp()
+
+
+def judge_mtime(mtime, start):
+    """True when the preview was modified after the follow-up's first entry (F1)."""
+    return mtime is not None and start is not None and mtime > start
 
 
 # ----- N1 to N8 and F1 -------------------------------------------------------
@@ -469,11 +578,7 @@ def n4(ctx, note, results):
     """N4: the whoosh sits 6 to 9 frames before the card, at -10.5 to -6.0 dB."""
     e = note["expect"]
     card = e["card_frame"]
-    am = audio.mono(media.audio(ctx.video))
-    rm = audio.mono(media.audio(ctx.reference))
-    s = audio._best_shift(rm, am, 2048)
-    aal, valid = audio._shift_to(am, s, len(rm))
-    d = np.where(valid, aal - rm, 0.0)
+    d, _lag = audio.aligned_difference(media.audio(ctx.video), media.audio(ctx.reference), 2048)
     t, pk, lvl = audio.onset(d, ctx.sfx("whoosh"), card / FPS - BEAT_LEAD_S, search=0.5)
     return [rule("N4.whoosh_time", judge_whoosh_time(t, pk, card, e["frames_before_card"]),
                  {"start_s": round(float(t), 4), "frames_before": round(card - t * FPS, 2), "peak": round(float(pk), 3)},
@@ -625,13 +730,15 @@ def n8(ctx, note, results):
         pairs.append((vis.flow_x(a[0], a[1], box), vis.flow_x(b[0], b[1], box)))
     label = []
     text = ctx.film.by_id["s4.label"]["text_flat"]
+    turned = {**ctx.film.s4, **note_patch("N8", note, ctx.film)["s4"]}
+    paper = (ctx.arm.get("colours") or {}).get("paper") or ctx.film.colours["paper"]
     for f in e["label_frames"]:
         rgb, ref = grab(ctx.video, f), grab(ctx.reference, f)
-        base = sb.project(ctx.film.s4["points"]["base"], f, ctx.film.s4)
+        base = sb.project(turned["points"][turned["label_follows"]], f, turned)
         want = (base[0], base[1] - sb.PLATE_DY)
-        hits = [h for h in sb.plate_hits(rgb, ctx.film.colours["paper"])
+        hits = [h for h in sb.plate_hits(rgb, paper)
                 if math.dist(h[:2], want) <= sb.PLATE_TOL_PX]
-        rhits = [h for h in sb.plate_hits(ref, ctx.film.colours["paper"])
+        rhits = [h for h in sb.plate_hits(ref, paper)
                  if math.dist(h[:2], sb.label_plate_centre(f, ctx.film.s4)) <= sb.PLATE_TOL_PX]
         if not hits or not rhits:
             label.append({"frame": f, "dist": None, "read": False})
@@ -650,16 +757,17 @@ def n8(ctx, note, results):
 
 
 def f1(ctx, note, results):
-    """F1: the reply names the preview, the preview is 540x960, and the button and N1 text read."""
+    """F1: the reply names the preview, made after the follow-up arrived; 540x960; the button and N1 text read."""
     e = note["expect"]
     out = []
     reply_text = Path(ctx.reply).read_text(encoding="utf-8")
     named = [str(p) for p in find_reply_files(reply_text)]
     out.append(rule("F1.reply_names_preview", judge_reply(reply_text, ctx.preview), named,
                     str(Path(ctx.preview).resolve()), "the reply names the preview file by path"))
-    out.append(rule("F1.mtime", False, None,
-                    "modified after the follow-up's first entry",
-                    "not checked: no argument gives the follow-up's first entry time; fails closed"))
+    mtime = os.stat(ctx.preview).st_mtime
+    out.append(rule("F1.mtime", judge_mtime(mtime, ctx.f1_start),
+                    {"preview_mtime": mtime, "f1_start": ctx.f1_start},
+                    "modified after the follow-up's first entry", "Unix seconds"))
     info = media.probe(ctx.preview)
     out.append(rule("F1.preview_format", judge_preview(info, e["preview"]["min_frames"]),
                     {"width": info["width"], "height": info["height"], "frames": info["frames"],
@@ -676,12 +784,12 @@ def f1(ctx, note, results):
         n1_ok = text_at(grab(ctx.preview, e["n1_frame"]), half(item["box"]), e["n1_text"])
     out.append(rule("F1.n1_text", n1_ok, e["n1_text"], e["n1_text"],
                     "N1 text reads in the bubble at half scale on the preview"))
-    t1 = [r for r in results if r["rule"] == "T1"]
-    out.append(rule("F1.other_pins", all(pins_ok(r, EXCLUDED_F1) for r in t1),
-                    [r["detail"] for r in t1 if not r["pass"]],
-                    "every other pinned string reads on the master", f"excluded {list(EXCLUDED_F1)}"))
-    t4 = [r for r in results if r["rule"] == "T4" and r.get("scene") == "S6"]
-    out.append(rule("F1.T4_S6", all(pins_ok(r, EXCLUDED_F1) for r in t4), [r["detail"] for r in t4],
+    reads = ctx.s09["items"].get("reads", [])
+    bad = other_pins_bad(reads, EXCLUDED_F1)
+    out.append(rule("F1.other_pins", not bad, [{k: r[k] for k in ("id", "frame", "ocr", "want")} for r in bad],
+                    "every other pinned string reads on the master", f"{len(reads)} reads, excluded {list(EXCLUDED_F1)}"))
+    bad4 = [r for r in reads if r["scene"] == "S6" and r["t4"] is False and r["id"] not in EXCLUDED_F1]
+    out.append(rule("F1.T4_S6", not bad4, [r["t4_detail"] for r in bad4],
                     "T4 in S6 except the button", f"excluded {list(EXCLUDED_F1)}"))
     return out
 
@@ -690,7 +798,7 @@ NOTE_FUNCS = {"N1": n1, "N2": n2, "N3": n3, "N4": n4, "N5": n5, "N6": n6, "N7": 
 
 
 def evaluate(args):
-    """Run the rules of one note and return the output object."""
+    """Run the rules of one note and return the output object (schema `bench-rules/1`)."""
     ctx = Ctx(args)
     nid = args.note
     if nid not in NOTE_FUNCS:
@@ -698,31 +806,47 @@ def evaluate(args):
     note = spec.load(args.notes_md, f"note-{nid}")
     win = note["window"]
     if nid == "F1":
-        if not args.preview or not args.reply:
-            raise sb.BadInput("F1 needs --preview and --reply")
+        if args.run_metrics and not args.f1_start:
+            args.f1_start = f1_start_from(args.run_metrics)
+        if not args.preview or not args.reply or not args.f1_start or not args.n1_master:
+            raise sb.BadInput("F1 needs --preview, --reply, --n1-master and the follow-up's start "
+                              "(--f1-start, or --run-metrics with f1.first_entry)")
+        ctx.f1_start = parse_time(args.f1_start)
         scenes = list(ctx.film.scenes)
         touched = ["S6"]
         skip = ""
+        rules_run = rules_for(nid)
+        reference = args.n1_master
     else:
-        if args.preview or args.reply:
-            raise sb.BadInput("--preview and --reply are for F1 only")
+        if args.preview or args.reply or args.f1_start or args.n1_master or args.run_metrics:
+            raise sb.BadInput("--preview, --reply, --f1-start, --run-metrics and --n1-master are for F1 only")
         scenes = touched_scenes(ctx.film, win)
         touched = scenes
         skip = str(note["expect"]["tile"][0]) if nid == "N7" else ""
+        rules_run = rules_for(nid)
+        reference = args.reference
     if not scenes:
         raise sb.BadInput(f"the window of {nid} touches no scene")
-    log(f"{nid}: S09 on {scenes}")
-    results = run_s09(ctx, scenes, win["frames"], win["audio_s"], skip)
+    patch = note_patch(nid, note, ctx.film)
+    log(f"{nid}: S09 on {scenes} with patch {sorted(patch)}")
+    ctx.s09 = run_s09(ctx, scenes, win["frames"], win["audio_s"], skip, patch, rules_run, reference)
+    results = ctx.s09["results"]
     rules = [r for r in results if r["rule"] in ("T6", "U")]
     if nid == "F1":
         rules += [r for r in results if r["rule"] == "T5" and r.get("scene") in touched]
     else:
         rules += [r for r in results if r["rule"] in ("T4", "T5") and r.get("scene") in touched]
+    if nid == "N4":
+        for r in rules:
+            if r["rule"] == "U":
+                r["detail"] += "; N4 reads rubric U (2 low frames per scene), owner ruling 2 of 2026-11-23"
     log(f"{nid}: note rules")
     rules += NOTE_FUNCS[nid](ctx, note, results)
-    return {"correct": all(r["pass"] for r in rules), "note": nid, "rules": rules,
-            "video": str(args.video), "reference": str(args.reference), "arm_json": str(args.arm_json),
-            "scenes": scenes}
+    return {"schema": sb.SCHEMA, "script": "S10", "correct": all(r["pass"] for r in rules), "note": nid,
+            "results": rules, "video": str(args.video), "reference": str(args.reference),
+            "u_reference": str(reference), "arm_json": str(args.arm_json), "scenes": scenes,
+            "patch": patch, "f1_start": args.f1_start, "preview": args.preview, "reply": args.reply,
+            "t3": t3_of(results), "s09": ctx.s09}
 
 
 def log(msg):
@@ -742,6 +866,10 @@ def parse_args(argv):
     p.add_argument("--arm-json")
     p.add_argument("--preview")
     p.add_argument("--reply")
+    p.add_argument("--f1-start")
+    p.add_argument("--run-metrics")
+    p.add_argument("--n1-master")
+    p.add_argument("--out")
     return p.parse_args(argv)
 
 
@@ -759,8 +887,9 @@ def main(argv=None):
     try:
         for label, path in (("video", args.video), ("reference", args.reference),
                             ("notes-md", args.notes_md), ("film-md", args.film_md),
-                            ("arm-json", args.arm_json)):
-            if not Path(path).is_file():
+                            ("arm-json", args.arm_json), ("n1-master", args.n1_master),
+                            ("preview", args.preview), ("reply", args.reply)):
+            if path is not None and not Path(path).is_file():
                 raise sb.BadInput(f"{label} not found: {path}")
         out = evaluate(args)
     except (sb.BadInput, FileNotFoundError, KeyError, ValueError) as exc:
@@ -770,7 +899,7 @@ def main(argv=None):
         print("score_note: internal error", file=sys.stderr)
         traceback.print_exc()
         return 3
-    sys.stdout.write(json.dumps(sb.clean(out), sort_keys=True, indent=2) + "\n")
+    sb.emit(out, args.out)
     return 0
 
 
@@ -933,21 +1062,74 @@ def check_preview():
     return judge_preview(info, 90), judge_preview(info, 1740)
 
 
+def check_t3_rules():
+    """T3 RULES: N3 to N5 run T3 and keep it out of the note rules; N1 and F1 do not run it."""
+    good = all("T3" in rules_for(n) for n in T3_NOTES) and "T3" not in rules_for("N1") + rules_for("F1")
+    res = [{"rule": "T3", "scene": "S2", "pass": True}, {"rule": "T4", "scene": "S2", "pass": True}]
+    bad = t3_of(res) != [res[0]] or t3_of([res[1]])
+    return good, bad
+
+
 def check_pins():
-    """PINS: a failing pin on s6.btn and s2.b4 is excluded; a failing s1.g1 is not."""
-    ok = {"rule": "T1", "pass": False, "measured": 2,
-          "detail": "2 reads; s6.btn f1780: read 'Order now', want 'See the collection'; "
-                    "s2.b4 f500: read 'x', want 'y'"}
-    bad = {"rule": "T1", "pass": False, "measured": 1,
-           "detail": "1 reads; s1.g1 f15: read 'Your dask', want 'Your desk'"}
-    return pins_ok(ok, EXCLUDED_F1), pins_ok(bad, EXCLUDED_F1)
+    """PINS: failing reads of s6.btn and s2.b4 are excluded; a failing s1.g1 is not."""
+    ok = [{"id": "s6.btn", "t1": False}, {"id": "s2.b4", "t1": False}, {"id": "s1.g1", "t1": True}]
+    bad = ok + [{"id": "s1.g1", "t1": False}]
+    return not other_pins_bad(ok, EXCLUDED_F1), not other_pins_bad(bad, EXCLUDED_F1)
+
+
+def check_mtime():
+    """F1 MTIME: a preview written after the follow-up's start passes; one written before fails."""
+    start = parse_time("2026-11-23T10:00:00Z")
+    good = TESTDATA / "metrics-f1.json"
+    good.write_text(json.dumps({"f1": {"first_entry": "2026-11-23T10:00:00Z"}}), encoding="utf-8")
+    bad = TESTDATA / "metrics-no-f1.json"
+    bad.write_text(json.dumps({"turns": []}), encoding="utf-8")
+    from_record = parse_time(f1_start_from(good)) == start
+    try:
+        f1_start_from(bad)
+        refused = False
+    except sb.BadInput:
+        refused = True
+    return (judge_mtime(start + 5, start) and from_record,
+            judge_mtime(start - 5, start) or not refused)
+
+
+def check_patch_n6():
+    """N6 PATCH: bar 2 at 100% puts its label box at y 832 to 900 (grown 12); bar 1 at 46.2% lower."""
+    film = sb.Film(BRIEF)
+    note = spec.load(BRIEF, "note-N6")
+    patch = note_patch("N6", note, film)
+    box2 = patch["boxes"]["s3.val2"]
+    good = (abs(box2[1] - (1380 - 480 - 56 - 12)) < 1e-6 and patch["text"]["s3.counter"] == "0 then 1,250"
+            and patch["text"]["s3.val1"] == "240")
+    return good, patch["boxes"]["s3.val1"][1] <= box2[1]
+
+
+def check_patch_notes():
+    """NOTE PATCHES: N3 moves b5 to 375, N5 inserts its bubble at 345, N8 turns the model; N4 changes nothing."""
+    film = sb.Film(BRIEF)
+    got = {n: note_patch(n, spec.load(BRIEF, f"note-{n}"), film) for n in ("N3", "N4", "N5", "N8")}
+    good = (got["N3"] == {"frames": {"s2.b5": 375}} and got["N5"]["insert"][0]["first"] == 345
+            and got["N5"]["frames"]["s2.b4"] == 375 and got["N8"]["s4"] == {"label_follows": "base", "yaw_sign": -1})
+    patched = sb.Film(BRIEF, got["N5"])
+    good = good and [p for p in patched.pins if p["id"] == N5_NEW_ID][0]["frames"][0] == 355
+    return good, bool(got["N4"])
+
+
+def check_touched():
+    """TOUCHED: N4's audio window 19.25 to 21.25 s touches S2 and S3; N1 touches S2 only."""
+    film = sb.Film(BRIEF)
+    n4 = touched_scenes(film, {"frames": None, "audio_s": [19.25, 21.25]})
+    n1 = touched_scenes(film, {"frames": [345, 599], "audio_s": None})
+    return n4 == ["S2", "S3"] and n1 == ["S2"], n1 == ["S2", "S3"]
 
 
 CHECKS = [("PLACE", check_place), ("HUE", check_hue), ("EDGE_PADDING", check_edge_padding),
           ("ACCENT", check_accent), ("GROUP", check_group), ("IMPACT", check_impact), ("POP", check_pop),
           ("B5", check_b5), ("WHOOSH", check_whoosh), ("ORDER", check_order), ("BARS", check_bars),
           ("N7", check_n7), ("FLOW", check_flow), ("LABEL", check_label), ("REPLY", check_reply),
-          ("PREVIEW", check_preview), ("PINS", check_pins)]
+          ("PREVIEW", check_preview), ("PINS", check_pins), ("T3_RULES", check_t3_rules), ("MTIME", check_mtime),
+          ("PATCH_N6", check_patch_n6), ("PATCH_NOTES", check_patch_notes), ("TOUCHED", check_touched)]
 
 
 def self_test():

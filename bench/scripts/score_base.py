@@ -2,14 +2,35 @@
 """Rules T1 to T6 and U of rubric 3.1 on one video (harness S09).
 
 Run from `scripts/`:
-  uv run score_base.py --video V --film-md F (--arm-json A | --spec-boxes 48) --out O
+  uv run score_base.py --video V --film-md F (--arm-json A | --spec-boxes 48) [--out O]
       [--reference R --window-frames a b --window-audio a b]
       [--scenes S2,S3] [--skip-columns 1] [--t1-mode equals|contains]
+      [--rules T1,T4] [--patch P.json]
   uv run score_base.py --self-test
 
 `a b` after --window-frames is two frame numbers or `null null`. --window-audio takes
-two times in seconds or `null null`. Exit 0 when the script ran, whatever the rule
-results. Exit 2 for bad input. Exit 3 for an internal error.
+two times in seconds or `null null`. Without --out the result JSON goes to stdout. An
+existing --out file is moved aside (`benchlib.supersede`), never overwritten. Exit 0
+when the script ran, whatever the rule results. Exit 2 for bad input. Exit 3 for an
+internal error.
+
+Result schema `bench-rules/1`, shared by S09, S10 and S11 (and read by S14 and S21):
+
+  {"schema": "bench-rules/1", "script": "S09", ...inputs...,
+   "results": [{"rule", "scene", "pass", "measured", "expected", "detail"}, ...],
+   "items": {...raw per-item measures...}}
+
+Each (rule, scene) pair appears once in `results`. `scene` is a scene name, or
+"film" for a film-wide result (T6, the audio part of U). T3's music lag is part of
+S1's T3. `items` keeps the raw data a result was computed from: every read with
+the OCR text and box, every T2 first-visible frame, every T3 cue with time, peak
+and level, every T5 series, and U's per-frame SSIM.
+
+--patch is a note's expected state (built by S10): `frames`, `text` and `insert`
+change the event rows before the pins and sample frames are computed
+(`spec.apply_patch`), `boxes` gives a fixed crop box per id, `skip_reads` drops
+the reads of an id over a frame span, and `s4` sets `label_follows` and
+`yaw_sign` of the S4 projection.
 """
 import argparse
 import json
@@ -27,6 +48,9 @@ from PIL import Image, ImageDraw, ImageFont
 import benchlib
 from benchlib import audio, chat, media, ocr, spec, vis
 
+SCHEMA = "bench-rules/1"
+ALL_RULES = ("T1", "T2", "T3", "T4", "T5", "T6", "U")
+
 ASSETS = benchlib.BENCH / "assets"
 METRICS = ASSETS / "text-metrics.json"
 TESTDATA = benchlib.BENCH / "scripts" / "testdata" / "S09"
@@ -43,6 +67,8 @@ U_MAX_LOW = 2
 U_DB_MAX = -40.0
 PLATE_DY = 130                             # F8: plate centred at (sx, sy - 130)
 PLATE_TOL_PX = 100                         # nearest plate hit to the projected centre
+PLATE_COLOUR_TOL = 12      # paper #F5F6F7 vs shade #F2EDE4 differ by 19 in blue: tol 28 took the shade
+PLATE_OPEN_PX = 5          # an opening of 5 px cuts the 3 px leader line that joins plate and shade
 PLATE_MIN_W, PLATE_MAX_W, PLATE_MIN_H, PLATE_MAX_H = 300, 420, 60, 110
 CHAT_HEADER_Y = 420
 TILE_W, TILE_H = 234, 340
@@ -96,9 +122,12 @@ def in_out_cubic(t):
 
 
 def project(point, f, s4):
-    """Return the screen (sx, sy) of a model point at frame f (F8)."""
+    """Return the screen (sx, sy) of a model point at frame f (F8).
+
+    `s4["yaw_sign"]` (default 1) flips the turn: -1 turns from +80 to -80 degrees (N8).
+    """
     zc = 7.5 - 1.5 * in_out_cubic((f - 900) / 359)
-    yaw = math.radians(-80 + 160 * (f - 900) / 359)
+    yaw = math.radians(s4.get("yaw_sign", 1) * (-80 + 160 * (f - 900) / 359))
     px, py, pz = point
     x = pz * math.sin(yaw) + px * math.cos(yaw)
     z = pz * math.cos(yaw) - px * math.sin(yaw)
@@ -206,9 +235,16 @@ def t3_music_ok(lag_samples):
 
 
 def plate_hits(rgb, paper_rgb):
-    """Return each paper component of plate size as (cx, cy, box) (T5, F8)."""
-    mask = vis.mask(rgb, paper_rgb).astype(np.uint8) * 255
-    closed = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((9, 9), np.uint8)) > 0
+    """Return each paper component of plate size as (cx, cy, box) (T5, F8).
+
+    The mask is tight (12 per channel), because the lamp shade `#F2EDE4` lies
+    within the default tolerance of 28 of paper `#F5F6F7`. An opening of 5 px
+    then cuts the 3 px leader line, so a lit part of the shade that touches the
+    line does not join the plate. A 9 by 9 close fills the plate's text.
+    """
+    mask = vis.mask(rgb, paper_rgb, tol=PLATE_COLOUR_TOL).astype(np.uint8) * 255
+    opened = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((PLATE_OPEN_PX, PLATE_OPEN_PX), np.uint8))
+    closed = cv2.morphologyEx(opened, cv2.MORPH_CLOSE, np.ones((9, 9), np.uint8)) > 0
     n, _labels, stats, _cent = cv2.connectedComponentsWithStats(closed.astype(np.uint8),
                                                                connectivity=8)
     hits = []
@@ -245,26 +281,87 @@ def u_scene_ok(ssim, scene_range, window):
 class Film:
     """The parts of film.md that the rules need, read once."""
 
-    def __init__(self, film_md):
+    def __init__(self, film_md, patch=None):
+        patch = patch or {}
         self.consts = spec.load(film_md, "film-constants")
-        self.s4 = spec.load(film_md, "film-s4")
+        self.s4 = dict(spec.load(film_md, "film-s4"))
+        self.s4.update(patch.get("s4") or {})
+        if self.s4["label_follows"] not in self.s4["points"]:
+            raise BadInput(f"label_follows {self.s4['label_follows']!r} is not a point of film-s4")
         self.s5 = spec.load(film_md, "film-s5")
         self.colours = {r["name"]: r["hex"] for r in spec.load(film_md, "film-colours")}
         self.sfx_files = {r["name"]: r["file"] for r in spec.load(film_md, "film-sfx-assets")}
-        self.events = spec.events(film_md)
+        try:
+            self.events = spec.apply_patch(spec.events(film_md), patch)
+        except KeyError as exc:
+            raise BadInput(f"the patch names an id that film-events lacks: {exc}")
         self.by_id = {e["id"]: e for e in self.events}
         self.scenes = {k: (int(v[0]), int(v[1])) for k, v in self.consts["scenes"].items()}
         self.fps = int(self.consts["fps"])
         self.frames = int(self.consts["frames"])
-        self.pins = spec.pins(film_md)
+        self.pins = spec.pins(film_md, self.events)
+        # Ids whose drawn text or frames the patch changes: their measured arm boxes
+        # belong to the base film and are not used.
+        self.changed = set((patch.get("text") or {})) | set((patch.get("frames") or {})) \
+            | {r["id"] for r in (patch.get("insert") or [])}
+        self.fixed_boxes = {k: [float(v) for v in b] for k, b in (patch.get("boxes") or {}).items()}
+        self.skip_reads = [(r["id"], int(r["frames"][0]), int(r["frames"][1]))
+                           for r in (patch.get("skip_reads") or [])]
 
     def scene_events(self, scene):
         """Return the events of one scene."""
         return [e for e in self.events if e["scene"] == scene]
 
 
-def element_box(film, metrics, ev, frame=None, lines=None):
-    """Return the base box of an element at a frame, or None when it has no box."""
+def wide_row_box(ev, metrics):
+    """Return a box for a text whose lines have no measured advance (a note's new words).
+
+    The rows are the element's own (`T<y>`, line height, line count). Left-aligned
+    text runs to the right edge of the frame; centred text spans the whole width.
+    """
+    m = spec._TEXT_GEOMETRY.match(ev["geometry"])
+    if not m:
+        return None
+    y = float(m.group(3))
+    line_h = float(ev["font"].split("/")[2])
+    n = max(1, len(ev["lines"]))
+    x0 = float(m.group(2)) if m.group(1) == "L" else 0.0
+    return [x0, y, float(FRAME_W), y + line_h * n]
+
+
+def measured_box(ctx, ev, frame):
+    """Return the arm's measured box of an element at a frame (rubric A7), or None.
+
+    Boxes come from `arms/<arm>.json` (S13, grown by 12 px). Only unchanged elements
+    use them, and only at a frame S13 measured.
+    """
+    if ctx is None or ctx.arm is None or ctx.grow is not None or ev["id"] in ctx.film.changed:
+        return None
+    box = ((ctx.arm.get("boxes") or {}).get(ev["id"]) or {}).get(str(frame))
+    return [float(v) for v in box] if box else None
+
+
+def element_box(film, metrics, ev, frame=None, lines=None, ctx=None):
+    """Return the box of an element at a frame, or None when it has no box.
+
+    Order: a fixed box from the patch; the arm's measured box at that frame (arm
+    mode); the box from film.md (spec box, label projection, wall, `Seen`). A text
+    whose lines have no measured advance gets `wide_row_box`.
+    """
+    eid = ev["id"]
+    if eid in film.fixed_boxes:
+        return list(film.fixed_boxes[eid])
+    got = measured_box(ctx, ev, frame if frame is not None else ev["first"])
+    if got is not None:
+        return got
+    try:
+        return _film_box(film, metrics, ev, frame, lines)
+    except KeyError:
+        return wide_row_box({**ev, "lines": lines if lines is not None else ev["lines"]}, metrics)
+
+
+def _film_box(film, metrics, ev, frame, lines):
+    """Return the box of an element from film.md and the text metrics."""
     eid = ev["id"]
     if eid == "s4.label":
         return label_plate_box(frame if frame is not None else ev["first"], film.s4)
@@ -308,6 +405,8 @@ class Ctx:
         self.window_frames = None
         self.window_audio = None
         self.reference = None
+        self.rules = list(ALL_RULES)
+        self.patch = None
 
 
 # ----- T1 and T4 -------------------------------------------------------------
@@ -342,12 +441,33 @@ def tile_boxes(ctx, pin, f):
     return shifted_text, shifted_tile
 
 
+def read_words(crop, text, mode):
+    """Return (read, OCR text, words) for one crop, with one OCR pass."""
+    words = ocr.words(crop)
+    got = " ".join(w["text"] for w in words)
+    if mode == "contains":
+        read = ocr.norm(text) in ocr.norm(got)
+    else:
+        read = ocr.norm(got) == ocr.norm(text)
+    return read, got, words
+
+
+def skipped(ctx, pin, f):
+    """True when the patch drops the reads of this pin at frame f."""
+    return any(pin["id"] == eid and a <= f <= b for eid, a, b in ctx.film.skip_reads)
+
+
 def check_read(ctx, pin, f, rgb):
-    """Evaluate T1 and T4 for one pinned string at one frame."""
+    """Evaluate T1 and T4 for one pinned string at one frame.
+
+    The record keeps the crop box, the OCR text and the word union, so the raw
+    reading of every pass and fail is in the output.
+    """
     film = ctx.film
     ev = film.by_id.get(pin["id"])
-    out = {"scene": pin["scene"], "id": pin["id"], "frame": f,
-           "t1": False, "t1_detail": "", "t4": None, "t4_detail": ""}
+    out = {"scene": pin["scene"], "id": pin["id"], "frame": f, "want": pin["text"],
+           "t1": False, "t1_detail": "", "t4": None, "t4_detail": "", "crop": None,
+           "ocr": None, "union": None, "box_source": None}
     skip4 = False
     if pin["id"].startswith("s5.tile."):
         base, cont = tile_boxes(ctx, pin, f)
@@ -356,6 +476,7 @@ def check_read(ctx, pin, f, rgb):
             out["t4"], out["t4_detail"] = False, out["t1_detail"]
             return out
         crop_box = clip_box(base)
+        out["box_source"] = "tile formula"
     elif ev["kind"].startswith("bubble."):
         located = chat.locate(rgb, ctx.arm)
         place = bubble_place(film.events, ev, f)
@@ -367,27 +488,40 @@ def check_read(ctx, pin, f, rgb):
         cont = base
         crop_box = clip_box(base)
         skip4 = base[1] <= CHAT_HEADER_Y < base[3]
+        out["box_source"] = f"chat.locate place {place}"
     else:
-        base = element_box(film, ctx.metrics, ev, frame=f, lines=pin["lines"])
+        measured = measured_box(ctx, ev, f) if ev["id"] not in film.fixed_boxes else None
+        base = element_box(film, ctx.metrics, ev, frame=f, lines=pin["lines"], ctx=ctx)
         if base is None:
             out["t1_detail"] = f"{pin['id']} f{f}: no box"
             out["t4"], out["t4_detail"] = False, out["t1_detail"]
             return out
         cont = container_of(film, ctx.metrics, pin, base)
-        crop_box = clip_box(grow_box(base, ctx.grow) if ctx.grow is not None else base)
+        if ctx.grow is not None:
+            crop_box = clip_box(grow_box(base, ctx.grow))
+            out["box_source"] = f"spec box grown by {ctx.grow}"
+        elif measured is not None:
+            crop_box = clip_box(base)
+            out["box_source"] = "arm box"
+        else:
+            crop_box = clip_box(grow_box(base, ARM_BOX_GROW))
+            out["box_source"] = "patch box" if ev["id"] in film.fixed_boxes else "film box grown by 12"
+    out["crop"] = crop_box
     x0, y0, x1, y1 = crop_box
     if x1 <= x0 or y1 <= y0:
         out["t1_detail"] = f"{pin['id']} f{f}: empty crop {crop_box}"
         out["t4"], out["t4_detail"] = False, out["t1_detail"]
         return out
     crop = rgb[y0:y1, x0:x1]
-    read = read_ok(crop, pin["text"], ctx.t1_mode)
+    read, got, words = read_words(crop, pin["text"], ctx.t1_mode)
     out["t1"] = read
+    out["ocr"] = got
     if not read:
-        out["t1_detail"] = f"{pin['id']} f{f}: read {ocr.text(crop)!r}, want {pin['text']!r}"
+        out["t1_detail"] = f"{pin['id']} f{f}: read {got!r}, want {pin['text']!r}"
+    union = word_union(words, (x0, y0))
+    out["union"] = union
     if skip4:
         return out
-    union = word_union(ocr.words(crop), (x0, y0))
     if union is None:
         out["t4"], out["t4_detail"] = False, f"{pin['id']} f{f}: no words"
         return out
@@ -401,13 +535,17 @@ def check_read(ctx, pin, f, rgb):
 
 
 def run_reads(ctx):
-    """Run T1 and T4 for the chosen scenes and return the per-scene results."""
+    """Run T1 and T4 for the chosen scenes. Return (per-scene results, every read)."""
     chosen = set(ctx.scenes)
     tasks = {}
+    skips = []
     for pin in ctx.film.pins:
         if pin["scene"] not in chosen:
             continue
         for f in pin["frames"]:
+            if skipped(ctx, pin, f):
+                skips.append({"id": pin["id"], "frame": f})
+                continue
             tasks.setdefault(f, []).append(pin)
     checks = []
     for f in sorted(tasks):
@@ -418,16 +556,20 @@ def run_reads(ctx):
     for scene in ctx.scenes:
         rows = [c for c in checks if c["scene"] == scene]
         bad1 = [c["t1_detail"] for c in rows if not c["t1"]]
-        results.append(result("T1", not bad1, len(bad1), 0,
-                              f"{len(rows)} reads; " + ("; ".join(bad1) if bad1 else "all read exactly"),
-                              scene))
+        n_skip = sum(1 for k in skips if ctx.film.by_id.get(k["id"], {}).get("scene", "S5") == scene)
+        tail = f", {n_skip} skipped by the patch" if n_skip else ""
+        if "T1" in ctx.rules:
+            results.append(result("T1", not bad1, len(bad1), 0,
+                                  f"{len(rows)} reads{tail}; "
+                                  + ("; ".join(bad1) if bad1 else "all read exactly"), scene))
         rows4 = [c for c in rows if c["t4"] is not None]
         bad4 = [c["t4_detail"] for c in rows4 if not c["t4"]]
-        skipped = len(rows) - len(rows4)
-        results.append(result("T4", not bad4, len(bad4), 0,
-                              f"{len(rows4)} reads checked, {skipped} bubbles crossing y 420 skipped; "
-                              + ("; ".join(bad4) if bad4 else "all whole and inside"), scene))
-    return results
+        skipped4 = len(rows) - len(rows4)
+        if "T4" in ctx.rules:
+            results.append(result("T4", not bad4, len(bad4), 0,
+                                  f"{len(rows4)} reads checked, {skipped4} bubbles crossing y 420 skipped{tail}; "
+                                  + ("; ".join(bad4) if bad4 else "all whole and inside"), scene))
+    return results, {"reads": checks, "skipped_reads": skips}
 
 
 # ----- T2 -------------------------------------------------------------------
@@ -435,31 +577,35 @@ def run_reads(ctx):
 def run_t2(ctx):
     """Run T2 per scene: entrances by first_visible, and S2 list arrivals by chat.arrivals."""
     results = []
+    items = []
     for scene in ctx.scenes:
         fails = []
         checked = 0
         for ev in ctx.film.scene_events(scene):
             if not ev["entrance"] or ev["kind"] == "sound" or ev["geometry"] == "list":
                 continue
-            box = element_box(ctx.film, ctx.metrics, ev, frame=ev["first"])
+            box = element_box(ctx.film, ctx.metrics, ev, frame=ev["first"], ctx=ctx)
             if box is None:
                 fails.append(f"{ev['id']}: no box")
+                items.append({"id": ev["id"], "want": ev["first"], "found": None, "box": None})
                 continue
             checked += 1
             found = vis.first_visible(ctx.video, clip_box(box), ev["first"])
+            items.append({"id": ev["id"], "want": ev["first"], "found": found, "box": clip_box(box)})
             if not t2_ok(found, ev["first"]):
                 fails.append(f"{ev['id']}: first visible {found}, want {ev['first']}")
         if scene == "S2":
             first, last = ctx.film.scenes["S2"]
-            expected = [e["first"] for e in ctx.film.scene_events("S2") if e["geometry"] == "list"]
+            expected = sorted(e["first"] for e in ctx.film.scene_events("S2") if e["geometry"] == "list")
             found = chat.arrivals(ctx.video, first, last, ctx.arm)
+            items.append({"id": "S2 list arrivals", "want": expected, "found": found})
             checked += len(expected)
             if not list_ok(found, expected):
                 fails.append(f"list arrivals {found}, want {expected}")
         results.append(result("T2", not fails, len(fails), 0,
                               f"{checked} events; " + ("; ".join(fails) if fails else "all within 1 frame"),
                               scene))
-    return results
+    return results, {"t2": items}
 
 
 # ----- T3 -------------------------------------------------------------------
@@ -473,36 +619,42 @@ def parse_sfx(value):
 
 
 def run_t3(ctx):
-    """Run T3: the music's alignment lag, then each sound row's onset on the bed-free mix."""
+    """Run T3: each sound cue's onset on the bed-free mix, and the music's lag, which joins S1."""
     mix = media.audio(ctx.video)
     bed = media.audio(ASSETS / "music" / "bed.wav")
     residual = audio.remove_bed(mix, bed)
-    lag = audio._best_shift(audio.mono(mix), audio.mono(bed), 4800)
-    results = [result("T3", t3_music_ok(lag), round(lag / audio.SR * 1000.0, 3),
-                      "within 33 ms of 0", "music alignment lag in ms", "S1")]
+    lag = audio.best_lag(audio.mono(mix), audio.mono(bed), 4800)
+    music = {"lag_samples": lag, "lag_ms": round(lag / audio.SR * 1000.0, 3), "ok": t3_music_ok(lag)}
     assets = {}
+    cues = []
+    results = []
     for scene in ctx.scenes:
         fails = []
         checked = 0
-        for ev in ctx.film.scene_events(scene):
-            if not ev["sfx"]:
-                continue
-            name, at = parse_sfx(ev["sfx"])
-            frame = at if at is not None else ev["first"]
+        for cue in spec.sounds(ctx.film.scene_events(scene)):
+            name = cue["name"]
             if name not in ctx.film.sfx_files:
-                raise BadInput(f"sound {name!r} of {ev['id']} is not in film-sfx-assets")
+                raise BadInput(f"sound {name!r} of {cue['id']} is not in film-sfx-assets")
             if name not in assets:
                 assets[name] = media.audio(ASSETS / ctx.film.sfx_files[name])
-            t_expected = frame / ctx.film.fps
-            time_s, peak, _level = audio.onset(residual, assets[name], t_expected)
+            t_expected = cue["frame"] / ctx.film.fps
+            time_s, peak, level = audio.onset(residual, assets[name], t_expected)
+            ok = t3_sound_ok(time_s, peak, t_expected)
+            cues.append({**cue, "want_s": t_expected, "found_s": time_s, "peak": peak,
+                         "level_db": level, "error_ms": (time_s - t_expected) * 1000.0, "ok": ok})
             checked += 1
-            if not t3_sound_ok(time_s, peak, t_expected):
-                fails.append(f"{ev['id']} {name}: found {time_s:.4f} s peak {peak:.3f}, "
+            if not ok:
+                fails.append(f"{cue['id']} {name}: found {time_s:.4f} s peak {peak:.3f}, "
                              f"want {t_expected:.4f} s")
-        results.append(result("T3", not fails, len(fails), 0,
-                              f"{checked} sounds; " + ("; ".join(fails) if fails else "all within 33 ms"),
-                              scene))
-    return results
+        detail = f"{checked} sounds; " + ("; ".join(fails) if fails else "all within 33 ms")
+        measured = len(fails)
+        passed = not fails
+        if scene == "S1":
+            passed = passed and music["ok"]
+            measured = {"cues_failing": len(fails), "music_lag_ms": music["lag_ms"]}
+            detail += f"; music alignment lag {music['lag_ms']} ms, want within 33 ms of 0"
+        results.append(result("T3", passed, measured, 0, detail, scene))
+    return results, {"t3": {"cues": cues, "music": music}}
 
 
 # ----- T5 -------------------------------------------------------------------
@@ -515,10 +667,19 @@ def column_series(ctx, c):
     return [vis.shift(a, b)[1] for a, b in zip(frames, frames[1:])]
 
 
+def paper_colour(ctx):
+    """Return the paper colour as the arm renders it (S13 `colours.paper`), else film.md's."""
+    measured = ((ctx.arm or {}).get("colours") or {}).get("paper") if ctx.grow is None else None
+    return measured if measured else ctx.film.colours["paper"]
+
+
 def label_series(ctx):
-    """Return the (dx, dy) series of the S4 label plate centre, or the frames that lack a plate."""
+    """Return the (dx, dy) series of the S4 label plate centre, or the frames that lack a plate.
+
+    Also returns every found centre (None where no single plate was near), for the raw record.
+    """
     label = ctx.film.by_id["s4.label"]
-    paper = ctx.film.colours["paper"]
+    paper = paper_colour(ctx)
     centres, missing = [], []
     frames = media.frames(ctx.video, label["first"], label["last"])
     for f, rgb in zip(range(label["first"], label["last"] + 1), frames):
@@ -530,10 +691,10 @@ def label_series(ctx):
             missing.append(f)
             centres.append(None)
     if missing:
-        return None, None, missing
+        return None, None, missing, centres
     dx = [b[0] - a[0] for a, b in zip(centres, centres[1:])]
     dy = [b[1] - a[1] for a, b in zip(centres, centres[1:])]
-    return dx, dy, []
+    return dx, dy, [], centres
 
 
 def dolly_series(ctx):
@@ -545,26 +706,34 @@ def dolly_series(ctx):
 
 
 def run_t5(ctx):
-    """Run T5 on each path of F11 in the chosen scenes."""
+    """Run T5 on each path of F11 in the chosen scenes. Return (results, raw series)."""
     results = []
+    series_out = {}
     if "S5" in ctx.scenes:
         fails, worst = [], {}
         for c in range(4):
             if c in ctx.skip_cols:
                 continue
-            res = vis.smooth(column_series(ctx, c))
+            col = column_series(ctx, c)
+            series_out[f"column {c} dy"] = col
+            res = vis.smooth(col)
             worst[f"column {c}"] = round(res["worst"], 3)
             if not res["pass"]:
                 fails.append(f"column {c} worst {res['worst']:.2f} at index {res['frame']}")
         results.append(result("T5", not fails, len(fails), 0,
                               "; ".join(fails) if fails else f"columns smooth, worst {worst}", "S5"))
     if "S4" in ctx.scenes:
-        dx, dy, missing = label_series(ctx)
+        dx, dy, missing, centres = label_series(ctx)
+        series_out["label centres"] = centres
+        series_out["label follows"] = ctx.film.s4["label_follows"]
+        series_out["yaw sign"] = ctx.film.s4.get("yaw_sign", 1)
         fails, worst = [], {}
         if missing:
             fails.append(f"label plate not found at frames {missing[:12]}")
         else:
-            for name, series in (("label dx", dx), ("label dy", dy), ("dolly dx", dolly_series(ctx))):
+            dolly = dolly_series(ctx)
+            series_out.update({"label dx": dx, "label dy": dy, "dolly dx": dolly})
+            for name, series in (("label dx", dx), ("label dy", dy), ("dolly dx", dolly)):
                 res = vis.smooth(series)
                 worst[name] = round(res["worst"], 3)
                 if not res["pass"]:
@@ -574,7 +743,7 @@ def run_t5(ctx):
         else:
             detail = "; ".join(fails)
         results.append(result("T5", not fails, len(fails), 0, detail, "S4"))
-    return results
+    return results, {"t5": series_out}
 
 
 # ----- T6 and U -------------------------------------------------------------
@@ -588,7 +757,8 @@ def run_t6(ctx):
     expected = {"width": consts["width"], "height": consts["height"], "fps": f"{consts['fps']}/1",
                 "frames": consts["frames"], "video_codec": "h264", "audio_codec": "aac",
                 "sample_rate": consts["audio_rate"]}
-    return [result("T6", t6_ok(info, consts), measured, expected, "ffprobe facts against F1", "film")]
+    return [result("T6", t6_ok(info, consts), measured, expected, "ffprobe facts against F1", "film")], \
+        {"t6": info}
 
 
 def run_u(ctx):
@@ -602,11 +772,13 @@ def run_u(ctx):
                               f"frames under {U_SSIM_MIN} outside the frame window: {low[:12]}", scene))
     keep = []
     if ctx.window_audio is not None:
-        keep = [[int(ctx.window_audio[0] * audio.SR), int(ctx.window_audio[1] * audio.SR) - 1]]
+        keep = [[media.sample_of(ctx.window_audio[0]), media.sample_of(ctx.window_audio[1]) - 1]]
     db = audio.diff_db(media.audio(ctx.video), media.audio(ctx.reference), keep)
     results.append(result("U", db <= U_DB_MAX, db, f"<= {U_DB_MAX} dB outside the audio window",
-                          f"audio window {ctx.window_audio}", "film"))
-    return results
+                          f"audio window {ctx.window_audio} s, samples {keep}", "film"))
+    return results, {"u": {"ssim": ssim, "reference": str(ctx.reference),
+                           "window_frames": ctx.window_frames, "audio_keep_out_samples": keep,
+                           "audio_diff_db": db}}
 
 
 # ----- arguments and the run -------------------------------------------------
@@ -637,14 +809,16 @@ def parse_args(argv):
     p.add_argument("--scenes")
     p.add_argument("--skip-columns", default="")
     p.add_argument("--t1-mode", choices=["equals", "contains"], default="equals")
+    p.add_argument("--rules", default=",".join(ALL_RULES))
+    p.add_argument("--patch")
     p.add_argument("--out")
     return p.parse_args(argv)
 
 
 def build_ctx(args):
     """Check the arguments and read the inputs. Raise BadInput for any problem."""
-    if not args.video or not args.film_md or not args.out:
-        raise BadInput("--video, --film-md and --out are required")
+    if not args.video or not args.film_md:
+        raise BadInput("--video and --film-md are required")
     if (args.arm_json is None) == (args.spec_boxes is None):
         raise BadInput("give exactly one of --arm-json and --spec-boxes")
     if args.t1_mode == "contains" and args.spec_boxes is None:
@@ -661,7 +835,18 @@ def build_ctx(args):
         if not Path(args.arm_json).is_file():
             raise BadInput(f"arm JSON not found: {args.arm_json}")
         arm = json.loads(Path(args.arm_json).read_text(encoding="utf-8"))
-    film = Film(args.film_md)
+    patch = None
+    if args.patch:
+        if not Path(args.patch).is_file():
+            raise BadInput(f"patch not found: {args.patch}")
+        patch = json.loads(Path(args.patch).read_text(encoding="utf-8"))
+    rules = [r.strip() for r in args.rules.split(",") if r.strip()]
+    unknown_rules = [r for r in rules if r not in ALL_RULES]
+    if unknown_rules:
+        raise BadInput(f"unknown rule(s): {unknown_rules}")
+    if "U" in rules and args.reference is None:
+        rules.remove("U")
+    film = Film(args.film_md, patch)
     scenes = list(film.scenes)
     if args.scenes:
         scenes = [s.strip() for s in args.scenes.split(",") if s.strip()]
@@ -674,36 +859,57 @@ def build_ctx(args):
     ctx.window_frames = parse_window(args.window_frames, "--window-frames", int)
     ctx.window_audio = parse_window(args.window_audio, "--window-audio", float)
     ctx.reference = args.reference
+    ctx.rules = rules
+    ctx.patch = patch
     return ctx
 
 
 def run(args):
-    """Run every rule and return the output object."""
+    """Run the chosen rules and return the output object (schema `bench-rules/1`)."""
     ctx = build_ctx(args)
     results = []
-    log("T6 format")
-    results += run_t6(ctx)
-    log("T1 and T4 reads")
-    results += run_reads(ctx)
-    log("T2 entrances")
-    results += run_t2(ctx)
-    log("T3 sound")
-    results += run_t3(ctx)
-    log("T5 smooth motion")
-    results += run_t5(ctx)
-    if ctx.reference is not None:
-        log("U unchanged parts")
-        results += run_u(ctx)
+    items = {"sampled_frames": sorted({f for pin in ctx.film.pins if pin["scene"] in ctx.scenes
+                                       for f in pin["frames"]})}
+    steps = [("T6", "T6 format", run_t6), ("T1", "T1 and T4 reads", run_reads),
+             ("T2", "T2 entrances", run_t2), ("T3", "T3 sound", run_t3),
+             ("T5", "T5 smooth motion", run_t5), ("U", "U unchanged parts", run_u)]
+    for key, label, fn in steps:
+        wanted = key in ctx.rules or (key == "T1" and "T4" in ctx.rules)
+        if not wanted:
+            continue
+        log(label)
+        got, raw = fn(ctx)
+        results += got
+        items.update(raw)
     return {
+        "schema": SCHEMA,
+        "script": "S09",
         "video": str(args.video),
         "film_md": str(args.film_md),
+        "reference": None if args.reference is None else str(args.reference),
+        "arm_json": None if args.arm_json is None else str(args.arm_json),
         "mode": "spec_boxes" if args.spec_boxes is not None else "arm",
         "spec_grow_px": args.spec_boxes,
         "t1_mode": args.t1_mode,
         "scenes": ctx.scenes,
+        "rules_run": ctx.rules,
         "skip_columns": sorted(ctx.skip_cols),
+        "window_frames": ctx.window_frames,
+        "window_audio": ctx.window_audio,
+        "patch": ctx.patch,
         "results": results,
+        "items": items,
     }
+
+
+def emit(obj, out):
+    """Write the result JSON to `out` (an existing file is moved aside first), or to stdout."""
+    text = json.dumps(clean(obj), sort_keys=True, indent=2) + "\n"
+    if out is None:
+        sys.stdout.write(text)
+        return
+    benchlib.supersede(out)
+    Path(out).write_text(text, encoding="utf-8")
 
 
 # ----- self-test -------------------------------------------------------------
@@ -776,10 +982,10 @@ def check_t3():
     mix = 0.5 * bed2 + np.stack([signal, signal], axis=1)
     residual = audio.remove_bed(mix, bed2)
     t, peak, _ = audio.onset(residual, click, 1.0)
-    lag0 = audio._best_shift(audio.mono(mix), audio.mono(bed2), 4800)
+    lag0 = audio.best_lag(audio.mono(mix), audio.mono(bed2), 4800)
     late = np.concatenate([np.zeros(4800), bed[:-4800]])
     mix_late = 0.5 * np.stack([late, late], axis=1) + np.stack([signal, signal], axis=1)
-    lag_late = audio._best_shift(audio.mono(mix_late), audio.mono(bed2), 4800)
+    lag_late = audio.best_lag(audio.mono(mix_late), audio.mono(bed2), 4800)
     t_bad, peak_bad, _ = audio.onset(residual, click, 1.1)
     good = t3_sound_ok(t, peak, 1.0) and t3_music_ok(lag0)
     bad = t3_sound_ok(t_bad, peak_bad, 1.1) or t3_music_ok(lag_late)
@@ -836,8 +1042,103 @@ def check_u():
     return good, bad
 
 
+BRIEF = benchlib.BENCH.parent / "docs" / "bench" / "brief.md"
+
+
+def check_plate():
+    """PLATE: a plate joined by its 3 px line to a lit shade is still found; a shade alone is not a plate."""
+    paper = (0xF5, 0xF6, 0xF7)
+    lit_shade = (0xFA, 0xF4, 0xE8)       # the shade #F2EDE4 lit: within 28 of paper, not within 12
+    rgb = _paper_image(1080, 1920, [360, 400, 720, 484], paper)
+    rgb[484:600, 539:542] = paper        # the leader line
+    rgb[600:800, 400:700] = lit_shade    # the shade under the line
+    hits = plate_hits(rgb, "#F5F6F7")
+    good = len(hits) == 1 and hits[0][2] == [360, 400, 720, 484]
+    shade_only = plate_hits(_paper_image(1080, 1920, [360, 400, 720, 484], lit_shade), "#F5F6F7")
+    return good, len(shade_only) > 0
+
+
+def check_yaw():
+    """YAW: N8's reversed turn mirrors the base point's x about 540; the base turn does not."""
+    s4 = spec.load(BRIEF, "film-s4")
+    base = s4["points"]["base"]
+    fwd = project(base, 1000, s4)
+    rev = project(base, 1000, {**s4, "yaw_sign": -1})
+    good = abs((fwd[0] - 540) + (rev[0] - 540)) < 1e-6 and abs(fwd[1] - rev[1]) < 1e-6
+    return good, abs(fwd[0] - rev[0]) < 1.0
+
+
+def check_patch():
+    """PATCH: with N3's patch bubble 1 is 5th from the bottom at 397; the base film says 4th."""
+    film = Film(BRIEF, {"frames": {"s2.b5": 375}})
+    base = Film(BRIEF)
+    pin = next(p for p in film.pins if p["id"] == "s2.b1")
+    f = 397 if 397 in pin["frames"] else pin["frames"][-1]
+    good = bubble_place(film.events, film.by_id["s2.b1"], f) == 5
+    bad = bubble_place(base.events, base.by_id["s2.b1"], f) == 5
+    return good, bad
+
+
+def check_patch_text():
+    """PATCH TEXT: a new text with no metrics gets a row box to the frame edge; an unpatched one keeps its spec box."""
+    metrics = {"advance": {"800/96/120": {"Your desk": 400.0, "deserves": 380.0}}}
+    film = Film(BRIEF, {"text": {"s1.g2": "deserves better"}})
+    box = element_box(film, metrics, film.by_id["s1.g2"], frame=60, lines=["deserves better"])
+    plain = element_box(Film(BRIEF), metrics, Film(BRIEF).by_id["s1.g2"], frame=60, lines=["deserves"])
+    good = box == [90.0, 740.0, 1080.0, 860.0] and "s1.g2" in film.changed
+    return good, plain == [90.0, 740.0, 1080.0, 860.0]
+
+
+def check_arm_box():
+    """ARM BOX: an unchanged element reads the arm's measured box; a patched one does not."""
+    ctx = Ctx(None, Film(BRIEF), {}, {"boxes": {"s1.sub": {"115": [70, 990, 900, 1080]}}},
+              None, "equals", ["S1"], set())
+    good = measured_box(ctx, ctx.film.by_id["s1.sub"], 115) == [70.0, 990.0, 900.0, 1080.0]
+    ctx.film = Film(BRIEF, {"text": {"s1.sub": "Made by hand."}})
+    return good, measured_box(ctx, ctx.film.by_id["s1.sub"], 115) is not None
+
+
+def check_arrivals_cut():
+    """ARRIVALS: read from the scene's first frame, the list is [25]; the cut at 10 is not an arrival."""
+    path = TESTDATA / "arrival_cut.mkv"
+    if not path.exists():
+        frames = []
+        for i in range(40):
+            f = np.zeros((1920, 1080), np.uint8)
+            if i >= 10:
+                f[1380:1610, 60:1020] = 80       # the scene cut at 10
+            if i >= 25:
+                f[1400:1500, 100:900] = 200      # an item arrives at 25
+            frames.append(f)
+        _write_video(path, frames, "gray")
+    found = chat.arrivals(str(path), 10, 39, None)
+    return list_ok(found, [25]), list_ok(found, [10, 25])
+
+
+def check_exact_time():
+    """TIME: 4.1 s is frame 123 and 1.0/30 s is frame 1 in exact arithmetic; plain floats give 122 and 0."""
+    good = media.frame_of(4.1) == 123 and media.frame_of(1 / 30) == 1 and media.sample_of(19.25) == 924000
+    return good, math.floor(4.1 * 30) == 123
+
+
+def check_emit():
+    """OUT: --out moves an earlier file aside and writes the new one; no --out leaves files alone."""
+    out = TESTDATA / "emit.json"
+    out.write_text("{}\n", encoding="utf-8")
+    emit({"schema": SCHEMA, "results": []}, str(out))
+    kept = list(TESTDATA.glob("emit.json.*.superseded"))
+    good = bool(kept) and json.loads(out.read_text())["schema"] == SCHEMA
+    for k in kept:
+        (TESTDATA / "old").mkdir(exist_ok=True)
+        k.rename(TESTDATA / "old" / k.name)
+    return good, not out.exists()
+
+
 CHECKS = [("T1", check_t1), ("T2", check_t2), ("T3", check_t3), ("T4", check_t4),
-          ("T5", check_t5), ("T6", check_t6), ("U", check_u)]
+          ("T5", check_t5), ("T6", check_t6), ("U", check_u), ("PLATE", check_plate),
+          ("YAW", check_yaw), ("PATCH", check_patch), ("PATCH_TEXT", check_patch_text),
+          ("ARM_BOX", check_arm_box), ("ARRIVALS_CUT", check_arrivals_cut),
+          ("TIME", check_exact_time), ("OUT", check_emit)]
 
 
 def self_test():
@@ -874,8 +1175,8 @@ def main(argv=None):
         print("score_base: internal error", file=sys.stderr)
         traceback.print_exc()
         return 3
-    Path(args.out).write_text(json.dumps(clean(out), sort_keys=True, indent=2) + "\n", encoding="utf-8")
-    log(f"wrote {args.out}")
+    emit(out, args.out)
+    log(f"wrote {args.out or 'stdout'}")
     return 0
 
 

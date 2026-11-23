@@ -16,8 +16,12 @@ def mono(x):
     return x
 
 
-def _best_shift(x, y, max_lag):
-    """Return the integer s in [-max_lag, max_lag] that maximises sum_i x[i] * y[i - s].
+def best_lag(x, y, max_lag):
+    """Return the lag in samples of `y` against `x`: the integer s in [-max_lag, max_lag]
+    that maximises sum_i x[i] * y[i - s].
+
+    A positive s means `y` must move s samples later to line up with `x`, so `x`
+    holds the content s samples after `y` does. Inputs are 1-D (use `mono`).
 
     The sum is taken over the samples where both signals exist, which is the
     plain (not normalised) cross-correlation. Ties go to the smaller |s|.
@@ -30,7 +34,25 @@ def _best_shift(x, y, max_lag):
     return int(lags[best])
 
 
-def _shift_to(y, s, n):
+def lag_seconds(x, y, max_lag):
+    """Return `best_lag(x, y, max_lag)` in seconds at 48 kHz."""
+    return best_lag(x, y, max_lag) / SR
+
+
+def aligned_difference(a, b, max_lag=2048):
+    """Return `a - b` on mono signals after `a` is aligned to `b` within `max_lag` samples.
+
+    The result has the length of `b` and is 0 where the aligned `a` has no sample.
+    Also returns the lag used.
+    """
+    bm = mono(b)
+    am = mono(a)
+    s = best_lag(bm, am, max_lag)
+    aal, valid = shift_to(am, s, len(bm))
+    return np.where(valid, aal - bm, 0.0), s
+
+
+def shift_to(y, s, n):
     """Return z with z[i] = y[i - s] for i in 0..n-1, zero where y has no sample, and the validity mask."""
     z = np.zeros(n)
     valid = np.zeros(n, dtype=bool)
@@ -39,6 +61,7 @@ def _shift_to(y, s, n):
     z[ok] = y[idx[ok]]
     valid[ok] = True
     return z, valid
+
 
 
 def remove_bed(mix, bed):
@@ -50,8 +73,8 @@ def remove_bed(mix, bed):
     """
     m = mono(mix)
     b = mono(bed)
-    s = _best_shift(m, b, 4800)
-    bal, valid = _shift_to(b, s, len(m))
+    s = best_lag(m, b, 4800)
+    bal, valid = shift_to(b, s, len(m))
     denom = float(np.sum(bal[valid] ** 2))
     gain = float(np.sum(m[valid] * bal[valid]) / denom) if denom > 0 else 0.0
     aligned = gain * bal
@@ -108,8 +131,8 @@ def diff_db(a, b, keep_out):
     """
     bm = mono(b)
     am = mono(a)
-    s = _best_shift(bm, am, 2048)
-    aal, valid = _shift_to(am, s, len(bm))
+    s = best_lag(bm, am, 2048)
+    aal, valid = shift_to(am, s, len(bm))
     use = valid.copy()
     for first, last in keep_out:
         use[max(0, int(first)):max(0, int(last) + 1)] = False

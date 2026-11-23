@@ -3,12 +3,15 @@
 
 Usage:
     uv run score_first_cut.py --video <out/master.mp4> --film-md <film.md> \
-        --metrics <text-metrics.json> --calibration <calibration-block-a.json>
+        --metrics <text-metrics.json> --calibration <calibration-block-a.json> [--out O]
     uv run score_first_cut.py --self-test
 
 Three parts: the watchable gate, the scenes done (S09 rules T1 to T5 with spec boxes),
-and the dead stretches (rubric A3). The result JSON goes to stdout with sorted keys and
-2-space indent. Progress goes to stderr.
+and the dead stretches (rubric A3). The result JSON (schema `bench-rules/1` of
+score_base.py: per scene `{pass, results}`, the S09 output under `s09`, the onsets and
+still pieces) goes to --out, or to stdout without it; an existing --out file is moved
+aside. `--metrics` must be the text metrics S09 reads (`$BENCH/assets/text-metrics.json`,
+same bytes). Progress goes to stderr.
 
 Exit 0: the script ran, whatever the rule results are. Exit 2: bad input, including a
 missing calibration file. Exit 3: internal error. The self-test exits 0 when every check passes.
@@ -21,13 +24,16 @@ import math
 import re
 import subprocess
 import sys
+import tempfile
 import traceback
 import wave
+from fractions import Fraction
 from pathlib import Path
 
 import numpy as np
 
 import benchlib
+import score_base as sb
 from benchlib import audio, media, spec, vis
 
 FPS = 30
@@ -90,10 +96,9 @@ def watchable(video):
             rules.append(rule(name, False, None, "not read", "the file does not decode"))
         return rules, False
     info = media.probe(video)
-    num, den = (int(v) for v in info["fps"].split("/"))
-    fps = num / den
+    fps = Fraction(info["fps"])
     size = f"{info['width']}x{info['height']}"
-    rules.append(rule("W2", size == "1080x1920" and fps == 30, f"{size} at {fps:g} fps",
+    rules.append(rule("W2", size == "1080x1920" and fps == 30, f"{size} at {float(fps):g} fps",
                       "1080x1920 at 30 fps"))
     frames = info["frames"]
     rules.append(rule("W3", 1740 <= frames <= 1860, frames, "1,740 to 1,860 frames"))
@@ -113,14 +118,19 @@ def watchable(video):
 
 
 def _run_score_base(video, film_md, t1_mode):
-    """Run S09 (score_base.py) with spec boxes on all scenes and return its parsed JSON."""
-    cmd = [sys.executable, str(benchlib.BENCH / "scripts" / "score_base.py"),
-           "--video", str(video), "--film-md", str(film_md), "--spec-boxes", "48",
-           "--t1-mode", t1_mode, "--scenes", ",".join(SCENES)]
-    proc = subprocess.run(cmd, stdout=subprocess.PIPE, stdin=subprocess.DEVNULL, text=True)
-    if proc.returncode != 0:
-        raise RuntimeError(f"score_base.py exited {proc.returncode}")
-    return json.loads(proc.stdout)
+    """Run S09 with spec boxes on all scenes, rules T1 to T5, and return its whole output object."""
+    with tempfile.TemporaryDirectory() as tmp:
+        out = Path(tmp) / "s09.json"
+        cmd = [sys.executable, str(Path(__file__).resolve().parent / "score_base.py"),
+               "--video", str(video), "--film-md", str(film_md), "--spec-boxes", "48",
+               "--t1-mode", t1_mode, "--scenes", ",".join(SCENES), "--rules", ",".join(RULES),
+               "--out", str(out)]
+        proc = subprocess.run(cmd, stdout=sys.stderr, stdin=subprocess.DEVNULL)
+        if proc.returncode == 2:
+            raise BadInput("score_base.py rejected its input")
+        if proc.returncode != 0:
+            raise RuntimeError(f"score_base.py exited {proc.returncode}")
+        return json.loads(out.read_text(encoding="utf-8"))
 
 
 def _s09_result(data, scene, name):
@@ -132,7 +142,8 @@ def _s09_result(data, scene, name):
 
 
 def score_scenes(video, film_md, t1_mode):
-    """Return `(scenes, done)`: each scene's rules T1 to T5, and the count that pass all five."""
+    """Return `(scenes, done, s09)`: each scene's rules T1 to T5, the count that pass all five,
+    and S09's whole output."""
     data = _run_score_base(video, film_md, t1_mode)
     scenes = {}
     for scene in SCENES:
@@ -147,35 +158,46 @@ def score_scenes(video, film_md, t1_mode):
             else:
                 rules.append(rule(name, r["pass"], r.get("measured"), r.get("expected"),
                                   r.get("detail", "")))
-        scenes[scene] = {"pass": all(x["pass"] for x in rules), "rules": rules}
+        scenes[scene] = {"pass": all(x["pass"] for x in rules), "results": rules}
     done = sum(1 for s in scenes.values() if s["pass"])
-    return scenes, done
+    return scenes, done, data
 
 
-def sound_onsets(film_md, signal):
-    """Return the sorted frames of the sound-effect onsets found in `signal` (rubric A3).
+def sound_onsets(film_md, signal, assets=None):
+    """Return `(frames, cues)`: the sorted onset frames found in `signal`, and every cue's record (A3).
 
-    Each sound row of `film.md` is searched in `signal` near its own frame. A sound
-    with a peak under 0.3, or with no room to search, is not found and gives no frame.
+    Every sound-effect cue of `film.md` (`spec.sounds`: rows with an `sfx` cell, at their
+    frame or their `at` frame) is searched near its own time, in the mix with the music bed
+    removed, as rule T3 does. A cue with a peak under 0.3, or with no room to search, is not
+    found and gives no frame. The frame is the one that holds the found time, in exact
+    arithmetic (`media.frame_of`).
     """
+    assets = asset_dir() if assets is None else Path(assets)
     files = {row["name"]: row["file"] for row in spec.load(film_md, "film-sfx-assets")}
-    frames = []
-    for e in spec.events(film_md):
-        if e["kind"] != "sound":
-            continue
-        if e["sfx"] not in files:
-            raise BadInput(f"sound {e['id']} names sfx {e['sfx']!r}, which film-sfx-assets does not list")
-        path = asset_dir() / files[e["sfx"]]
+    bed_path = assets / "music" / "bed.wav"
+    residual = audio.remove_bed(signal, media.audio(bed_path)) if bed_path.is_file() else signal
+    frames, cues, decoded = [], [], {}
+    for cue in spec.sounds(spec.events(film_md)):
+        name = cue["name"]
+        if name not in files:
+            raise BadInput(f"sound {cue['id']} names sfx {name!r}, which film-sfx-assets does not list")
+        path = assets / files[name]
         if not path.is_file():
             raise BadInput(f"sound asset is missing: {path}")
+        if name not in decoded:
+            decoded[name] = media.audio(path)
+        rec = {**cue, "found_s": None, "peak": None, "frame_found": None}
         try:
-            time_s, peak, _level = audio.onset(signal, media.audio(path), e["first"] / FPS)
+            time_s, peak, _level = audio.onset(residual, decoded[name], cue["frame"] / FPS)
         except ValueError:
+            cues.append(rec)
             continue
-        if peak < ONSET_PEAK_MIN:
-            continue
-        frames.append(math.floor(time_s * FPS))
-    return sorted(set(frames))
+        rec.update(found_s=time_s, peak=peak)
+        if peak >= ONSET_PEAK_MIN:
+            rec["frame_found"] = media.frame_of(time_s, FPS)
+            frames.append(rec["frame_found"])
+        cues.append(rec)
+    return sorted(set(frames)), cues
 
 
 def dead_stretch_count(video, onset_frames):
@@ -189,6 +211,8 @@ def score(video, film_md, metrics, calibration):
                      ("--calibration", calibration)):
         if not Path(p).is_file():
             raise BadInput(f"{label} is not a file: {p}")
+    if sb.METRICS.is_file() and Path(metrics).read_bytes() != sb.METRICS.read_bytes():
+        raise BadInput(f"--metrics {metrics} differs from {sb.METRICS}, which S09 reads")
     try:
         cal = json.loads(Path(calibration).read_text(encoding="utf-8"))
     except json.JSONDecodeError as exc:
@@ -201,19 +225,29 @@ def score(video, film_md, metrics, calibration):
         raise BadInput("calibration candidate8_readable must be true or false")
     progress("watchable gate")
     watch, decodes = watchable(video)
-    scenes, done, dead = None, None, None
+    scenes, done, dead, s09, onsets, cues, pieces = None, None, None, None, None, None, None
     if decodes:
         progress("scenes done")
-        scenes, done = score_scenes(video, film_md, t1_mode)
+        scenes, done, s09 = score_scenes(video, film_md, t1_mode)
         progress("dead stretches")
-        onsets = sound_onsets(film_md, media.audio(video))
-        dead = dead_stretch_count(video, onsets)
+        onsets, cues = sound_onsets(film_md, media.audio(video))
+        pieces = vis.still_pieces(video, onsets, thr=1.0, min_len=60)
+        dead = len(pieces)
     return {
+        "schema": sb.SCHEMA,
+        "script": "S11",
+        "video": str(video),
+        "calibration": str(calibration),
+        "t1_mode": t1_mode,
         "candidate8_readable": cand,
         "dead_stretches": dead,
+        "dead_stretch_pieces": pieces,
+        "onset_frames": onsets,
+        "cues": cues,
         "scenes": scenes,
         "scenes_done": done,
-        "watchable": {"pass": all(r["pass"] for r in watch), "rules": watch},
+        "watchable": {"pass": all(r["pass"] for r in watch), "results": watch},
+        "s09": s09,
     }
 
 
@@ -225,6 +259,7 @@ def main(argv):
     parser.add_argument("--film-md")
     parser.add_argument("--metrics")
     parser.add_argument("--calibration")
+    parser.add_argument("--out")
     args = parser.parse_args(argv)
     if args.self_test:
         return self_test()
@@ -240,7 +275,7 @@ def main(argv):
     except Exception:
         traceback.print_exc()
         return EXIT_INTERNAL
-    print(json.dumps(result, sort_keys=True, indent=2))
+    sb.emit(result, args.out)
     return EXIT_OK
 
 
@@ -323,6 +358,9 @@ def _build_fixtures(folder):
     fx["film_none"] = _film(folder / "film_none.md", [
         "s1.g1,S1,15,179,text,Your desk,800/96/120,paper,L90 T620,pop,,"])
     fx["film_one"] = _film(folder / "film_one.md", ["s1.click,S1,30,119,sound,,,,,,click,0.5"])
+    fx["film_cues"] = _film(folder / "film_cues.md", [
+        "s1.t,S1,30,119,text,Hi,800/96/120,paper,L90 T620,pop,click,0.5",
+        "s1.c,S1,60,119,counter,0 then 1,800/96/120,paper,L90 T820,cut,click at 90,0.5"])
     fx["film_two"] = _film(folder / "film_two.md", [
         "s1.click,S1,30,119,sound,,,,,,click,0.5",
         "s1.click2,S1,90,119,sound,,,,,,click,0.5"])
@@ -340,7 +378,7 @@ def _fake_score_base(fail):
         results = [{"rule": name, "scene": scene, "pass": (scene, name) != fail,
                     "measured": 1, "expected": 1, "detail": ""}
                    for scene in SCENES for name in RULES]
-        return {"results": results}
+        return {"schema": sb.SCHEMA, "results": results}
     return run
 
 
@@ -378,16 +416,16 @@ def self_test():
         for name in RULES:
             target = "S4" if name == "T5" else "S2"
             _run_score_base = _fake_score_base(None)
-            _, done_a = score_scenes(fx["good"], fx["film_two"], "equals")
+            _, done_a, _ = score_scenes(fx["good"], fx["film_two"], "equals")
             _run_score_base = _fake_score_base((target, name))
-            scenes_b, done_b = score_scenes(fx["good"], fx["film_two"], "equals")
+            scenes_b, done_b, _ = score_scenes(fx["good"], fx["film_two"], "equals")
             check(f"SC-{name}", (done_a == 6, f"{done_a} of 6 scenes pass"),
                   (done_b == 5 and not scenes_b[target]["pass"],
                    f"{done_b} of 6 pass, {target} fails"))
         _run_score_base = _fake_score_base(("S1", "T5"))
-        scenes_c, done_c = score_scenes(fx["good"], fx["film_two"], "equals")
+        scenes_c, done_c, _ = score_scenes(fx["good"], fx["film_two"], "equals")
         _run_score_base = _fake_score_base(("S4", "T5"))
-        scenes_d, _ = score_scenes(fx["good"], fx["film_two"], "equals")
+        scenes_d, _, _ = score_scenes(fx["good"], fx["film_two"], "equals")
         check("SC-T5-scope", (scenes_c["S1"]["pass"] and done_c == 6,
                               "S1 passes though S09 fails T5 there, T5 not applicable"),
               (not scenes_d["S4"]["pass"], "S4 fails on T5"))
@@ -396,10 +434,23 @@ def self_test():
                         f"{dead_stretch_count(fx['still'], [])} piece, no sounds"),
               (dead_stretch_count(fx["still"], [30, 90]) == 0,
                f"{dead_stretch_count(fx['still'], [30, 90])} pieces, onsets at 30 and 90 cut it"))
-        found = sound_onsets(fx["film_one"], fx["bursts"])
-        missing = sound_onsets(fx["film_one"], fx["silent_signal"])
+        found = sound_onsets(fx["film_one"], fx["bursts"])[0]
+        missing = sound_onsets(fx["film_one"], fx["silent_signal"])[0]
         check("DS-ONSET", (found == [30], f"onsets {found}"),
               (missing == [], f"onsets {missing}, sound left out"))
+        # Every cue counts, not only `sound` rows: a text row's pop and an `at` cue cut pieces too.
+        cues = sound_onsets(fx["film_cues"], fx["bursts"])[0]
+        check("DS-ALL-CUES", (cues == [30, 90], f"onsets {cues} from a text row and an `at` cue"),
+              (sound_onsets(fx["film_cues"], fx["silent_signal"])[0] == [], "silent mix gives none"))
+
+        try:
+            real_run(fx["good"], fx["film_two"], "equals")
+            wired = (False, "S09 accepted a film with no film-constants")
+        except BadInput:
+            wired = (True, "S09 exit 2 maps to bad input")
+        except Exception as exc:  # the old wiring raised here: no --out, stdout read as JSON
+            wired = (False, f"{type(exc).__name__}: {exc}")
+        check("S09-WIRE", wired, (True, "not applicable"))
 
         _run_score_base = _fake_score_base(None)
         ok_out = score(fx["still_av"], fx["film_two"], fx["metrics"], fx["cal"])

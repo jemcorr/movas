@@ -9,8 +9,10 @@ import json
 import re
 from pathlib import Path
 
-# Tile message sample frames and counter values are fixed by F7.
-_COUNTER_FRAMES = {"0": [640], "1,284": [850, 870, 897]}
+# Tile message sample frames and counter frames are fixed by F7. The counter's
+# values come from its text, `<start> then <end>`, in that order.
+_COUNTER_FRAMES = [[640], [850, 870, 897]]
+_NO_PIN_KINDS = ("sound", "wall")
 _TILE_FRAMES = [1330, 1420, 1500]
 _B1_LAST_SAMPLE = 524
 _TEXT_GEOMETRY = re.compile(r"^([LC])(-?\d+(?:\.\d+)?) T(-?\d+(?:\.\d+)?)$")
@@ -87,25 +89,99 @@ def _tile_whole_in_view(s5, c, j, frame):
     return y_top >= 240 and y_top + 340 <= 1910
 
 
-def pins(film_md):
+def counter_values(event):
+    """Return the values a counter row shows, from its text `<start> then <end>`."""
+    return [v.strip() for v in event["text"].split(" then ")]
+
+
+def sounds(rows):
+    """Return every sound-effect cue of the event rows, in row order (F4, F5).
+
+    Each cue is `{id, scene, name, frame, level}`. The `sfx` cell is an asset name,
+    or `<name> at <frame>` for a cue that is not on the row's first frame.
+    """
+    out = []
+    for e in rows:
+        cell = (e.get("sfx") or "").strip()
+        if not cell:
+            continue
+        parts = cell.split()
+        if len(parts) == 3 and parts[1] == "at":
+            name, frame = parts[0], int(parts[2])
+        elif len(parts) == 1:
+            name, frame = parts[0], int(e["first"])
+        else:
+            raise ValueError(f"sfx cell {cell!r} of {e['id']} is not `<name>` or `<name> at <frame>`")
+        out.append({"id": e["id"], "scene": e["scene"], "name": name, "frame": frame,
+                    "level": e.get("level")})
+    return out
+
+
+def _set_text(e, text):
+    """Set the text of an event row and its derived forms."""
+    e["text"] = text
+    e["text_flat"] = text.replace("|", " ")
+    e["lines"] = text.split("|") if text else []
+
+
+def apply_patch(rows, patch):
+    """Return a copy of the event rows with a note's expected changes applied.
+
+    `patch` may hold `frames` ({id: new first frame}), `text` ({id: new text, `|`
+    for a pinned break}) and `insert` (a list of full rows, in the columns of
+    `film-events`). A missing or empty patch returns a plain copy. Unknown ids
+    raise KeyError. The rows stay sorted as in the film, inserts at the end.
+    """
+    out = [dict(e) for e in rows]
+    if not patch:
+        return out
+    by_id = {e["id"]: e for e in out}
+    for eid, first in (patch.get("frames") or {}).items():
+        by_id[eid]["first"] = int(first)
+    for eid, text in (patch.get("text") or {}).items():
+        _set_text(by_id[eid], text)
+    for row in patch.get("insert") or []:
+        e = dict(row)
+        if e["id"] in by_id:
+            raise ValueError(f"inserted row {e['id']} already exists")
+        e["first"] = int(e["first"])
+        e["last"] = int(e["last"])
+        level = e.get("level")
+        e["level"] = float(level) if level not in (None, "") else None
+        _set_text(e, e.get("text") or "")
+        for key in ("font", "colour", "geometry", "entrance", "sfx"):
+            e.setdefault(key, "")
+        out.append(e)
+        by_id[e["id"]] = e
+    return out
+
+
+def pins(film_md, rows=None):
     """Return every pinned string with its element id, scene and sample frames (F7).
 
     Each entry holds `id`, `scene`, `text` (line breaks as single spaces),
     `lines` and `frames`. The three sample frames are first + 10, the middle
     of the span, and last - 2. The exceptions of F7 apply: list items move
     after an arrival, `s2.b1` keeps frames up to 524, the counter has its own
-    frames (one entry per value), and each tile message has the frames of F7
-    where its whole tile is in view.
+    frames (one entry per value of its text), and each tile message has the
+    frames of F7 where its whole tile is in view. Sound rows and the wall row
+    (its text names a section, not a string) give no pin.
+
+    `rows` replaces the rows of `film-events`, for example the output of
+    `apply_patch`, so that a note's moved frames move the sample frames too.
     """
-    film_rows = events(film_md)
+    film_rows = events(film_md) if rows is None else rows
     s5 = load(film_md, "film-s5")
     arrivals = sorted(e["first"] for e in film_rows if e["geometry"] == "list")
     out = []
     for e in film_rows:
-        if not e["text"] or e["kind"] == "sound":
+        if not e["text"] or e["kind"] in _NO_PIN_KINDS:
             continue
         if e["kind"] == "counter":
-            for value, frames in _COUNTER_FRAMES.items():
+            values = counter_values(e)
+            if len(values) != len(_COUNTER_FRAMES):
+                raise ValueError(f"counter {e['id']} text {e['text']!r} is not `<start> then <end>`")
+            for value, frames in zip(values, _COUNTER_FRAMES):
                 out.append({"id": e["id"], "scene": e["scene"], "text": value,
                             "lines": [value], "frames": list(frames)})
             continue

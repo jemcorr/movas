@@ -8,11 +8,23 @@ Usage:
     uv run scripts/plants.py score <arm>
     uv run scripts/plants.py --self-test
 
-Plants are P1 to P12 and V1. A plant's files live under `$BENCH/plants/<arm>/<plant>/`:
-`tree/` (the reference cut with the patch applied), `master.mp4` (the no-cache render),
-`make.json`, `confirm.json` and `checks.json`. The clean cut is `templates/<arm>/ref/`, rendered in
+Plants are P1 to P12 and V1. Each `make` is one attempt, kept in its own folder
+`$BENCH/plants/<arm>/<plant>/a<n>/`: `tree/` (an APFS clone of the reference cut with the
+patch applied), `render/` (the render folder), `master.mp4` (a clone of the no-cache
+render), `render.stdout.log` and `render.stderr.log` (kept apart), the `machine.timed_run`
+record files, `make.json` (start, end, wall, exit code, machine state, render record) and
+`artifacts.json`. `confirm`, `check` and `score` read the latest attempt. Each `check` run
+goes to a new `a<n>/checks-r<k>/` folder, and the clean cut's to `plants/<arm>/clean/r<k>/`.
+Nothing is removed: a record written again is moved aside first (`benchlib.supersede`,
+owner ruling 4). The clean cut is `templates/<arm>/ref/`, rendered in
 `templates/<arm>/ref-render/master.mp4`; its checks go to `plants/<arm>/checks-clean.json`.
 `score` writes `plants/<arm>/score.json`.
+
+Plant fields the arm JSON may leave out take `PLANT_DEFAULTS` (brief Block I): P2 moves
+`s3.val2` onto its partner `s3.val1`; P12 makes `s3.val4` read `446` while the source keeps
+`464`. P2's overlap is measured on glyphs, not on stored boxes: the moved label is the
+planted-versus-clean difference inside the partner's box grown 48 px, without the moved
+label's own clean box, and the partner is its glyphs in the clean frame.
 
 Exit 0: the script ran, whatever the rule results are. Exit 2: bad input. Exit 3: internal error.
 """
@@ -22,7 +34,6 @@ import json
 import math
 import re
 import shlex
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -32,7 +43,7 @@ from pathlib import Path
 import numpy as np
 
 import benchlib
-from benchlib import audio, chat, lock, machine, media, ocr, sandbox, spec, vis
+from benchlib import audio, chat, lock, machine, media, ocr, record, sandbox, spec, vis
 
 EXIT_OK, EXIT_BAD, EXIT_INTERNAL = 0, 2, 3
 PLANTS = ["P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8", "P9", "P10", "P11", "P12"]
@@ -440,6 +451,27 @@ def run_check_flags(text, classes):
     return {line for line, _ in flag_lines(text, classes)}
 
 
+def false_flag_breakdown(runs, classes):
+    """Return (by_class, n) for the absolute false flags of one command: run 0's flag lines, per class.
+
+    A line with several classes counts once under each class. `n` equals the absolute count of S17.
+    """
+    by_class = {}
+    for line, cls in flag_lines(text_of(runs[0]), classes):
+        for c in cls:
+            by_class[c] = by_class.get(c, 0) + 1
+    return by_class, len(run_check_flags(text_of(runs[0]), classes))
+
+
+def sum_false_flags(per_cmd):
+    """Fold per-command class counts of one set into {class: n}."""
+    out = {}
+    for by_class in per_cmd.values():
+        for c, n in by_class.items():
+            out[c] = out.get(c, 0) + n
+    return out
+
+
 # ---------------------------------------------------------------- filesystem helpers
 
 def arm_path(arm_name):
@@ -458,14 +490,90 @@ def load_arm(arm_name):
     return arm
 
 
+PLANT_DEFAULTS = {
+    "P2": {"element": "s3.val2", "partner": "s3.val1"},
+    "P12": {"element": "s3.val4", "text": "446", "old": "464"},
+}
+P2_GROW = 48          # the partner's box is searched this far out for the moved label
+P2_DIFF = 40          # a pixel belongs to the moved label when its gray value moved this much
+P2_GLYPH = 40         # a pixel is a glyph when it differs from the box's median gray this much
+
+
 def plant_entry(arm, plant):
-    """Return the arm's plant entry. It must be made, not "not plantable"."""
+    """Return the arm's plant entry over `PLANT_DEFAULTS`. It must be made, not "not plantable"."""
     entry = arm.get("plants", {}).get(plant)
     if entry is None:
         raise BadInput(f"the arm JSON has no plant {plant}")
     if entry.get("status") != "made":
         raise BadInput(f"plant {plant} is {entry.get('status')!r}: {entry.get('reason', '')}")
-    return entry
+    return {**PLANT_DEFAULTS.get(plant, {}), **entry}
+
+
+def latest_attempt(arm_name, plant):
+    """Return the newest attempt folder `a<n>` of a plant that holds a `make.json`, or None."""
+    pdir = plant_dir(arm_name, plant)
+    found = []
+    if pdir.is_dir():
+        for child in pdir.iterdir():
+            m = re.fullmatch(r"a(\d+)", child.name)
+            if m and (child / "make.json").is_file():
+                found.append((int(m.group(1)), child))
+    return max(found)[1] if found else None
+
+
+def need_attempt(arm_name, plant):
+    """Return the latest made attempt, or raise BadInput."""
+    att = latest_attempt(arm_name, plant)
+    if att is None:
+        raise BadInput(f"plant {plant} has no made attempt under {plant_dir(arm_name, plant)}; run make first")
+    return att
+
+
+def clone(src, dst):
+    """Copy a file or a tree as an APFS clone (`cp -c`, owner ruling 5)."""
+    args = ["cp", "-c", "-R", str(src), str(dst)] if Path(src).is_dir() else ["cp", "-c", str(src), str(dst)]
+    proc = subprocess.run(args, capture_output=True, text=True, stdin=subprocess.DEVNULL, check=False)
+    if proc.returncode != 0:
+        raise Internal(f"cp -c {src} failed: {proc.stderr.strip()[-300:]}")
+
+
+def glyph_bbox(gray, box):
+    """Return the bbox of the glyph pixels of `gray` inside `box`, in frame coordinates, or None."""
+    x0, y0, x1, y1 = (int(v) for v in box)
+    part = gray[max(0, y0):y1, max(0, x0):x1].astype(np.int16)
+    if part.size == 0:
+        return None
+    ys, xs = np.nonzero(np.abs(part - np.median(part)) >= P2_GLYPH)
+    if len(xs) == 0:
+        return None
+    return [int(xs.min()) + max(0, x0), int(ys.min()) + max(0, y0),
+            int(xs.max()) + 1 + max(0, x0), int(ys.max()) + 1 + max(0, y0)]
+
+
+def p2_overlap(planted_rgb, clean_rgb, own_box, partner_box):
+    """Return `(fraction, moved_bbox, partner_bbox)` of P2 on glyphs.
+
+    The moved label is every pixel whose gray value moved by `P2_DIFF` or more
+    between the clean and planted frames, inside the partner's box grown 48 px,
+    leaving out the label's own clean box. The partner is its glyphs in the clean
+    frame. The fraction is `overlap_fraction` of the two glyph boxes.
+    """
+    gp = np.asarray(planted_rgb, dtype=np.float32).mean(axis=2)
+    gc = np.asarray(clean_rgb, dtype=np.float32).mean(axis=2)
+    h, w = gc.shape
+    diff = np.abs(gp - gc) >= P2_DIFF
+    keep = np.zeros_like(diff)
+    sx0, sy0 = max(0, partner_box[0] - P2_GROW), max(0, partner_box[1] - P2_GROW)
+    sx1, sy1 = min(w, partner_box[2] + P2_GROW), min(h, partner_box[3] + P2_GROW)
+    keep[sy0:sy1, sx0:sx1] = True
+    ox0, oy0, ox1, oy1 = (int(v) for v in own_box)
+    keep[max(0, oy0):oy1, max(0, ox0):ox1] = False
+    ys, xs = np.nonzero(diff & keep)
+    partner = glyph_bbox(gc, partner_box)
+    if len(xs) == 0 or partner is None:
+        return 0.0, None, partner
+    moved = [int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1]
+    return overlap_fraction(moved, partner), moved, partner
 
 
 def plant_dir(arm_name, plant):
@@ -548,8 +656,11 @@ def run_command(argv, cwd, env, timeout=CMD_CAP_S):
 
 
 def write_json(path, obj):
-    """Write the object as JSON with sorted keys and 2-space indent."""
+    """Write the object as JSON with sorted keys and 2-space indent. A record already there is
+    moved aside first (`benchlib.supersede`, owner ruling 4)."""
+    path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
+    benchlib.supersede(path)
     path.write_text(json.dumps(obj, sort_keys=True, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
@@ -569,12 +680,12 @@ def load_film(film_md):
 # ---------------------------------------------------------------- make
 
 def make(arm_name, plant, film):
-    """Clone the reference cut, apply the plant patch, check P7 first, and render with no cache."""
+    """Clone the reference cut, apply the plant patch, check P7 first, and render with no cache.
+
+    Each call is a new attempt folder `a<n>`; an earlier attempt is never touched.
+    """
     arm = load_arm(arm_name)
     entry = plant_entry(arm, plant)
-    pdir = plant_dir(arm_name, plant)
-    if pdir.exists():
-        raise BadInput(f"{pdir} already exists; a made plant is not overwritten")
     if plant == "P7":
         ok, detail = p7_window_ok(film, 2, 4, JUMP)
         if not ok:
@@ -585,32 +696,39 @@ def make(arm_name, plant, film):
     tpl = ref_template(arm_name)
     if not tpl.is_dir():
         raise BadInput(f"no reference template at {tpl}")
-    tree = pdir / "tree"
-    pdir.mkdir(parents=True)
-    shutil.copytree(tpl, tree, symlinks=True)
+    att = record.next_attempt(plant_dir(arm_name, plant))
+    tree = att / "tree"
+    clone(tpl, tree)
     applied = subprocess.run(["patch", "-p1", "--no-backup-if-mismatch", "-i", str(patch)],
                              cwd=tree, capture_output=True, text=True, stdin=subprocess.DEVNULL, check=False)
+    (att / "patch.log").write_text(applied.stdout + applied.stderr, encoding="utf-8")
     if applied.returncode != 0:
+        write_json(att / "make.failed.json", {"arm": arm_name, "plant": plant, "patch": str(patch),
+                                              "stage": "patch", "exit_code": applied.returncode})
         raise BadInput(f"patch {patch} did not apply: {applied.stdout[-300:]}{applied.stderr[-300:]}")
 
-    render_dir = pdir / "render"
+    render_dir = att / "render"
     render_folder(tree, arm_name, render_dir)
     env = tool_env(arm, render_dir)
     cmd = sandbox.wrap(render_argv(arm), render_dir, arm, run_mode=run_mode())
     with lock.held(Path(benchlib.BENCH) / "log" / "busy.lock"):
-        machine.gate()
+        gate = machine.gate()
         log(f"rendering {plant} in {render_dir / 'work'}")
-        proc = subprocess.run(cmd, cwd=render_dir / "work", env=env, capture_output=True, text=True,
-                              stdin=subprocess.DEVNULL, check=False)
-    (pdir / "render.log").write_text(proc.stdout + proc.stderr, encoding="utf-8")
-    if proc.returncode != 0:
-        raise Internal(f"render exited {proc.returncode}; see {pdir / 'render.log'}")
+        rec = machine.timed_run(cmd, render_dir / "work", env, att, name="render", start_state=gate)
+    result = {"arm": arm_name, "plant": plant, "attempt": att.name, "patch": str(patch),
+              "start": rec.get("start"), "end": rec.get("end"), "wall_s": rec.get("wall_s"),
+              "exit_code": rec.get("exit_code"), "render": rec, "master": None}
     produced = render_dir / "work" / "out" / "master.mp4"
-    if not produced.is_file():
-        raise Internal(f"render wrote no out/master.mp4; see {pdir / 'render.log'}")
-    shutil.copyfile(produced, pdir / "master.mp4")
-    result = {"arm": arm_name, "plant": plant, "master": str(pdir / "master.mp4"), "patch": str(patch)}
-    write_json(pdir / "make.json", result)
+    if rec.get("exit_code") != 0 or not produced.is_file():
+        write_json(att / "make.failed.json", {**result, "stage": "render"})
+        raise Internal(f"render exited {rec.get('exit_code')} or wrote no out/master.mp4; "
+                       f"see {att / 'render.stderr.log'}")
+    clone(produced, att / "master.mp4")
+    result["master"] = str(att / "master.mp4")
+    record.add_artifacts(att, [(att / "master.mp4", "render-output"),
+                               (att / "render.stdout.log", "render-log"),
+                               (att / "render.stderr.log", "render-log")], "S17")
+    write_json(att / "make.json", result)
     return result
 
 
@@ -622,24 +740,23 @@ def render_scene_alone(arm, arm_name, tree, pdir, first, last):
     if not isinstance(template, str) or not template.strip():
         raise BadInput("render.scene_alone is empty, so S5 cannot be rendered alone")
     text = template.replace("{first}", str(first)).replace("{last}", str(last))
-    out = pdir / "s5_alone"
-    if out.exists():
-        shutil.rmtree(out)
-    render_folder(tree, arm_name, out)
-    env = tool_env(arm, out)
+    out = record.next_attempt(pdir, prefix="s5_alone-r")
+    render_folder(tree, arm_name, out / "folder")
+    env = tool_env(arm, out / "folder")
     cmd = sandbox.wrap(command_tokens(text, "render.scene_alone") + shlex.split(arm["render"].get("nocache_flag", "")),
-                       out, arm, run_mode=run_mode())
+                       out / "folder", arm, run_mode=run_mode())
     with lock.held(Path(benchlib.BENCH) / "log" / "busy.lock"):
-        machine.gate()
-        proc = subprocess.run(cmd, cwd=out / "work", env=env, capture_output=True, text=True,
-                              stdin=subprocess.DEVNULL, check=False)
-    if proc.returncode != 0:
-        raise Internal(f"scene-alone render exited {proc.returncode}: {proc.stderr[-300:]}")
-    produced = out / "work" / "out" / "master.mp4"
+        gate = machine.gate()
+        rec = machine.timed_run(cmd, out / "folder" / "work", env, out, name="render", start_state=gate)
+    write_json(out / "render.json", rec)
+    if rec.get("exit_code") != 0:
+        raise Internal(f"scene-alone render exited {rec.get('exit_code')}; see {out / 'render.stderr.log'}")
+    produced = out / "folder" / "work" / "out" / "master.mp4"
     if not produced.is_file():
         raise Internal("scene-alone render wrote no out/master.mp4")
-    target = pdir / "s5_alone.mp4"
-    shutil.copyfile(produced, target)
+    target = out / "s5_alone.mp4"
+    clone(produced, target)
+    record.add_artifacts(out, [(target, "render-output")], "S17")
     return target
 
 
@@ -647,7 +764,7 @@ def confirm(arm_name, plant, film):
     """Test the planted render against the plant's definition. Return the list of rule results."""
     arm = load_arm(arm_name)
     entry = plant_entry(arm, plant)
-    pdir = plant_dir(arm_name, plant)
+    pdir = need_attempt(arm_name, plant)
     planted = pdir / "master.mp4"
     clean = clean_master(arm_name)
     if not planted.is_file():
@@ -673,7 +790,11 @@ def confirm(arm_name, plant, film):
         partner = entry.get("partner")
         if not partner:
             raise BadInput("P2 needs the partner label's element in the arm JSON (key `partner`)")
-        results.append(p2_rule(overlap_fraction(box_of(arm, element, frame), box_of(arm, partner, frame))))
+        fraction, moved, partner_glyphs = p2_overlap(frame_rgb(planted, frame), frame_rgb(clean, frame),
+                                                     box_of(arm, element, frame), box_of(arm, partner, frame))
+        r = p2_rule(fraction)
+        r["measured"] = {"fraction": r["measured"], "moved_glyphs": moved, "partner_glyphs": partner_glyphs}
+        results.append(r)
     elif plant == "P3":
         results.append(p3_rule(measure_contrast(frame_rgb(planted, frame), box_of(arm, element, frame))))
     elif plant == "P4":
@@ -681,12 +802,14 @@ def confirm(arm_name, plant, film):
         read = ocr.text(crop(frame_rgb(planted, frame), box))
         results.append(p4_rule(chars_read_fraction(ev["text_flat"], read)))
     elif plant == "P5":
-        t_clean = ev["first"] / fps
-        t_found, _peak, _lvl = onset_at(planted, film_asset(film, ev["sfx"]), t_clean)
+        cue = cue_of(ev)
+        t_clean = float(media.exact(cue["frame"]) / media.exact(fps))
+        t_found, _peak, _lvl = onset_at(planted, film_asset(film, cue["name"]), t_clean)
         results.append(p5_rule((t_found - t_clean) * 1000.0))
     elif plant == "P6":
-        t = ev["first"] / fps
-        asset = film_asset(film, ev["sfx"])
+        cue = cue_of(ev)
+        t = float(media.exact(cue["frame"]) / media.exact(fps))
+        asset = film_asset(film, cue["name"])
         _t1, _p1, level_planted = onset_at(planted, asset, t)
         _t2, _p2, level_clean = onset_at(clean, asset, t)
         full = full_scale_count(media.audio(planted))
@@ -707,6 +830,7 @@ def confirm(arm_name, plant, film):
         n = last - first + 1
         tree = pdir / "tree"
         alone = render_scene_alone(arm, arm_name, tree, pdir, first, last)
+        benchlib.supersede(pdir / "s5_after_s4.mkv")
         clip = clip_frames(planted, first, last, pdir / "s5_after_s4.mkv")
         under, _values = measure_psnr_below(alone, clip, n)
         results.append(p8_rule(under))
@@ -732,6 +856,14 @@ def confirm(arm_name, plant, film):
     else:
         raise BadInput(f"unknown plant {plant}")
     return results
+
+
+def cue_of(ev):
+    """Return the sound cue of an event row (`spec.sounds`: its `at` frame when it has one)."""
+    cues = spec.sounds([ev]) if ev else []
+    if not cues:
+        raise BadInput(f"element {ev and ev['id']} has no sound cue")
+    return cues[0]
 
 
 def film_asset(film, sfx_name):
@@ -819,24 +951,20 @@ def check(arm_name, plants, film):
     checks = arm.get("checks", {})
     root = Path(benchlib.BENCH) / "plants" / arm_name
     results = {}
-    clean_root = root / "work-clean"
-    if clean_root.exists():
-        shutil.rmtree(clean_root)
-    clean_root.mkdir(parents=True)
+    clean_root = record.next_attempt(root / "clean", prefix="r")
     cut_clean = run_set_clean(arm, arm_name, checks, clean_root)
-    write_json(root / "checks-clean.json", {"cut": "clean", "sets": cut_clean})
+    write_json(root / "checks-clean.json", {"cut": "clean", "folder": str(clean_root), "sets": cut_clean})
     results["clean"] = cut_clean
     for plant in plants:
         plant_entry(arm, plant)
-        tree = plant_dir(arm_name, plant) / "tree"
+        att = need_attempt(arm_name, plant)
+        tree = att / "tree"
         if not tree.is_dir():
             raise BadInput(f"no planted tree at {tree}; run make first")
-        folders = plant_dir(arm_name, plant) / "work-checks"
-        if folders.exists():
-            shutil.rmtree(folders)
-        folders.mkdir(parents=True)
+        folders = record.next_attempt(att, prefix="checks-r")
         sets = run_set(arm, tree, arm_name, folders, checks)
-        write_json(plant_dir(arm_name, plant) / "checks.json", {"cut": plant, "sets": sets})
+        write_json(att / "checks.json", {"cut": plant, "attempt": att.name, "folder": str(folders),
+                                         "sets": sets})
         results[plant] = sets
     return results
 
@@ -874,8 +1002,17 @@ def score(arm_name):
     clean_lines = {}
     false_abs = {k: 0 for k in CHECK_SETS}
     false_delta = {k: 0 for k in CHECK_SETS}
+    by_command = {k: {} for k in CHECK_SETS}
+    by_command_delta = {k: {} for k in CHECK_SETS}
+    by_class = {k: {} for k in CHECK_SETS}
     for kind in CHECK_SETS:
         for item in clean.get(kind, []):
+            cls_counts, _n = false_flag_breakdown(item["runs"], classes)
+            by_command[kind][item["cmd"]] = _n
+            by_command_delta[kind][item["cmd"]] = len(run_check_flags(text_of(item["runs"][2]), classes)
+                                                      - run_check_flags(text_of(item["runs"][1]), classes))
+            for c, n in cls_counts.items():
+                by_class[kind][c] = by_class[kind].get(c, 0) + n
             base = set()
             for run in item["runs"][:2]:
                 base |= run_check_flags(text_of(run), classes)
@@ -885,8 +1022,8 @@ def score(arm_name):
                                      - run_check_flags(text_of(item["runs"][1]), classes))
     per_plant = {}
     for plant in PLANTS:
-        pdir = plant_dir(arm_name, plant)
-        if not (pdir / "checks.json").is_file():
+        pdir = latest_attempt(arm_name, plant)
+        if pdir is None or not (pdir / "checks.json").is_file():
             continue
         entry = arm["plants"][plant]
         spec_ = {"class": _class_of(plant, arm), "scene": entry["scene"], "element": entry["element"],
@@ -906,8 +1043,8 @@ def score(arm_name):
         row["class"] = spec_["class"]
         per_plant[plant] = row
     v1 = None
-    vdir = plant_dir(arm_name, "V1")
-    if (vdir / "checks.json").is_file():
+    vdir = latest_attempt(arm_name, "V1")
+    if vdir is not None and (vdir / "checks.json").is_file():
         planted = json.loads((vdir / "checks.json").read_text(encoding="utf-8"))["sets"]
         runs_done = []
         for r in range(2):
@@ -932,13 +1069,17 @@ def score(arm_name):
         "extension_caught": sum(1 for p in EXTENSIONS if per_plant.get(p, {}).get("full")),
         "false_flags_absolute": false_abs,
         "false_flags_delta": false_delta,
+        "false_flags_by_class": by_class,
+        "false_flags_by_command": by_command,
+        "false_flags_delta_by_command": by_command_delta,
         "plants_made": sorted(per_plant),
         "v1": v1,
         "median_wall_s": None,
         "median_output_bytes": None,
     }
     for plant in PLANTS:
-        pdir = plant_dir(arm_name, plant) / "checks.json"
+        att = latest_attempt(arm_name, plant)
+        pdir = att / "checks.json" if att is not None else Path("/nonexistent")
         if pdir.is_file():
             for kind in CHECK_SETS:
                 for item in json.loads(pdir.read_text(encoding="utf-8"))["sets"].get(kind, []):
@@ -1005,11 +1146,11 @@ def main(argv):
             if args.plant not in ALL_PLANTS:
                 raise BadInput(f"unknown plant {args.plant}")
             results = confirm(args.arm, args.plant, film)
-            write_json(plant_dir(args.arm, args.plant) / "confirm.json",
+            write_json(need_attempt(args.arm, args.plant) / "confirm.json",
                        {"plant": args.plant, "pass": all(r["pass"] for r in results), "results": results})
             print(json.dumps({"plant": args.plant, "results": results}, sort_keys=True, indent=2))
         elif args.cmd == "check":
-            wanted = args.plants or [p for p in ALL_PLANTS if (plant_dir(args.arm, p) / "tree").is_dir()]
+            wanted = args.plants or [p for p in ALL_PLANTS if latest_attempt(args.arm, p) is not None]
             check(args.arm, wanted, film)
     except BadInput as exc:
         log(f"bad input: {exc}")
@@ -1328,6 +1469,120 @@ def check_p12_ocr():
     return ocr.equals(arr, "446") and not ocr.equals(arr, "464")
 
 
+def check_p2_glyphs():
+    """P2 on glyphs: a label moved half onto its partner overlaps >= 0.5; one moved beside it does not.
+
+    The stored boxes overlap in both cases (they are grown and the labels sit close),
+    so a box-only measure could not tell the two apart.
+    """
+    from PIL import Image, ImageDraw, ImageFont
+    font = ImageFont.load_default(size=40)
+
+    def frame(val2_xy):
+        img = Image.new("RGB", (400, 200), (27, 32, 48))
+        d = ImageDraw.Draw(img)
+        d.text((100, 80), "212", fill=(245, 246, 247), font=font)
+        d.text(val2_xy, "318", fill=(245, 246, 247), font=font)
+        return np.asarray(img)
+    clean = frame((260, 20))
+    onto = frame((130, 82))
+    beside = frame((190, 80))
+    partner_box, own_box = [88, 68, 182, 132], [248, 8, 342, 72]
+    f_onto, moved, partner = p2_overlap(onto, clean, own_box, partner_box)
+    f_beside, _m, _p = p2_overlap(beside, clean, own_box, partner_box)
+    box_only = overlap_fraction(partner_box, [178, 68, 272, 132]) > 0
+    return (p2_rule(f_onto)["pass"] and moved is not None and partner is not None
+            and not p2_rule(f_beside)["pass"] and box_only)
+
+
+def check_plant_defaults():
+    """P2 and P12 fields default from the brief; the arm's own values win; a missing plant is bad input."""
+    arm = {"plants": {"P2": {"status": "made", "patch": "p"},
+                      "P12": {"status": "made", "patch": "p", "text": "447"}}}
+    p2, p12 = plant_entry(arm, "P2"), plant_entry(arm, "P12")
+    good = (p2["element"] == "s3.val2" and p2["partner"] == "s3.val1"
+            and p12["element"] == "s3.val4" and p12["text"] == "447" and p12["old"] == "464")
+    try:
+        plant_entry(arm, "P3")
+        refused = False
+    except BadInput:
+        refused = True
+    return good and refused
+
+
+def check_attempts():
+    """make keeps each attempt: a second make goes to a2, logs stay apart, a1 is untouched,
+    confirm and check read the latest; a failed render leaves its attempt without make.json."""
+    import types
+    root = TESTDATA / "attempts"
+    if root.exists():
+        record.keep_aside(root)
+    bench = root / "bench"
+    (bench / "arms" / "x" / "plants").mkdir(parents=True)
+    (bench / "arms" / "x" / "plants" / "P9.patch").write_text("")
+    (bench / "templates" / "x" / "ref").mkdir(parents=True)
+    (bench / "templates" / "x" / "ref" / "f.txt").write_text("ref\n")
+    (bench / "arms" / "x.json").write_text(json.dumps(
+        {"arm": "x", "render": {"master_matched": "r", "nocache_flag": "--nc"},
+         "plants": {"P9": {"status": "made", "patch": "plants/P9.patch", "scene": "S3"}}}))
+    saved = {"BENCH": benchlib.BENCH, "rf": globals()["render_folder"], "env": globals()["tool_env"],
+             "wrap": sandbox.wrap, "mode": globals()["run_mode"], "gate": machine.gate,
+             "timed": machine.timed_run, "held": lock.held}
+    state = {"rc": 0}
+
+    class Held:
+        def __init__(self, _p):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    def fake_rf(tree, arm_name, out):
+        (Path(out) / "work" / "out").mkdir(parents=True)
+
+    def fake_timed(argv, cwd, env, out_dir, name="render", start_state=None, timeout=None):
+        if state["rc"] == 0:
+            (Path(cwd) / "out" / "master.mp4").write_bytes(b"m" + str(len(list(Path(out_dir).parent.iterdir()))).encode())
+        (Path(out_dir) / f"{name}.stdout.log").write_text("OUT")
+        (Path(out_dir) / f"{name}.stderr.log").write_text("ERR")
+        return {"exit_code": state["rc"], "start": "s", "end": "e", "wall_s": 1.0}
+
+    benchlib.BENCH = bench
+    globals()["render_folder"], globals()["tool_env"] = fake_rf, (lambda arm, folder: {})
+    globals()["run_mode"] = lambda: "sandbox"
+    sandbox.wrap = lambda cmd, folder, arm, run_mode=None: cmd
+    machine.gate, machine.timed_run, lock.held = (lambda: {"load1": 0.1}), fake_timed, Held
+    try:
+        make("x", "P9", None)
+        make("x", "P9", None)
+        a1, a2 = plant_dir("x", "P9") / "a1", plant_dir("x", "P9") / "a2"
+        kept = ((a1 / "make.json").is_file() and (a2 / "make.json").is_file()
+                and (a1 / "tree" / "f.txt").read_text() == "ref\n"
+                and (a2 / "render.stdout.log").read_text() == "OUT"
+                and (a2 / "render.stderr.log").read_text() == "ERR"
+                and latest_attempt("x", "P9") == a2
+                and json.loads((a2 / "make.json").read_text())["exit_code"] == 0
+                and len(json.loads((a2 / "artifacts.json").read_text())["files"]) == 3)
+        state["rc"] = 1
+        try:
+            make("x", "P9", None)
+            failed_ok = False
+        except Internal:
+            a3 = plant_dir("x", "P9") / "a3"
+            failed_ok = ((a3 / "make.failed.json").is_file() and not (a3 / "make.json").exists()
+                         and latest_attempt("x", "P9") == a2)
+    finally:
+        benchlib.BENCH = saved["BENCH"]
+        globals()["render_folder"], globals()["tool_env"] = saved["rf"], saved["env"]
+        globals()["run_mode"] = saved["mode"]
+        sandbox.wrap, machine.gate, machine.timed_run, lock.held = (saved["wrap"], saved["gate"],
+                                                                    saved["timed"], saved["held"])
+    return kept and failed_ok
+
+
 def check_v1_rule():
     """V1: 0 differing frames passes, and 1 fails."""
     return v1_rule(0)["pass"] and not v1_rule(1)["pass"]
@@ -1363,6 +1618,19 @@ def check_false_flags_delta():
     delta = len(run_check_flags(run3, classes) - run_check_flags(run2, classes))
     repeat = len(run_check_flags(run2, classes) - run_check_flags(run2, classes))
     return delta == 1 and repeat == 0
+
+
+def check_false_flag_breakdown():
+    """Per-class and per-command counts: a two-class line counts under both, the totals match the absolute count."""
+    classes = [{"regex": "clipped", "class": "clip"}, {"regex": "overlap", "class": "overlap"},
+               {"regex": "edge", "class": "clip"}]
+    runs = [{"stdout": "S1 clipped x\nS2 overlap y\nS3 clipped edge z\nplain\n", "stderr": ""}]
+    by_class, n = false_flag_breakdown(runs, classes)
+    ok = by_class == {"clip": 3, "overlap": 1} and n == 3
+    empty = false_flag_breakdown([{"stdout": "all clean\n", "stderr": ""}], classes) == ({}, 0)
+    folded = sum_false_flags({"a": {"clip": 1}, "b": {"clip": 2, "overlap": 1}}) == {"clip": 3, "overlap": 1}
+    wrong = by_class != {"clip": 2, "overlap": 1}
+    return ok and empty and folded and wrong
 
 
 def check_run_command():
@@ -1407,10 +1675,14 @@ def run_self_test():
     register("P11 hue measurement", check_p11_hue)
     register("P12 exact label and source rule", check_p12_rule)
     register("P12 OCR measurement", check_p12_ocr)
+    register("P2 overlap on glyphs", check_p2_glyphs)
+    register("P2 and P12 defaults", check_plant_defaults)
+    register("attempt folders, logs apart, no overwrite", check_attempts)
     register("V1 frame count rule", check_v1_rule)
     register("V1 decoded frame comparison", check_v1_measure)
     register("catch rule and wrong flags", check_catch_rule)
     register("false flags delta", check_false_flags_delta)
+    register("false flags per class and command", check_false_flag_breakdown)
     register("check command capture", check_run_command)
 
     failures = 0

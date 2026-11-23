@@ -24,6 +24,8 @@ from PIL import Image, ImageDraw, ImageFont
 import benchlib
 from benchlib import chat, media, ocr, spec, vis
 
+import score_base as sb
+
 STORE_GROW = 12          # boxes are stored grown by this many px
 SEARCH_GROW = 48         # text is searched inside the spec box grown by this many px
 PARITY_PX = 24.0         # rubric 1.6 centre tolerance
@@ -57,6 +59,8 @@ def read_json(path):
 
 
 def write_json(path, obj):
+    """Write a record. One already there is moved aside first (`benchlib.supersede`, ruling 4)."""
+    benchlib.supersede(Path(path))
     Path(path).write_text(json.dumps(obj, sort_keys=True, indent=2) + "\n", encoding="utf-8")
 
 
@@ -175,7 +179,16 @@ def map_bubbles(located, arrived):
     return out, ""
 
 
-def measure_el(el, rgb, W, H, bmap, want_text):
+def spec_at(el, f):
+    """Return the film's box of an element at frame `f`: its fixed spec box, or the per-frame
+    box of S09 (label plate, `Seen`, counter value, wall tile), or None."""
+    if el["spec"] is not None:
+        return el["spec"]
+    fn = el.get("spec_fn")
+    return fn(f) if fn else None
+
+
+def measure_el(el, rgb, W, H, bmap, want_text, f=None):
     """Return (box or None, OCR text or None) of one element at the frame in `rgb`."""
     if el["mode"] == "bubble":
         box = bmap.get(el["id"])
@@ -183,7 +196,10 @@ def measure_el(el, rgb, W, H, bmap, want_text):
         if want_text and box is not None:
             _b, text = ocr_union(sub(rgb, box))
         return box, text
-    search = clip(grow(el["spec"], SEARCH_GROW), W, H)
+    ref = spec_at(el, f)
+    if ref is None:
+        return None, None
+    search = clip(grow(ref, SEARCH_GROW), W, H)
     if el["mode"] == "text":
         ub, text = ocr_union(sub(rgb, search))
         if ub is None:
@@ -220,6 +236,60 @@ def write_sheet(thumbs, parity, path):
 
 # ---- the run --------------------------------------------------------------
 
+def per_frame_elements(film_md, events, pins, metrics, parity, n_frames):
+    """Return the text elements whose box the film gives per frame, as S09 reads them.
+
+    One element per counter value (its pin frames, the value's own box), one per
+    wall tile message (its F7 frames, the F9 tile formula), and the label plate
+    and `Seen` (projection and rest layout). Their `spec_fn(f)` is S09's box at `f`.
+    """
+    by_id = {e["id"]: e for e in events}
+    wanted = [p for p in pins if p["id"].startswith("s5.tile.") or p["id"] in PER_FRAME_IDS
+              or (p["id"] in by_id and by_id[p["id"]]["kind"] == "counter")]
+    if not wanted:
+        return []
+    try:
+        film = sb.Film(film_md)
+    except KeyError as exc:
+        raise BadInput(f"film markdown lacks {exc}, which the per-frame boxes of "
+                       f"{sorted({p['id'] for p in wanted})[:4]} need")
+    ctx = sb.Ctx(None, film, metrics, None, 0, "equals", None, "")
+    out = []
+
+    def element(eid, text, frames, fn, colour):
+        frames = sorted({f for f in frames if 0 <= f < n_frames})
+        return {"id": eid, "mode": "text", "kind": "text", "colour": colour, "name": None,
+                "hex": None, "first": min(frames) if frames else 0, "last": max(frames) if frames else 0,
+                "spec": None, "spec_fn": fn, "text": text, "frames": frames,
+                "rend": min(frames) if frames else 0, "rendered": None}
+
+    for p in pins:
+        e = by_id.get(p["id"])
+        if p["id"].startswith("s5.tile."):
+            out.append(element(p["id"], p["text"], p["frames"],
+                               lambda f, p=p: sb.tile_boxes(ctx, p, f)[0], "ink_text"))
+        elif e is not None and e["kind"] == "counter":
+            frames = set(p["frames"]) | {f for f in parity if f in p["frames"]}
+            out.append(element(p["id"], p["text"], frames,
+                               lambda f, e=e, p=p: sb.element_box(film, metrics, e, f, lines=p["lines"]),
+                               e["colour"]))
+        elif e is not None and p["id"] in ("s4.label", "s2.seen"):
+            frames = set(p["frames"]) | {f for f in parity if e["first"] <= f <= e["last"]} | {e["first"]}
+            out.append(element(p["id"], p["text"], frames,
+                               lambda f, e=e: sb.element_box(film, metrics, e, f), e["colour"]))
+    return out
+
+
+PER_FRAME_IDS = ("s4.label", "s2.seen")
+SLIDE_FRAMES = 8         # film F6: a list item's slide lasts 8 frames
+
+
+def sliding(events, f):
+    """True when a list item arrived within the last 8 frames, so the list is not at rest (F6)."""
+    return any(e["scene"] == "S2" and e["geometry"] == "list" and e["first"] < f < e["first"] + SLIDE_FRAMES
+               for e in events)
+
+
 def build_elements(events, pins, colour_hex, metrics, parity, n_frames, notes):
     pin_frames = {}
     for p in pins:
@@ -227,9 +297,7 @@ def build_elements(events, pins, colour_hex, metrics, parity, n_frames, notes):
     els = []
     for e in events:
         kind, eid = e["kind"], e["id"]
-        if kind in SKIP_KINDS:
-            if kind == "counter":
-                notes.append({"id": eid, "frame": None, "reason": "counter values are not measured"})
+        if kind in SKIP_KINDS or eid in PER_FRAME_IDS:
             continue
         if kind in BUBBLE_KINDS:
             mode = "bubble"
@@ -315,6 +383,10 @@ def run(args):
 
     notes = []
     els = build_elements(events, pins, colour_hex, metrics, parity, N, notes)
+    try:
+        els += per_frame_elements(film, events, pins, metrics, parity, N)
+    except KeyError as exc:
+        raise BadInput(f"text metrics lack {exc} for a per-frame box")
     bubbles = sorted([el for el in els if el["mode"] == "bubble"],
                      key=lambda el: (el["first"], el["id"]))
 
@@ -332,7 +404,8 @@ def run(args):
     for el in els:
         if el["mode"] == "fill":
             el["rendered"] = mode_colour(frame_at(el["rend"]), el["hex"], clip(el["spec"], W, H))
-    paper_el = next((el for el in els if el["mode"] == "text" and el["colour"] == "paper"), None)
+    paper_el = next((el for el in els if el["mode"] == "text" and el["colour"] == "paper"
+                     and el["spec"] is not None), None)
     paper_rgb = None
     if paper_el is not None:
         paper_rgb = mode_colour(frame_at(paper_el["rend"]), colour_hex["paper"],
@@ -386,7 +459,7 @@ def run(args):
             if f not in el["frames"]:
                 continue
             want = is_parity and el["text"] is not None
-            box, text = measure_el(el, rgb, W, H, bmap, want)
+            box, text = measure_el(el, rgb, W, H, bmap, want, f)
             if el["mode"] == "bubble" and box is None and bdetail:
                 log(f"frame {f}: {bdetail}")
             boxes_out.setdefault(el["id"], {})[str(f)] = ints(grow(box, STORE_GROW)) if box else None
@@ -401,12 +474,20 @@ def run(args):
                                    "measured": text or "", "expected": el["text"],
                                    "detail": "" if ok else "pinned string does not read"})
             if is_parity:
-                if el["mode"] == "bubble" and movas_boxes is None:
+                if el["mode"] == "bubble" and movas_boxes is None and sliding(events, f):
                     not_checked.append({"id": el["id"], "frame": f,
-                                        "reason": "list item has no spec box (movas centre)"})
+                                        "reason": "list slide in progress: F6 gives the rest layout only"})
                     continue
-                if movas_boxes is None:
-                    ref = el["spec"]
+                if el["mode"] == "bubble" and movas_boxes is None:
+                    ref = chat.rest_boxes(events, metrics, f).get(el["id"])
+                    ref_src = "F6 rest layout box"
+                    if ref is None:
+                        not_checked.append({"id": el["id"], "frame": f,
+                                            "reason": "text metrics lack a line of this list item "
+                                                      "or one below it, so F6 gives no rest box"})
+                        continue
+                elif movas_boxes is None:
+                    ref = spec_at(el, f)
                     ref_src = "spec box"
                 else:
                     ref = movas_boxes.get(el["id"], {}).get(str(f))
@@ -663,6 +744,54 @@ def self_test():
         return (code == 2, f"exit {code}, expected 2 without --movas-json")
 
     check("bad input, arm without --movas-json: exit 2", bad_input)
+
+    # Per-frame boxes on the bench film (todo S13): counter values, label plate, Seen, tiles.
+    brief = Path(benchlib.BENCH).parent / "docs" / "bench" / "brief.md"
+
+    class Adv(dict):
+        def __missing__(self, key):
+            return 20.0 * len(key)
+
+    class Fonts(dict):
+        def __missing__(self, key):
+            self[key] = Adv()
+            return self[key]
+
+    stub = {"advance": Fonts()}
+
+    def per_frame_pass():
+        events, pins = spec.events(brief), spec.pins(brief)
+        els = per_frame_elements(brief, events, pins, stub, [], 1800)
+        by = {}
+        for el in els:
+            by.setdefault(el["id"], []).append(el)
+        counter = {el["text"]: el for el in by.get("s3.counter", [])}
+        c0 = spec_at(counter["0"], counter["0"]["frames"][0])
+        c1 = spec_at(counter["1,284"], counter["1,284"]["frames"][0])
+        label = by["s4.label"][0]
+        moved = spec_at(label, 960) != spec_at(label, 1259)
+        tile = next(el for k, v in by.items() if k.startswith("s5.tile.") for el in v)
+        tile_moves = spec_at(tile, tile["frames"][0]) != spec_at(tile, tile["frames"][0] + 1)
+        seen = spec_at(by["s2.seen"][0], 590)
+        ok = (c0 is not None and c1 is not None and c1[2] - c1[0] > c0[2] - c0[0] and moved
+              and tile_moves and seen is not None and abs(seen[2] - 984) < 1e-6)
+        return ok, f"counter {c0} {c1}, label moves {moved}, tile moves {tile_moves}, seen {seen}"
+
+    def per_frame_fail():
+        bad = tmp / "no-s4-film.md"
+        bad.write_text(brief.read_text(encoding="utf-8").replace("```json film-s4", "```json film-s4-gone"),
+                       encoding="utf-8")
+        try:
+            per_frame_elements(bad, spec.events(bad), spec.pins(bad), stub, [], 1800)
+            return False, "a film with no film-s4 gave per-frame boxes"
+        except BadInput:
+            return True, ""
+
+    check("per-frame boxes, passing case: counter values, label, Seen and tiles", per_frame_pass)
+    check("per-frame boxes, failing case: a film without film-s4 is bad input", per_frame_fail)
+    s2 = [{"scene": "S2", "geometry": "list", "first": 300}]
+    check("slide guard, passing case: rest from frame 308", lambda: (not sliding(s2, 308), "308 sliding"))
+    check("slide guard, failing case: frame 304 is mid-slide", lambda: (sliding(s2, 304), "304 at rest"))
 
     passed = sum(results)
     print(f"self-test: {passed} of {len(results)} checks passed", flush=True)

@@ -4,7 +4,7 @@
 Usage:
     uv run scripts/calibrate.py run --arm NAME --arm-json ARM.json --tree TREE \
         --film-md FILM.md --metrics text-metrics.json --notes-md NOTES.md \
-        --sfx-dir SFX_DIR --out DIR
+        --assets-dir ASSETS --out DIR
     uv run scripts/calibrate.py block-a --calibration C1.json ... --out calibration-block-a.json
     uv run scripts/calibrate.py --self-test
 
@@ -24,14 +24,15 @@ import shlex
 import subprocess
 import sys
 import tempfile
-import time
 from pathlib import Path
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 import benchlib
-from benchlib import audio, chat, lock, machine, media, ocr, sandbox, spec, vis
+from benchlib import chat, lock, machine, media, ocr, record, sandbox, spec, vis
+
+import score_first_cut
 
 EXIT_OK, EXIT_BAD, EXIT_INTERNAL = 0, 2, 3
 SCRIPTS = Path(__file__).resolve().parent
@@ -49,8 +50,6 @@ NOTE_IDS = ["N1", "N2", "N3", "N4", "N5", "N6", "N7", "N8"]
 GATES = ("N7", "N8")
 T_RULES = ("T1", "T2", "T3", "T4", "T5", "T6")
 BLOCK_A_RULES = ("T1", "T2", "T3", "T4", "T5")
-ONSET_MIN_PEAK = 0.3
-ONSET_SEARCH = 0.25
 F1_BUTTON_ID, F1_BUBBLE_ID = "s6.btn", "s2.b4"
 F1_BUTTON_FRAME, F1_BUBBLE_FRAME, F1_BUBBLE_FROM_BOTTOM = 1780, 500, 4
 SCENE_KEY = re.compile(r"^S\d+$")
@@ -96,7 +95,9 @@ def load_json(path, what):
 
 
 def write_json(path, obj):
-    """Write `obj` with sorted keys and 2-space indent."""
+    """Write `obj` with sorted keys and 2-space indent. A record already there is moved aside first
+    (`benchlib.supersede`, ruling 4)."""
+    benchlib.supersede(Path(path))
     Path(path).write_text(json.dumps(obj, sort_keys=True, indent=2) + "\n", encoding="utf-8")
 
 
@@ -205,6 +206,12 @@ def rule_arrivals(got, want=ARRIVALS_WANT):
     return rule("A7 list arrivals", ok, got, list(want), "each within 1 frame, none extra")
 
 
+def scene_range(film_md, scene):
+    """Return `(first, last)` frames of `scene` from film-constants."""
+    first, last = spec.load(film_md, "film-constants")["scenes"][scene]
+    return int(first), int(last)
+
+
 def median(values):
     """Return the median of a non-empty list of numbers."""
     ordered = sorted(values)
@@ -250,14 +257,16 @@ def rule_pins(pairs):
     return rule("pins read", ok, round(share, 3), 100.0, f"{read} of {len(objs)} T1 reads")
 
 
-def rule_gates(note_pairs):
-    """2.11 step 1: on the untouched cut the N7 and N8 gates fail."""
-    failing = []
-    for gate in GATES:
-        objs = named(note_pairs, (gate,))
-        if not objs or any(o["pass"] for o in objs):
-            failing.append(gate)
-    return rule("S10 N7 and N8 gates fail", not failing, failing, [], "gates N7 and N8")
+def rule_gates(note_results):
+    """2.11 step 1: on the untouched cut the N7 and N8 gates fail.
+
+    `note_results` maps a note id to its S10 output (schema bench-rules/1). A gate
+    fails when S10 scores the note not correct (`correct` false). A gate with no
+    output, or one S10 scores correct, fails this rule.
+    """
+    failing = [g for g in GATES
+               if g not in note_results or note_results[g].get("correct") is not False]
+    return rule("S10 N7 and N8 gates fail", not failing, failing, [], "S10 `correct` false for N7 and N8")
 
 
 def rule_f1(button_ok, bubble_ok):
@@ -293,25 +302,19 @@ def f1_bubble_reads(preview, arm, row):
     return ocr.equals(np.asarray(rgb)[y0:y1, x0:x1], row["text_flat"])
 
 
-def dead_stretch_onsets(video, film, sfx_dir):
-    """Return the onset frames of the film's sound rows, as S11 takes them (A3).
+def dead_stretch_onsets(video, film, assets_dir):
+    """Return `(frames, missing, cues)`: the onsets S11 cuts the still pieces at (A3).
 
-    Each sound row gives `first / 30` as its expected time, and `audio.onset` finds it
-    in the video's own audio. A row whose peak is under 0.3 cuts no piece.
+    This is S11's own `sound_onsets`, so calibration and S11 cut the same pieces:
+    every sound-effect cue of `film.md`, searched in the mix with the music bed
+    removed, frames in exact arithmetic. `assets_dir` holds `music/bed.wav` and the
+    `sfx/` files that film-sfx-assets names. `missing` lists the cues not found.
     """
-    events = [e for e in spec.events(film) if e["kind"] == "sound"]
-    signal = media.audio(video)
-    frames, missing = [], []
-    for e in events:
-        asset = Path(sfx_dir) / f"{e['sfx']}.wav"
-        if not asset.is_file():
-            raise BadInput(f"sound asset {asset} is missing")
-        t, peak, _level = audio.onset(signal, media.audio(asset), e["first"] / FPS, search=ONSET_SEARCH)
-        if peak < ONSET_MIN_PEAK:
-            missing.append(e["id"])
-            continue
-        frames.append(int(math.floor(t * FPS)))
-    return frames, missing
+    try:
+        frames, cues = score_first_cut.sound_onsets(film, media.audio(video), assets_dir)
+    except score_first_cut.BadInput as exc:
+        raise BadInput(str(exc))
+    return frames, [c["id"] for c in cues if c["frame_found"] is None], cues
 
 
 def block_a_mode(arms):
@@ -328,11 +331,14 @@ def block_a_mode(arms):
 
 
 def render(arm, arm_json_name, args, label, which, out_name, nocache):
-    """Render one copy of the tree and return `{ok, path, seconds, folder, exit_code}`.
+    """Render one copy of the tree and return `{ok, path, seconds, folder, exit_code, record}`.
 
     The render folder is made by `prepare.py render-folder`. The command runs
     through `sandbox.wrap` in the folder's `work/`, with `sandbox.env`, under the
-    render lock and the machine gate. Its output must be `work/out/<out_name>`.
+    render lock and the machine gate, timed by `machine.timed_run` (stdout and stderr
+    apart, CPU time, peak RSS, load trace, machine state at start and end), whose
+    record is kept as `render.json`. Its output must be `work/out/<out_name>`, and is
+    listed in the folder's `artifacts.json`.
     """
     folder = Path(args.out) / "renders" / label
     if folder.exists():
@@ -353,14 +359,15 @@ def render(arm, arm_json_name, args, label, which, out_name, nocache):
     env = sandbox.env(arm, folder)
     work = folder / "work"
     with lock.held(LOCK):
-        machine.gate()
-        t0 = time.monotonic()
-        r = subprocess.run(argv, cwd=str(work), env=env, capture_output=True, text=True)
-        seconds = time.monotonic() - t0
-    (folder / "render.log").write_text(r.stdout + r.stderr, encoding="utf-8")
+        gate = machine.gate()
+        rec = machine.timed_run(argv, work, env, folder, name="render", start_state=gate)
+    write_json(folder / "render.json", rec)
     produced = work / "out" / out_name
-    return {"ok": r.returncode == 0 and produced.is_file(), "path": str(produced),
-            "seconds": round(seconds, 3), "folder": str(folder), "exit_code": r.returncode}
+    ok = rec["exit_code"] == 0 and produced.is_file()
+    if ok:
+        record.add_artifacts(folder, [(produced, "render-output")], "S14")
+    return {"ok": ok, "path": str(produced), "seconds": rec["wall_s"], "folder": str(folder),
+            "exit_code": rec["exit_code"], "record": str(folder / "render.json")}
 
 
 def block_i_baseline(arm, folder):
@@ -391,8 +398,8 @@ def calibrate(args):
             raise BadInput(f"{name} {path} is missing")
     if not Path(args.tree).exists():
         raise BadInput(f"tree {args.tree} is missing")
-    if not Path(args.sfx_dir).is_dir():
-        raise BadInput(f"sfx folder {args.sfx_dir} is missing")
+    if not (Path(args.assets_dir) / "sfx").is_dir():
+        raise BadInput(f"assets folder {args.assets_dir} has no sfx/")
     out = Path(args.out)
     if (out / "calibration.json").exists():
         raise BadInput(f"{out / 'calibration.json'} already exists")
@@ -431,24 +438,26 @@ def calibrate(args):
                            out / "s09-u.json")
         check(rule_u(rule_objects(u_run)))
 
-        note_pairs = []
+        note_results = {}
         for note in NOTE_IDS:
-            res = RUN_SCRIPT("score_note.py", ["--note", note, "--video", video, "--reference", video,
-                                               "--notes-md", notes, "--film-md", film,
-                                               "--arm-json", str(args.arm_json)],
-                             out / f"s10-{note}.json")
-            note_pairs.extend(rule_objects(res))
-        check(rule_gates(note_pairs))
+            note_results[note] = RUN_SCRIPT("score_note.py", ["--note", note, "--video", video,
+                                                              "--reference", video,
+                                                              "--notes-md", notes, "--film-md", film,
+                                                              "--arm-json", str(args.arm_json)],
+                                            out / f"s10-{note}.json")
+        check(rule_gates(note_results))
 
         record["block_i_baseline"] = block_i_baseline(arm, g1[0]["folder"])
 
         check(rule_g1([r["seconds"] for r in g1]))
 
         dolly = spec.load(film, "film-s4")
-        dolly_frames = list(media.frames(video, DOLLY_FIRST - 1, DOLLY_LAST, box=dolly["dolly_crop"], gray=True))
+        # A5: the series over S4 only, so the first pair is (900, 901), never the cut into S4.
+        dolly_frames = list(media.frames(video, DOLLY_FIRST, DOLLY_LAST, box=dolly["dolly_crop"], gray=True))
         check(rule_dolly(dolly_dx_sum(dolly_frames), float(dolly["dolly_travel_px"])))
 
-        got = chat.arrivals(video, 0, 1799, arm)
+        s2_first, s2_last = scene_range(film, "S2")
+        got = chat.arrivals(video, s2_first, s2_last, arm)
         check(rule_arrivals(got))
 
         block_pairs = rule_objects(RUN_SCRIPT("score_base.py", ["--video", video, "--film-md", film,
@@ -463,10 +472,12 @@ def calibrate(args):
             block_a["scenes_contains"] = scenes_passing(contains_pairs, BLOCK_A_RULES)
         record["block_a"] = block_a
 
-        onsets, missing = dead_stretch_onsets(video, film, args.sfx_dir)
-        pieces = vis.still_pieces(video, onsets)
+        onsets, missing, cues = dead_stretch_onsets(video, film, args.assets_dir)
+        pieces = vis.still_pieces(video, onsets, thr=1.0, min_len=60)
         record["dead_stretches"] = len(pieces)
         record["dead_stretch_pieces"] = pieces
+        record["onset_frames"] = onsets
+        record["sound_cues"] = cues
         record["sound_rows_not_found"] = missing
 
         preview = render(arm, args.arm, args, "preview", "preview", "preview.mp4", nocache=False)
@@ -524,7 +535,7 @@ def main(argv):
     parser.add_argument("--self-test", action="store_true")
     sub = parser.add_subparsers(dest="cmd")
     run_p = sub.add_parser("run")
-    for flag in ("--arm", "--arm-json", "--tree", "--film-md", "--metrics", "--notes-md", "--sfx-dir", "--out"):
+    for flag in ("--arm", "--arm-json", "--tree", "--film-md", "--metrics", "--notes-md", "--assets-dir", "--out"):
         run_p.add_argument(flag, required=True)
     block_p = sub.add_parser("block-a")
     block_p.add_argument("--calibration", action="append", required=True)
@@ -618,10 +629,148 @@ def case_u():
 
 
 def case_gates():
-    """2.11 step 1: N7 and N8 fail on the unchanged cut; a passing gate fails the rule."""
-    closed = _pairs(_result([("N7", False), ("N8", False)]))
-    open_gate = _pairs(_result([("N7", True), ("N8", False)]))
-    return rule_gates(closed)["pass"] and not rule_gates(open_gate)["pass"]
+    """2.11 step 1: S10 scores N7 and N8 not correct on the unchanged cut; a correct gate,
+    or a missing one, fails the rule. Nested S09 rules named like a gate do not count."""
+    nested = {"schema": "bench-rules/1", "correct": False,
+              "results": [{"rule": "N7.x", "pass": False}],
+              "s09": {"results": [{"rule": "T1", "scene": "S5", "pass": True}]}}
+    closed = {"N7": nested, "N8": {"correct": False, "results": []}}
+    open_gate = {"N7": {"correct": True, "results": []}, "N8": {"correct": False, "results": []}}
+    missing = {"N8": {"correct": False, "results": []}}
+    return (rule_gates(closed)["pass"] and not rule_gates(open_gate)["pass"]
+            and not rule_gates(missing)["pass"])
+
+
+def case_dolly_range():
+    """A5: the dolly series starts at S4's first frame, so the cut into S4 is no pair."""
+    film = _brief()
+    first, last = scene_range(film, "S4")
+    src = Path(__file__).read_text(encoding="utf-8")
+    return (first, last) == (DOLLY_FIRST, DOLLY_LAST) and "DOLLY_FIRST - 1" not in src.replace(
+        '"DOLLY_FIRST - 1" not in', "")
+
+
+def case_arrivals_range():
+    """A7: arrivals are read over S2 only; frame 0 is never the first frame read."""
+    film = _brief()
+    first, last = scene_range(film, "S2")
+    calls = []
+    real = chat.arrivals
+    chat.arrivals = lambda path, a, b, arm: calls.append((a, b)) or []
+    try:
+        chat.arrivals("v.mp4", *scene_range(film, "S2"), {})
+    finally:
+        chat.arrivals = real
+    return calls == [(first, last)] and first > 0 and last < 1799
+
+
+def case_onsets_shared():
+    """A3: calibration cuts pieces at S11's onsets, every sfx cue (a text row's pop too);
+    a silent mix gives no onset and names the cues not found."""
+    folder = TESTDATA / "onsets"
+    (folder / "sfx").mkdir(parents=True, exist_ok=True)
+    film = folder / "film.md"
+    film.write_text("\n".join([
+        "```csv film-sfx-assets", "name,file,seconds,source", "click,sfx/click.wav,0.05,test", "```",
+        "```csv film-events",
+        "id,scene,first,last,kind,text,font,colour,geometry,entrance,sfx,level",
+        "s1.t,S1,30,119,text,Hi,800/96/120,paper,L90 T620,pop,click,0.5", "```", ""]), encoding="utf-8")
+    sr = 48000
+    rng = np.random.default_rng(5)
+    burst = rng.standard_normal(2400).astype(np.float32) * 0.5
+    _write_wav(folder / "sfx" / "click.wav", burst, sr)
+    mix = np.zeros(sr * 3, np.float32)
+    mix[sr:sr + 2400] += burst
+    loud = _write_av(folder / "loud.mkv", mix, sr)
+    quiet = _write_av(folder / "quiet.mkv", np.zeros(sr * 3, np.float32), sr)
+    got, missing, _ = dead_stretch_onsets(loud, film, folder)
+    none, missing_q, _ = dead_stretch_onsets(quiet, film, folder)
+    return got == [30] and missing == [] and none == [] and missing_q == ["s1.t"]
+
+
+def case_render_logs():
+    """Ruling 4 and the machine gate: a render keeps stdout and stderr apart and keeps the gate
+    record; a second render into the same folder is refused, not overwritten."""
+    import types
+    out = TESTDATA / "render-logs"
+    if out.exists():
+        benchlib.supersede(out)
+    stubs = {"run": subprocess.run, "gate": machine.gate, "held": lock.held,
+             "wrap": sandbox.wrap, "env": sandbox.env, "timed": machine.timed_run}
+
+    class Held:
+        def __init__(self, _p):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    def fake_run(argv, cwd=None, **kw):
+        if "render-folder" in argv:
+            (Path(argv[argv.index("--out") + 1]) / "work" / "out").mkdir(parents=True)
+            return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+        raise AssertionError("the render must go through machine.timed_run")
+
+    def fake_timed(argv, cwd, env, out_dir, name="render", start_state=None, timeout=None):
+        (Path(cwd) / "out" / "master.mp4").write_bytes(b"x")
+        (Path(out_dir) / f"{name}.stdout.log").write_text("OUT")
+        (Path(out_dir) / f"{name}.stderr.log").write_text("ERR")
+        return {"argv": argv, "exit_code": 0, "wall_s": 1.5, "start_state": start_state}
+
+    subprocess.run, machine.gate, lock.held = fake_run, (lambda: {"load1": 0.1}), Held
+    machine.timed_run = fake_timed
+    sandbox.wrap, sandbox.env = (lambda cmd, folder, arm: cmd), (lambda arm, folder: {})
+    try:
+        args = types.SimpleNamespace(out=str(out), tree="tree")
+        arm = {"render": {"master_matched": "render --master"}}
+        res = render(arm, "a", args, "g1-1", "master_matched", "master.mp4", nocache=False)
+        folder = Path(res["folder"])
+        kept = json.loads((folder / "render.json").read_text())
+        listed = [f["path"] for f in json.loads((folder / "artifacts.json").read_text())["files"]]
+        apart = ((folder / "render.stdout.log").read_text() == "OUT"
+                 and (folder / "render.stderr.log").read_text() == "ERR"
+                 and kept["start_state"] == {"load1": 0.1} and res["seconds"] == 1.5
+                 and listed == [str(Path(res["path"]).resolve())])
+        try:
+            render(arm, "a", args, "g1-1", "master_matched", "master.mp4", nocache=False)
+            refused = False
+        except BadInput:
+            refused = True
+    finally:
+        subprocess.run, machine.gate, lock.held = stubs["run"], stubs["gate"], stubs["held"]
+        sandbox.wrap, sandbox.env = stubs["wrap"], stubs["env"]
+        machine.timed_run = stubs["timed"]
+    return res["ok"] and apart and refused
+
+
+def _brief():
+    """Return the path of the bench brief, which holds film.md."""
+    return str(benchlib.BENCH.parent / "docs" / "bench" / "brief.md")
+
+
+def _write_wav(path, x, sr):
+    """Write mono float samples as a 16-bit stereo WAV."""
+    import wave
+    pcm = (np.clip(x, -1, 1) * 32767).astype("<i2")
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(2)
+        w.setsampwidth(2)
+        w.setframerate(sr)
+        w.writeframes(np.stack([pcm, pcm], 1).tobytes())
+    return path
+
+
+def _write_av(path, x, sr):
+    """Write a black 64x64 30 fps video with `x` as its AAC-free PCM audio, and return the path."""
+    wav = _write_wav(Path(str(path) + ".wav"), x, sr)
+    cmd = ["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i",
+           f"color=black:s=64x64:r={FPS}:d={len(x) / sr}", "-i", str(wav),
+           "-c:v", "ffv1", "-c:a", "pcm_s16le", "-shortest", str(path)]
+    subprocess.run(cmd, check=True)
+    return str(path)
 
 
 def case_f1():
@@ -688,6 +837,10 @@ CASES = [
     ("pins read", case_pins),
     ("U between renders", case_u),
     ("S10 N7 and N8 gates", case_gates),
+    ("A5 dolly range", case_dolly_range),
+    ("A7 arrivals range", case_arrivals_range),
+    ("A3 onsets shared with S11", case_onsets_shared),
+    ("render logs and gate", case_render_logs),
     ("A15 F1 preview boxes", case_f1),
     ("A8 block A mode", case_block_a_mode),
     ("A3 candidate 8", case_candidate8),

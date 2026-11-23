@@ -1,8 +1,49 @@
 """ffprobe and ffmpeg readers: stream facts, decoded frames and decoded audio."""
 import json
+import math
 import subprocess
+from fractions import Fraction
 
 import numpy as np
+
+
+FPS = 30
+SR = 48000
+SAMPLES_PER_FRAME = SR // FPS
+_LIMIT_DEN = 1_000_000
+
+
+def exact(t):
+    """Return `t` as an exact Fraction.
+
+    Ints, Fractions and decimal strings convert exactly. A float is snapped to
+    the nearest fraction with a denominator of at most 1,000,000, which recovers
+    every sample-exact (n / 48000), frame-exact (n / 30) or short decimal time
+    (4.1, 19.25) that the float stands for. Use it before any floor or round.
+    """
+    if isinstance(t, (int, Fraction)):
+        return Fraction(t)
+    if isinstance(t, str):
+        return Fraction(t)
+    return Fraction(t).limit_denominator(_LIMIT_DEN)
+
+
+def frame_of(t, fps=FPS):
+    """Return the frame that holds time `t` seconds: floor(t * fps), in exact arithmetic.
+
+    `floor(4.1 * 30)` in floats gives 122; this gives 123.
+    """
+    return math.floor(exact(t) * exact(fps))
+
+
+def sample_of(t, sr=SR):
+    """Return the sample index of time `t` seconds: floor(t * sr), in exact arithmetic."""
+    return math.floor(exact(t) * sr)
+
+
+def frame_of_sample(n, fps=FPS, sr=SR):
+    """Return the frame that holds sample `n` (integer arithmetic)."""
+    return (int(n) * int(fps)) // sr
 
 
 def _run(cmd, **kw):

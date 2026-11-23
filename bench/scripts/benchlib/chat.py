@@ -73,23 +73,88 @@ def arrivals(path, first, last, arm):
 
     The zone is `ARRIVAL_ZONE`. A frame is an arrival when its mean absolute
     gray change from the frame before is at least 1.0 and each of the 10 frames
-    before it changed by less than 1.0. Frame 0 has no frame before, so its
-    change is 0. The `arm` argument does not change the zone, which A7 fixes.
+    before it changed by less than 1.0. Only frames from `first` on are read:
+    `first` is the scene's first frame, so the hard cut into the scene is not
+    an arrival, and frame `first` counts as unchanged. The `arm` argument does
+    not change the zone, which A7 fixes.
     """
-    start = max(0, first - 11)
-    zone = ARRIVAL_ZONE
-    frames = list(media.frames(path, start, last, box=zone, gray=True))
-    diffs = {}
-    for k in range(len(frames)):
-        if k == 0:
-            diffs[start] = 0.0
-        else:
-            diffs[start + k] = float(np.abs(frames[k].astype(np.float32)
-                                            - frames[k - 1].astype(np.float32)).mean())
+    diffs = change_series(path, first, last)
     out = []
     for f in range(first, last + 1):
-        if f not in diffs or diffs[f] < 1.0:
+        if diffs[f] < 1.0:
             continue
         if all(g in diffs and diffs[g] < 1.0 for g in range(f - 10, f)):
             out.append(f)
+    return out
+
+
+def change_series(path, first, last):
+    """Return `{frame: mean absolute gray change in ARRIVAL_ZONE from the frame before}`.
+
+    Frame `first` has no frame before it in the range, so its change is 0.
+    """
+    frames = list(media.frames(path, first, last, box=ARRIVAL_ZONE, gray=True))
+    diffs = {}
+    for k in range(len(frames)):
+        diffs[first + k] = 0.0 if k == 0 else float(
+            np.abs(frames[k].astype(np.float32) - frames[k - 1].astype(np.float32)).mean())
+    return diffs
+
+
+# ----- the rest layout of F6, for spec boxes of list items -------------------
+
+BUBBLE_FONT = "400/46/60"
+BUBBLE_GAP = 22
+SEEN_GAP = 6
+SEEN_H = 32
+SEEN_FONT = "400/26/32"
+LIST_BOTTOM = 1586
+SENT_RIGHT = 984
+RECV_LEFT = 96
+TYPING_W, TYPING_H = 132, 84
+
+
+def item_size(event, metrics):
+    """Return (width, height) of one list item by F6, or None when the metrics lack a line."""
+    kind = event["kind"]
+    if kind == "typing":
+        return TYPING_W, TYPING_H
+    if event["id"].endswith(".seen") or kind == "text":
+        adv = metrics["advance"].get(SEEN_FONT, {}).get(event["text_flat"])
+        return None if adv is None else (float(adv), SEEN_H)
+    adv = metrics["advance"].get(event.get("font") or BUBBLE_FONT, {})
+    widths = [adv.get(line) for line in event["lines"]]
+    if not widths or any(w is None for w in widths):
+        return None
+    return max(float(w) for w in widths) + 64, 60 * len(event["lines"]) + 52
+
+
+def rest_boxes(rows, metrics, f):
+    """Return `{id: [x0, y0, x1, y1]}` of the S2 list items at rest at frame `f` (F6).
+
+    Items stack upward from y 1586 in order of arrival, with a gap of 22 px
+    between bubbles and 6 px above `Seen`. Sent items and `Seen` are right-aligned
+    at x 984, received items left-aligned at x 96. The boxes are the rest layout:
+    during the 8 frames of a slide the drawn items sit lower. An item with no
+    metrics for its lines gives no box, and the items above it give none either.
+    """
+    items = [e for e in rows if e["scene"] == "S2" and e["geometry"] == "list"
+             and e["first"] <= f <= e["last"]]
+    items.sort(key=lambda e: (e["first"], e["id"]))
+    out = {}
+    bottom = float(LIST_BOTTOM)
+    below_is_seen = False
+    for e in reversed(items):
+        size = item_size(e, metrics)
+        if size is None:
+            break
+        w, h = size
+        if out:
+            bottom -= SEEN_GAP if below_is_seen else BUBBLE_GAP
+        top = bottom - h
+        sent = e["kind"] == "bubble.sent" or e["kind"] == "text"
+        x0 = SENT_RIGHT - w if sent else RECV_LEFT
+        out[e["id"]] = [x0, top, x0 + w, bottom]
+        bottom = top
+        below_is_seen = e["kind"] == "text"
     return out

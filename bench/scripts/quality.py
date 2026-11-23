@@ -6,13 +6,30 @@ with x264 threads=3 per encoder process) this script measures: file size in MB,
 VMAF (libvmaf, model vmaf_v0.6.1, mean and 1st percentile of the per-frame log),
 mean luma SSIM, OCR word accuracy at the frames of `h_ocr_frames`, integrated
 loudness and true peak, and the largest absolute cue error in ms over every
-sound row. It sets no pass or fail; the report applies the tie bands.
+sound-effect cue (every row with an `sfx` cell, at its frame or its `at` frame). It
+sets no pass or fail; the report applies the tie bands.
+
+Raw data is kept (capture audit): beside `--out`, the folder `<out stem>.raw/<H1|H2>/`
+holds `vmaf.json` (libvmaf's per-frame log), `ssim.txt` (the ssim filter's per-frame
+stats) and `ocr.json` (every pinned word at every OCR frame, read or not, with the OCR
+words of its crop). The result names each input with its size and SHA-256, and H2's
+row carries the x264 thread counts read from the encoder's own SEI string in the file
+(`threads_seen`), so the threads=3 label is checked, not assumed. An arm whose
+`render.cannot_set` names `threads` gets `threads_per_encoder: "cannot set"`.
+
+VMAF of a file against itself (the self-test's 98.9): with model vmaf_v0.6.1, an
+identical frame scores 100 when the reference moves (motion2 > 0) and 97.428 when it is
+static (motion2 = 0), because the model's motion feature is zero on a still frame. The
+self-test clip has 5 still frames of 12, so its mean is 98.93. That is the model, not
+the call: the per-frame log shows it. A still film stretch lowers VMAF the same way on
+every arm.
 
 Run: `uv run --project scripts scripts/quality.py --self-test` from the bench root.
 Exit 0 when the run or the self-test holds, 2 for bad input or a bad command line,
 3 for an internal error.
 """
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -29,7 +46,7 @@ from PIL import Image, ImageDraw, ImageFont
 sys.path.insert(0, str(Path(__file__).resolve().parents[0]))
 
 import benchlib  # noqa: E402
-from benchlib import audio, chat, media, ocr, spec  # noqa: E402
+from benchlib import audio, chat, media, ocr, record, spec  # noqa: E402
 
 VMAF_MODEL = "vmaf_v0.6.1"
 H2_THREADS_PER_ENCODER = 3          # A14: x264 threads=3 in each encoder process
@@ -76,32 +93,57 @@ def file_size_mb(path):
     return os.path.getsize(path) / MB
 
 
-def vmaf(master, lossless, frames):
+def _raw_dir(keep):
+    """Return a folder for a raw log: `keep` (created), or a new temporary one."""
+    if keep is None:
+        return tempfile.TemporaryDirectory()
+    Path(keep).mkdir(parents=True, exist_ok=True)
+
+    class Kept:
+        def __enter__(self):
+            return str(keep)
+
+        def __exit__(self, *exc):
+            return False
+    return Kept()
+
+
+def vmaf_frames(master, lossless, keep=None):
+    """Return the per-frame VMAF values of `master` against `lossless`, keeping
+    libvmaf's JSON log as `keep/vmaf.json` when `keep` is given (a log already there
+    is moved aside first)."""
+    with _raw_dir(keep) as tmp:
+        benchlib.supersede(Path(tmp) / "vmaf.json")
+        graph = ("[0:v]format=yuv420p[d];[1:v]format=yuv420p[r];"
+                 f"[d][r]libvmaf=model=version={VMAF_MODEL}:log_fmt=json:log_path=vmaf.json")
+        _ffmpeg(["-i", str(master), "-i", str(lossless), "-lavfi", graph, "-f", "null", "-"],
+                cwd=tmp)
+        data = json.loads((Path(tmp) / "vmaf.json").read_text(encoding="utf-8"))
+    return [float(f["metrics"]["vmaf"]) for f in data["frames"]]
+
+
+def vmaf(master, lossless, frames, keep=None):
     """Return `(mean, first_percentile)` of the per-frame VMAF of `master` against `lossless`.
 
     Both inputs are converted to yuv420p. The first distorted input is the
     master, the second the reference, as libvmaf requires. The 1st percentile
     is numpy's linear percentile of the per-frame values.
     """
-    with tempfile.TemporaryDirectory() as tmp:
-        graph = ("[0:v]format=yuv420p[d];[1:v]format=yuv420p[r];"
-                 f"[d][r]libvmaf=model=version={VMAF_MODEL}:log_fmt=json:log_path=vmaf.json")
-        _ffmpeg(["-i", str(master), "-i", str(lossless), "-lavfi", graph, "-f", "null", "-"],
-                cwd=tmp)
-        data = json.loads((Path(tmp) / "vmaf.json").read_text(encoding="utf-8"))
-    values = np.array([float(f["metrics"]["vmaf"]) for f in data["frames"]])
+    values = np.array(vmaf_frames(master, lossless, keep))
     if len(values) != frames:
         raise BadInput(f"VMAF log has {len(values)} frames, expected {frames}")
     return float(values.mean()), float(np.percentile(values, 1))
 
 
-def ssim_mean(master, lossless, frames):
+def ssim_mean(master, lossless, frames, keep=None):
     """Return the mean of the per-frame luma SSIM of `master` against `lossless`.
 
     Both inputs are converted to yuv420p, because the ssim filter needs one
     pixel format on both inputs. The luma value `Y` is used, as vis.ssim_frames does.
+    With `keep`, the filter's per-frame stats stay as `keep/ssim.txt`.
     """
-    with tempfile.TemporaryDirectory() as tmp:
+    with _raw_dir(keep) as tmp:
+        benchlib.supersede(Path(tmp) / "ssim.txt")
         graph = ("[0:v]format=yuv420p[d];[1:v]format=yuv420p[r];"
                  "[d][r]ssim=stats_file=ssim.txt")
         _ffmpeg(["-i", str(master), "-i", str(lossless), "-lavfi", graph, "-f", "null", "-"],
@@ -123,15 +165,25 @@ def _pinned(text):
     return [ocr.norm(w) for w in text.split()]
 
 
-def _match(pinned, tokens):
-    """Return `(read, total)`: pinned words matched once each against the OCR words."""
+def _match(pinned, tokens, log=None, where=None):
+    """Return `(read, total)`: pinned words matched once each against the OCR words.
+
+    With `log`, one record per pinned word is appended: `where`, the word, whether
+    it was read, and the OCR words of the crop.
+    """
     have = Counter(tokens)
     want = Counter(pinned)
     read = sum(min(n, have[w]) for w, n in want.items())
+    if log is not None:
+        left = Counter(tokens)
+        for w in pinned:
+            got = left[w] > 0
+            left[w] -= 1 if got else 0
+            log.append({**(where or {}), "word": w, "read": bool(got), "ocr": list(tokens)})
     return read, sum(want.values())
 
 
-def _s2_frame(rgb, index, arm, events):
+def _s2_frame(rgb, index, arm, events, log=None):
     """Return `(read, total)` of the S2 bubbles visible at `index`, by side."""
     tokens = {"sent": [], "recv": []}
     for bubble in chat.locate(rgb, arm):
@@ -149,13 +201,13 @@ def _s2_frame(rgb, index, arm, events):
         pinned[side].extend(_pinned(e["text_flat"]))
     read = total = 0
     for side in ("sent", "recv"):
-        r, t = _match(pinned[side], tokens[side])
+        r, t = _match(pinned[side], tokens[side], log, {"scene": "S2", "frame": index, "side": side})
         read += r
         total += t
     return read, total
 
 
-def _s5_frame(rgb, index, s5):
+def _s5_frame(rgb, index, s5, log=None):
     """Return `(read, total)` of the S5 messages of the tiles fully visible at `index`."""
     read = total = 0
     for c, column in enumerate(s5["tiles"]):
@@ -166,14 +218,18 @@ def _s5_frame(rgb, index, s5):
                 continue
             x0 = s5["column_x"][c]
             crop = rgb[y_top:y_top + TILE_H, x0:x0 + TILE_W]
-            r, t = _match(_pinned(message.replace("|", " ")), _tokens(crop))
+            r, t = _match(_pinned(message.replace("|", " ")), _tokens(crop), log,
+                          {"scene": "S5", "frame": index, "tile": [c, j]})
             read += r
             total += t
     return read, total
 
 
-def ocr_words(master, arm, film_md):
-    """Return `(read, total)` pinned words read exactly at the frames of `h_ocr_frames`."""
+def ocr_words(master, arm, film_md, log=None):
+    """Return `(read, total)` pinned words read exactly at the frames of `h_ocr_frames`.
+
+    With `log` (a list), every pinned word's record is appended (see `_match`).
+    """
     film = spec.load(film_md, "film-constants")
     events = spec.events(film_md)
     s5 = spec.load(film_md, "film-s5")
@@ -182,9 +238,9 @@ def ocr_words(master, arm, film_md):
         for index in frames:
             rgb = _frame(master, index)
             if scene == "S2":
-                r, t = _s2_frame(rgb, index, arm, events)
+                r, t = _s2_frame(rgb, index, arm, events, log)
             elif scene == "S5":
-                r, t = _s5_frame(rgb, index, s5)
+                r, t = _s5_frame(rgb, index, s5, log)
             else:
                 raise BadInput(f"h_ocr_frames names scene {scene!r}")
             read += r
@@ -201,11 +257,13 @@ def loudness(master):
 
 
 def cue_errors(master, film_md, assets, fps):
-    """Return `(largest_ms, cues)` for the sound rows of `film_md` in the master's mix.
+    """Return `(largest_ms, cues)` for every sound-effect cue of `film_md` in the master's mix.
 
-    The bed `music/bed.wav` is removed from the mix first. A cue is found where the
-    onset peak reaches 0.3. The largest is over absolute errors, or None when any
-    cue is not found.
+    The cues are `spec.sounds`: every row with an `sfx` cell, at its frame or its
+    `at` frame, not only `sound` rows. The expected time is the cue frame over fps,
+    exact (`media.exact`). The bed `music/bed.wav` is removed from the mix first. A
+    cue is found where the onset peak reaches 0.3. The largest is over absolute
+    errors, or None when any cue is not found.
     """
     assets = Path(assets)
     mix = media.audio(master)
@@ -213,24 +271,27 @@ def cue_errors(master, film_md, assets, fps):
     clean = audio.remove_bed(mix, bed)
     files = {row["name"]: row["file"] for row in spec.load(film_md, "film-sfx-assets")}
     cues = []
-    for e in spec.events(film_md):
-        if e["kind"] != "sound":
-            continue
-        if e["sfx"] not in files:
-            raise BadInput(f"sound row {e['id']} names unknown asset {e['sfx']!r}")
-        asset_audio = media.audio(assets / files[e["sfx"]])
-        expected = e["first"] / fps
-        time, peak, _level = audio.onset(clean, asset_audio, expected)
+    decoded = {}
+    for cue in spec.sounds(spec.events(film_md)):
+        name = cue["name"]
+        if name not in files:
+            raise BadInput(f"cue {cue['id']} names unknown asset {name!r}")
+        if name not in decoded:
+            decoded[name] = media.audio(assets / files[name])
+        expected = media.exact(cue["frame"]) / media.exact(fps)
+        time, peak, _level = audio.onset(clean, decoded[name], float(expected))
         found = peak >= ONSET_FOUND_PEAK
         cues.append({
-            "id": e["id"],
-            "sfx": e["sfx"],
-            "frame": e["first"],
+            "id": cue["id"],
+            "sfx": name,
+            "frame": cue["frame"],
             "found": bool(found),
-            "error_ms": round((time - expected) * 1000.0, 3) if found else None,
+            "found_s": round(float(time), 6),
+            "peak": round(float(peak), 4),
+            "error_ms": round(float((media.exact(time) - expected) * 1000), 3) if found else None,
         })
     if not cues:
-        raise BadInput(f"{film_md} has no sound row")
+        raise BadInput(f"{film_md} has no sound-effect cue")
     if any(not c["found"] for c in cues):
         return None, cues
     return round(max(abs(c["error_ms"]) for c in cues), 3), cues
@@ -251,7 +312,48 @@ def encoder_row(arm, setting):
     else:
         encoder = "x264"
         threads = H2_THREADS_PER_ENCODER
+        if "threads" in (render.get("cannot_set") or []):
+            threads = "cannot set"
     return {"encoder": encoder, "threads_per_encoder": threads, "encoder_processes": procs}
+
+
+X264_SEI = re.compile(rb"x264 - core \d+[^\x00]*?options: ([^\x00]*)")
+X264_THREADS = re.compile(rb"(?<![_a-z])threads=(\d+)")
+
+
+def x264_threads(path, chunk=1 << 24, overlap=4096):
+    """Return the `threads=` values of every x264 SEI string in the file, in file order.
+
+    x264 writes its options as a user-data SEI at the start of each stream it
+    encodes, so a master joined from chunks holds one per chunk. An empty list
+    means no x264 SEI (another encoder, or one that strips it). The file is read
+    in blocks that overlap by `overlap` bytes; a string is counted once, by offset.
+    """
+    found = {}
+    with open(path, "rb") as fh:
+        base, prev = 0, b""
+        while True:
+            block = fh.read(chunk)
+            if not block:
+                break
+            data = prev + block
+            start = base - len(prev)
+            for m in X264_SEI.finditer(data):
+                t = X264_THREADS.search(m.group(1))
+                found.setdefault(start + m.start(), int(t.group(1)) if t else None)
+            base += len(block)
+            prev = data[-overlap:]
+    return [found[k] for k in sorted(found)]
+
+
+def file_record(path):
+    """Return `{path, size, sha256}` of an input file."""
+    p = Path(path).resolve()
+    h = hashlib.sha256()
+    with open(p, "rb") as fh:
+        for block in iter(lambda: fh.read(1 << 20), b""):
+            h.update(block)
+    return {"path": str(p), "size": p.stat().st_size, "sha256": h.hexdigest()}
 
 
 def _check_video(path, film):
@@ -267,19 +369,35 @@ def _check_video(path, film):
         raise BadInput(f"{path} has {info['frames']} frames, film has {film['frames']}")
 
 
+def raw_folder(out, setting):
+    """Return `<out stem>.raw/<setting>/` beside the result file."""
+    out = Path(out)
+    return out.with_name(out.stem + ".raw") / setting
+
+
 def measure_setting(setting, master, lossless, arm, args, film):
-    """Return the measures of one setting for one id."""
+    """Return the measures of one setting for one id. Raw logs go to `raw_folder`."""
+    keep = raw_folder(args.out, setting)
     _progress(f"{args.id} {setting}: VMAF and SSIM")
     _check_video(master, film)
-    vmaf_mean, vmaf_p1 = vmaf(master, lossless, film["frames"])
-    ssim = ssim_mean(master, lossless, film["frames"])
+    vmaf_mean, vmaf_p1 = vmaf(master, lossless, film["frames"], keep)
+    ssim = ssim_mean(master, lossless, film["frames"], keep)
     _progress(f"{args.id} {setting}: OCR")
-    read, total = ocr_words(master, arm, args.film_md)
+    words = []
+    read, total = ocr_words(master, arm, args.film_md, words)
+    benchlib.supersede(keep / "ocr.json")
+    (keep / "ocr.json").write_text(json.dumps(words, indent=1) + "\n", encoding="utf-8")
     _progress(f"{args.id} {setting}: loudness and cues")
     lufs, dbtp = loudness(master)
     largest, cues = cue_errors(master, args.film_md, args.assets, film["fps"])
     row = encoder_row(arm, setting)
+    row["threads_seen"] = x264_threads(master)
+    if setting == "H2" and row["threads_per_encoder"] != "cannot set":
+        seen = row["threads_seen"]
+        row["threads_verified"] = bool(seen) and all(t == H2_THREADS_PER_ENCODER for t in seen)
     row.update({
+        "raw": {"vmaf": str(keep / "vmaf.json"), "ssim": str(keep / "ssim.txt"),
+                "ocr": str(keep / "ocr.json")},
         "size_mb": round(file_size_mb(master), 3),
         "vmaf_mean": round(vmaf_mean, 3),
         "vmaf_p1": round(vmaf_p1, 3),
@@ -300,7 +418,8 @@ def measure(args):
     arm = json.loads(Path(args.arm_json).read_text(encoding="utf-8"))
     film = spec.load(args.film_md, "film-constants")
     _check_video(args.lossless, film)
-    result = {"id": args.id}
+    result = {"id": args.id, "inputs": {name: file_record(path) for name, path in
+                                        (("lossless", args.lossless), ("h1", args.h1), ("h2", args.h2))}}
     for setting, master in (("H1", args.h1), ("H2", args.h2)):
         result[setting] = measure_setting(setting, master, args.lossless, arm, args, film)
     return result
@@ -433,10 +552,10 @@ def _film_md(path):
             "h_ocr_frames": {"S2": S2_FRAMES, "S5": S5_FRAMES}}
     events = [
         "id,scene,first,last,kind,text,font,colour,geometry,entrance,sfx,level",
-        "s2.b1,S2,0,11,bubble.sent,Hi! Is the oak lamp,400/46/60,sent,list,slide,pop,0.60",
-        "s2.b2,S2,0,11,bubble.recv,Yes! Restocked just,400/46/60,recv,list,slide,pop,0.60",
+        "s2.b1,S2,0,11,bubble.sent,Hi! Is the oak lamp,400/46/60,sent,list,slide,,",
+        "s2.b2,S2,0,11,bubble.recv,Yes! Restocked just,400/46/60,recv,list,slide,,",
         f"s1.pop,S1,{TEST_SFX['pop']},11,sound,,,,,,pop,0.70",
-        f"s1.tick,S1,{TEST_SFX['tick']},11,sound,,,,,,tick,0.50",
+        f"s1.tick,S1,{TEST_SFX['tick']},11,text,Hi,400/46/60,paper,L90 T200,cut,tick,0.50",
     ]
     sfx = ["name,file,seconds,source", "pop,sfx/pop.wav,from file,selftest",
            "tick,sfx/tick.wav,from file,selftest"]
@@ -480,8 +599,8 @@ def _build_inputs():
              "h2": TESTDATA / "h2.mkv", "film": TESTDATA / "film.md",
              "arm": TESTDATA / "arm.json", "assets": TESTDATA / "assets"}
     _encode(good_frames, good_wav, paths["lossless"], ["-qp", "0"])
-    _encode(good_frames, good_wav, paths["h1"], ["-crf", "18"])
-    _encode(bad_frames, late_wav, paths["h2"], ["-crf", "35"])
+    _encode(good_frames, good_wav, paths["h1"], ["-crf", "18", "-threads", "3"])
+    _encode(bad_frames, late_wav, paths["h2"], ["-crf", "35", "-threads", "1"])
     _film_md(paths["film"])
     _arm_json(paths["arm"], ARM)
     return paths
@@ -509,8 +628,17 @@ def self_test():
     v_same = vmaf(paths["lossless"], paths["lossless"], TEST_FRAMES)
     v_h1 = vmaf(paths["h1"], paths["lossless"], TEST_FRAMES)
     v_h2 = vmaf(paths["h2"], paths["lossless"], TEST_FRAMES)
-    check("vmaf", v_same[0] > 98.0 and v_h1[0] > 95.0, v_h2[0] < 90.0,
+    check("vmaf", v_same[0] > 97.0 and v_h1[0] > 95.0, v_h2[0] < 90.0,
           f"same {v_same[0]:.2f}, h1 {v_h1[0]:.2f} (p1 {v_h1[1]:.2f})", f"h2 {v_h2[0]:.2f}")
+
+    # VMAF on identical input: 100 on a moving frame, 97.428 on a still one (model vmaf_v0.6.1,
+    # motion2 = 0); every frame is one of the two, and the per-frame log is kept.
+    keep = TESTDATA / "raw-vmaf"
+    per = vmaf_frames(paths["lossless"], paths["lossless"], keep)
+    kinds = {round(v, 3) for v in per}
+    check("vmaf identical", kinds <= {100.0, 97.428} and (keep / "vmaf.json").is_file(),
+          min(vmaf_frames(paths["h2"], paths["lossless"])) < 97.0,
+          f"per-frame values {sorted(kinds)} kept in {keep.name}/vmaf.json", "damaged master below 97")
 
     # SSIM: identical frames score 1, and a damaged master scores low
     s_same = ssim_mean(paths["lossless"], paths["lossless"], TEST_FRAMES)
@@ -520,10 +648,21 @@ def self_test():
           f"same {s_same:.4f}, h1 {s_h1:.4f}", f"h2 {s_h2:.4f}")
 
     # OCR: pinned words drawn on the frame are read, and other words are not
-    r1, t1 = ocr_words(paths["h1"], arm, paths["film"])
-    r2, t2 = ocr_words(paths["h2"], arm, paths["film"])
+    log1, log2 = [], []
+    r1, t1 = ocr_words(paths["h1"], arm, paths["film"], log1)
+    r2, t2 = ocr_words(paths["h2"], arm, paths["film"], log2)
     check("ocr", t1 > 0 and 100 * r1 / t1 >= 90, t2 > 0 and 100 * r2 / t2 <= 10,
           f"h1 {r1} of {t1} words", f"h2 {r2} of {t2} words")
+    check("ocr records", len(log1) == t1 and sum(w["read"] for w in log1) == r1,
+          len(log2) == t2 and sum(w["read"] for w in log2) == r2,
+          f"{len(log1)} word records, {sum(w['read'] for w in log1)} read",
+          f"{len(log2)} word records, {sum(w['read'] for w in log2)} read")
+
+    # threads: H2's label is checked against the x264 SEI in the file
+    seen1, seen2 = x264_threads(paths["h1"]), x264_threads(paths["h2"])
+    cannot = encoder_row({"render": {"cannot_set": ["threads"]}}, "H2")["threads_per_encoder"]
+    check("x264 threads", seen1 == [3] and cannot == "cannot set", seen2 == [1],
+          f"h1 SEI threads {seen1}; cannot_set gives {cannot!r}", f"h2 SEI threads {seen2}")
 
     # loudness: an amplitude of 0.5 is 6.02 dB above 0.25, and the same level gives 0 dB
     loud = TESTDATA / "sine_05.wav"
@@ -540,9 +679,10 @@ def self_test():
           f"equal levels give step {same:.2f} LU, not 6.02")
 
     # cue: a sound at its frame is found within 1 ms, and one 50 ms late is not
-    good_cue, _ = cue_errors(paths["h1"], paths["film"], paths["assets"], TEST_FPS)
+    good_cue, good_list = cue_errors(paths["h1"], paths["film"], paths["assets"], TEST_FPS)
     late_cue, _ = cue_errors(paths["h2"], paths["film"], paths["assets"], TEST_FPS)
-    check("cue", good_cue is not None and good_cue <= 1.0,
+    check("cue", good_cue is not None and good_cue <= 1.0
+          and [c["id"] for c in good_list] == ["s1.pop", "s1.tick"],
           late_cue is not None and 45.0 <= late_cue <= 55.0,
           f"largest {good_cue} ms", f"largest {late_cue} ms")
 
@@ -612,8 +752,11 @@ def main(argv):
     except Exception as exc:
         _progress(f"internal error: {type(exc).__name__}: {exc}")
         return 3
+    benchlib.supersede(Path(args.out))
     Path(args.out).write_text(json.dumps(result, sort_keys=True, indent=2) + "\n",
                               encoding="utf-8")
+    raw = [Path(result[s]["raw"][k]) for s in ("H1", "H2") for k in ("vmaf", "ssim", "ocr")]
+    record.add_artifacts(Path(args.out).parent, [(p, "probe") for p in raw], "S16")
     _progress(f"{args.id}: wrote {args.out}")
     return 0
 
