@@ -866,3 +866,9 @@ Reason: the audits found unpinned downloads, global skill installs and default t
 An arm whose default master uses a hardware encoder renders the matched setting with x264 through the tool's own documented switch. If it has no such switch it renders at its default and its row says so, as 2.4 states. Its G1d and H1 rows stay at its default and name the encoder. On the benchmark Mac this applies to GiveMotion: `--no-hardware` at the matched setting, and VideoToolbox in G1d and H1. A result of section 6 that reads a render time of such an arm at the matched setting carries the note "x264, not this arm's default encoder", with the arm's G1d median as a share of its G1 median. The note changes no outcome.
 
 Reason: 2.4 and 2.5 allow a default with a note. This text records which of GiveMotion's rows are which, and shows the reader how far its matched time lies from its default.
+
+### A29. 2026-11-23. B8 removed (6.5)
+
+Condition B8 is removed. The browser ruling is reopened only if one arm with no browser meets B1 to B7 at the standing n=3 per arm. No second session and no n=6 runs are scheduled. Before any reversal the owner may ask for a repeat.
+
+Reason: with every version pinned, a second session later in time guards only against model-serving and machine drift, which time-paired runs already control. n=6 doubles the note runs of the arms it reads for a check that n=3 with time pairing already approximates. The cost exceeded the decision value. Brief section 9, point 1, is closed by this amendment.
