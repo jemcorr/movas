@@ -16,6 +16,7 @@ Your working directory is `~/git/dev_sandbox/projects/alt-bench/`. Write `script
 
 - `scripts/benchlib/` exists. Import what the spec names from it. Read its docstrings first. Do not copy or change its code. If a function you need is missing or wrong, stop and say so in your report.
 - Implement the spec below as written. Add no flag, no output and no feature it does not name.
+- The rubric ends with amendments A1 to A28. They are part of the rubric, and an amendment holds over the older text that it names. The spec cites one as "rubric A5".
 - Where the spec is silent, take the simplest reading and list the choice in your report. Where the spec seems wrong, or disagrees with the rubric, do not fix it. Stop and report.
 - Install nothing and use no network. If a package or a program is missing, stop and report its name.
 - Run no benchmark, no agent and no video tool under test. Test only with inputs you make with ffmpeg `lavfi` sources, Pillow and numpy.
@@ -25,7 +26,7 @@ Your working directory is `~/git/dev_sandbox/projects/alt-bench/`. Write `script
 
 ## Files to read first
 
-Nothing beyond this prompt.
+`~/git/movas/docs/bench/rubric.md`, section 2.1, and amendments A17 and A26.
 
 ## Conventions for every script
 
@@ -40,7 +41,7 @@ Nothing beyond this prompt.
 
 ## Your script
 
-Section 6. `order.py draw <round> <block>` and `order.py extra <round> <cell>`. Output: `order/<round>.json`. Rubric: 1.4 rule 6, 2.4, 8.7.
+Section 6. `order.py draw <round> <block>` and `order.py extra <round> <cell>`. Output: `order/<round>.json`. `draw` uses five arms: remotion, movas, hyperframes, givemotion and fframes (rubric A26). `extra` applies rubric A17 to N1 and F1 and marks each added run `counted`, `apart` or `carrier`. Rubric: 1.4 rule 6, 2.4, 8.7, A17, A26.
 
 ## Sections of the driver's spec that your script implements
 
@@ -48,11 +49,12 @@ Section 6. `order.py draw <round> <block>` and `order.py extra <round> <cell>`. 
 
 - `order.py` (S06) draws the order from `random.Random(seed)` and writes the seed, the date and the full list to `order/<round>.json` before the first run of a block. The seed comes from the system's random source once and is then fixed.
 - Agent blocks run cell by cell, in the drawn order of cells. Inside a cell, replicate 1 runs every arm, then replicate 2, then replicate 3. The arm order of replicate 1 is drawn, and each next replicate rotates it by one place (rubric 1.4 rule 6). F1 follows its N1 run at once.
-- Block G runs round by round. A round renders every arm once for one cell, one render at a time, and the arm order rotates by one place per round. Times are compared inside a round first (the winner of each round), then by median.
+- Block G runs round by round. A round renders every arm once for one cell, one render at a time, and the arm order rotates by one place per round. Times are compared inside a round first (the winner of each round), then by median. Every arm of a round renders in the same sandbox mode (rubric A25).
 - Every render in blocks G, H, I and K, and every scorer render, takes the same lock as agent runs and passes the same machine gate.
 - A rerun happens only for the four cases of rubric 7.3. Before it starts, the analyst adds a line to `log/reruns.csv`: time, run id, case, evidence. The first run keeps its folder and its row in the report's log. The rerun gets the id of the void run with `.2` added, or `.3` for a second rerun, and `rerun_of` in its `run.json`. No run is redone because of its result.
-- A run voided by a usage limit, by API retries or by the auth check is case 1 of rubric 7.3. S05 writes its line to `log/reruns.csv` itself, and S24 launches the rerun first when the window opens (section 3.7).
+- A run voided by a usage limit, by API retries, by the auth check or by the session check of rubric A22 is case 1 of rubric 7.3. S05 writes its line to `log/reruns.csv` itself, and S24 launches the rerun first when the window opens (section 3.7). A void F1 is rerun on a new N1 carrier run, which is not scored (rubric A23).
 - The 3 extra runs of rubric 2.1 are drawn by S21 from the committed tables, once per cell, and appended to the order file with their own seed.
+- N1 and F1 follow rubric A17. Every N1 run gets its F1, and the F1 cell is called on the F1 runs of N1 replicates 1 to 3. If only the N1 cell's trigger fired, the F1 runs of replicates 4 to 6 are marked `apart`: they are reported apart and enter no median, no count and no rule. If only the F1 cell's trigger fired, `order.py extra` adds 3 N1 runs per arm marked `carrier`: they are listed in the log, are not scored and enter no table. If both fired, replicates 4 to 6 count in both cells.
 - A change to movas, to a prompt, to an arm's setup or to a script after any result of a block starts a new round label for that block (rubric 8.9). Rounds are never pooled.
 
 ## Your report

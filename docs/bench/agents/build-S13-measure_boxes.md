@@ -16,6 +16,7 @@ Your working directory is `~/git/dev_sandbox/projects/alt-bench/`. Write `script
 
 - `scripts/benchlib/` exists. Import what the spec names from it. Read its docstrings first. Do not copy or change its code. If a function you need is missing or wrong, stop and say so in your report.
 - Implement the spec below as written. Add no flag, no output and no feature it does not name.
+- The rubric ends with amendments A1 to A28. They are part of the rubric, and an amendment holds over the older text that it names. The spec cites one as "rubric A5".
 - Where the spec is silent, take the simplest reading and list the choice in your report. Where the spec seems wrong, or disagrees with the rubric, do not fix it. Stop and report.
 - Install nothing and use no network. If a package or a program is missing, stop and report its name.
 - Run no benchmark, no agent and no video tool under test. Test only with inputs you make with ffmpeg `lavfi` sources, Pillow and numpy.
@@ -25,7 +26,7 @@ Your working directory is `~/git/dev_sandbox/projects/alt-bench/`. Write `script
 
 ## Files to read first
 
-`~/git/movas/docs/bench/brief.md` between the film markers and section 4.3, and `~/git/movas/docs/bench/rubric.md` section 1.6.
+`~/git/movas/docs/bench/brief.md` between the film markers and section 4.3, and `~/git/movas/docs/bench/rubric.md` section 1.6 with amendments A1 and A7.
 
 ## Conventions for every script
 
@@ -40,7 +41,7 @@ Your working directory is `~/git/dev_sandbox/projects/alt-bench/`. Write `script
 
 ## Your script
 
-Block B. For one arm's reference render, measure every pinned element's box at its sample frames, at the parity frames and at its first frame: text by the union of OCR word boxes, searched inside the spec box grown by 48 px; rects, bars, chips, the button and bubbles by `vis.bbox` of their fill colour as this arm renders it. Store each box grown by 12 px, the chat viewport and the rendered sent, received, bar, accent and paper colours into `arms/<arm>.json`. Then test parity (rubric 1.6): at the 12 parity frames every pinned string reads, and every box centre is within 24 px of the same centre in the movas reference (for movas, of the spec box). Write `parity.json` and a contact sheet of the 12 frames for the analyst. The owner does not see the sheet.
+Block B. For one arm's reference render, measure every pinned element's box at its sample frames, at the parity frames and at its first frame: text by the union of OCR word boxes, searched inside the spec box grown by 48 px; rects, bars, chips, the button and bubbles by `vis.bbox` of their fill colour as this arm renders it. Store each box grown by 12 px, the chat viewport and the rendered sent, received, bar, accent and paper colours into `arms/<arm>.json`. Store `chat.sent_hue_deg` and `chat.recv_hue_deg` as well: the `vis.hue` of the fill of every sent and of every received bubble that `chat.locate` finds at frame 590, as one circular mean per side (rubric A1). Then test parity (rubric 1.6): at the 12 parity frames every pinned string reads, and every box centre is within 24 px of the same centre in the movas reference (for movas, of the spec box). Write `parity.json` and a contact sheet of the 12 frames for the analyst. The owner does not see the sheet.
 
 ## Sections of the driver's spec that your script implements
 
@@ -52,7 +53,7 @@ The Bash sandbox of 3.3 covers what an agent session runs. The scorer's scripts 
 - A fixture is a source tree that is frozen and that the analyst has read. `fixtures.json` lists each one by tree hash, with the arm, the date, the reviewer and four checks: no remote URL, no shell-out, no file access outside the project, and browser and package hashes equal to the recorded ones. A tool's own sample project is a fixture once the analyst has read it. A reference cut becomes one when the analyst has reviewed it after its acceptance. A reference cut with one of the analyst's own patches or plants is one when the patch is listed too.
 - Not a fixture: any tree out of an agent run, and a reference cut before its review. So S08 always renders sandboxed.
 - The exception. A render may run without `srt` only when its tree is a fixture, the arm's JSON names the tool's own switch that holds it to loopback (`loopback_switch`: a browser host rule or an offline flag), and the analyst has written the reason in the row. Kinetograph has no exception, because its audit could not review its native addon.
-- Timed renders of block G use one mode for every arm in a round, and the round's rows say which. The default is `srt`.
+- Timed renders of block G use one mode for every arm in a round, and the round's rows say which. The default is `srt`. Every time includes the sandbox, and none is corrected for it (rubric A25).
 
 A scripted render works in a folder with the same three parts as a run: `work/`, `home/` and `tmp/`. `prepare.py render-folder` makes it and writes `srt-settings.json` with the policy of 3.3: writes to those three folders only, the owner's home closed for reads with the same folders, the assets, the arm's install and `tools/_bin` opened again, loopback as the only network, and local binding allowed. The environment is the one of 3.1: `env -i`, `HOME` and `TMPDIR` in the render's folder, the arm's `env`, and no `CLAUDE_` name. `benchlib.sandbox.env` and `benchlib.sandbox.wrap` (S00) build the environment and the command, and no script calls a tool any other way.
 

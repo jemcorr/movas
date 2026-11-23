@@ -16,6 +16,7 @@ Your working directory is `~/git/dev_sandbox/projects/alt-bench/`. Write `script
 
 - `scripts/benchlib/` exists. Import what the spec names from it. Read its docstrings first. Do not copy or change its code. If a function you need is missing or wrong, stop and say so in your report.
 - Implement the spec below as written. Add no flag, no output and no feature it does not name.
+- The rubric ends with amendments A1 to A28. They are part of the rubric, and an amendment holds over the older text that it names. The spec cites one as "rubric A5".
 - Where the spec is silent, take the simplest reading and list the choice in your report. Where the spec seems wrong, or disagrees with the rubric, do not fix it. Stop and report.
 - Install nothing and use no network. If a package or a program is missing, stop and report its name.
 - Run no benchmark, no agent and no video tool under test. Test only with inputs you make with ffmpeg `lavfi` sources, Pillow and numpy.
@@ -25,7 +26,7 @@ Your working directory is `~/git/dev_sandbox/projects/alt-bench/`. Write `script
 
 ## Files to read first
 
-`~/git/movas/docs/bench/rubric.md` sections 4.1 to 4.6.
+`~/git/movas/docs/bench/rubric.md` sections 4.1 to 4.6, with amendment A26.
 
 ## Conventions for every script
 
@@ -46,7 +47,7 @@ Section 8.
 
 ## 8. Blinding pipeline, S19
 
-`blind.py make <session>` builds one session's clips. The owner does not run it and does not see `review/<session>/` until it has ended (rubric 4.2).
+`blind.py make <session>` builds one session's clips. The owner does not run it and does not see `review/<session>/` until it has ended (rubric 4.2). It builds clips for five arms, which is the "5 arms" column of rubric 4.5 (rubric A26).
 
 | Session | Clips |
 |---|---|

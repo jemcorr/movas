@@ -23,14 +23,17 @@ Why it is set up this way: the earlier ranking came from reading docs, with no m
 - A claim in a `RETRO.md` or a `REPORT.md` counts only when the run's tool-call log shows the command and output it names. Agents' own reports were often wrong in earlier rounds.
 - Read tool calls, tool outputs, usage counts and timestamps. Do not look for, quote or describe any model's internal text.
 - Write a share as "movas used 38% of Remotion's peak tokens". Never write a multiple. Write counts as counts, "9 of 9 against 8 of 9".
+- Tool time is the union of a run's tool-call intervals, not their sum (amendment A4).
+- False done and misread verdict each have a strict and a wide count. A rule that reads one of them holds only when both counts give the same outcome. Otherwise it is inconclusive, or unmet for a condition of 6.5 (A11).
+- Keep every note that the report puts on a result, such as "sandbox-sensitive" (A25) or "x264, not this arm's default encoder" (A28). A note changes no outcome.
 - A result inside a tie band of the rubric is "not separated". There is no composite score. A win on one dimension does not pay for a loss on another.
 - movas's losses go in the same tables and the same form as its wins.
-- Do not propose replacing the browser renderer. Rubric 6.5 holds that ruling. Report the state of conditions B1 to B8 and stop there.
+- Do not propose replacing the browser renderer. Rubric 6.5 holds that ruling. Report the state of conditions B1 to B8 and stop there. The only arm with no browser is fframes (A26).
 - "Confirmed" means the evidence supports building the item next. It does not mean build it. Each item still needs the owner's go, a profile and a stated gain.
 
 ## Steps
 
-1. Read `rubric.md`, sections 1.2, 2, 5.1 and 6. For each rule of 6.3 and each row of 6.4, find the numbers it names and write its state: confirmed, refuted, inconclusive, stands, cleared or missing. Give the numbers, the table and the cell.
+1. Read `rubric.md`, sections 1.2, 2, 5.1 and 6, and the amendments A1 to A28 at its end. An amendment holds over the older text that it names. For each rule of 6.3 and each row of 6.4, find the numbers it names and write its state: confirmed, refuted, inconclusive, stands, cleared or missing. Give the numbers, the table and the cell.
 
 2. Look for what the rules did not name. Go through, in this order: the block I results (each plant that another arm's checks caught and movas's missed, with the flag text); the block J scores (each task where another arm scores 2 and movas scores less); the cost tables of blocks A to F (each cell where another arm is called lower than movas by rubric 2.1); tool time as a part of wall; misread verdicts; blocks G, H and K; the inventory; then the retros and reports. For each capability of another tool that shows a measured gain over movas, write one line: the capability, the tool, the cell, the numbers.
 

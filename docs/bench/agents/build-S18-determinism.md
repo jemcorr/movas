@@ -16,6 +16,7 @@ Your working directory is `~/git/dev_sandbox/projects/alt-bench/`. Write `script
 
 - `scripts/benchlib/` exists. Import what the spec names from it. Read its docstrings first. Do not copy or change its code. If a function you need is missing or wrong, stop and say so in your report.
 - Implement the spec below as written. Add no flag, no output and no feature it does not name.
+- The rubric ends with amendments A1 to A28. They are part of the rubric, and an amendment holds over the older text that it names. The spec cites one as "rubric A5".
 - Where the spec is silent, take the simplest reading and list the choice in your report. Where the spec seems wrong, or disagrees with the rubric, do not fix it. Stop and report.
 - Install nothing and use no network. If a package or a program is missing, stop and report its name.
 - Run no benchmark, no agent and no video tool under test. Test only with inputs you make with ffmpeg `lavfi` sources, Pillow and numpy.
@@ -25,7 +26,7 @@ Your working directory is `~/git/dev_sandbox/projects/alt-bench/`. Write `script
 
 ## Files to read first
 
-`~/git/movas/docs/bench/rubric.md` section 2.8.
+`~/git/movas/docs/bench/rubric.md` section 2.8, with amendments A13 and A14.
 
 ## Conventions for every script
 
@@ -40,7 +41,9 @@ Your working directory is `~/git/dev_sandbox/projects/alt-bench/`. Write `script
 
 ## Your script
 
-Block K, rubric 2.8. It renders what each cell needs (K1 three no-cache masters, K2 one worker and default workers, K3 each scene alone and the whole film, K4 cached and no-cache after each patch), then compares pairs per scene: decoded `framemd5` for the strict reading, `vis.psnr_frames` under 50 dB for the tolerant reading, and the file md5. It assigns the class of 2.8 from the tolerant reading: identical, noise (1 or 2 frames in a scene), differs (3 or more), leak (10 or more in a row). Where the arm has a raw-hash flag it compares those hashes as well and says so.
+Block K, rubric 2.8. It renders what each cell needs (K1 three no-cache masters, K2 one worker and default workers, K3 each scene alone and the whole film, K4 cached and no-cache after each patch), then compares pairs per scene: decoded `framemd5` for the strict reading, `vis.psnr_frames` under 50 dB for the tolerant reading, and the file md5. It assigns the class of 2.8 from the tolerant reading: identical, noise (1 or 2 frames in a scene), differs (3 or more), leak (10 or more in a row). Where the arm has a raw-hash flag it compares those hashes as well and says so. Every render uses the arm's own default threading, and each row states the thread count per encoder process and the number of encoder processes (rubric A14).
+
+K4 pass, by rubric A13: `k4.pass_n1` and `k4.pass_n3` are true when the cached render of the patched source is in class identical or noise against the no-cache render of the same source. `k4.pass` is true when both are. `k4.s4_pass` is true when S4 holds at most 2 differing frames in both comparisons. An arm with no incremental render is compared the same way, on two full renders. `determinism.py compare <a> <b>` gives the class of one pair of files, for the G5 rule of S15.
 
 ## Sections of the driver's spec that your script implements
 
@@ -52,7 +55,7 @@ The Bash sandbox of 3.3 covers what an agent session runs. The scorer's scripts 
 - A fixture is a source tree that is frozen and that the analyst has read. `fixtures.json` lists each one by tree hash, with the arm, the date, the reviewer and four checks: no remote URL, no shell-out, no file access outside the project, and browser and package hashes equal to the recorded ones. A tool's own sample project is a fixture once the analyst has read it. A reference cut becomes one when the analyst has reviewed it after its acceptance. A reference cut with one of the analyst's own patches or plants is one when the patch is listed too.
 - Not a fixture: any tree out of an agent run, and a reference cut before its review. So S08 always renders sandboxed.
 - The exception. A render may run without `srt` only when its tree is a fixture, the arm's JSON names the tool's own switch that holds it to loopback (`loopback_switch`: a browser host rule or an offline flag), and the analyst has written the reason in the row. Kinetograph has no exception, because its audit could not review its native addon.
-- Timed renders of block G use one mode for every arm in a round, and the round's rows say which. The default is `srt`.
+- Timed renders of block G use one mode for every arm in a round, and the round's rows say which. The default is `srt`. Every time includes the sandbox, and none is corrected for it (rubric A25).
 
 A scripted render works in a folder with the same three parts as a run: `work/`, `home/` and `tmp/`. `prepare.py render-folder` makes it and writes `srt-settings.json` with the policy of 3.3: writes to those three folders only, the owner's home closed for reads with the same folders, the assets, the arm's install and `tools/_bin` opened again, loopback as the only network, and local binding allowed. The environment is the one of 3.1: `env -i`, `HOME` and `TMPDIR` in the render's folder, the arm's `env`, and no `CLAUDE_` name. `benchlib.sandbox.env` and `benchlib.sandbox.wrap` (S00) build the environment and the command, and no script calls a tool any other way.
 

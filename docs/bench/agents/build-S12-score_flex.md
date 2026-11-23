@@ -16,6 +16,7 @@ Your working directory is `~/git/dev_sandbox/projects/alt-bench/`. Write `script
 
 - `scripts/benchlib/` exists. Import what the spec names from it. Read its docstrings first. Do not copy or change its code. If a function you need is missing or wrong, stop and say so in your report.
 - Implement the spec below as written. Add no flag, no output and no feature it does not name.
+- The rubric ends with amendments A1 to A28. They are part of the rubric, and an amendment holds over the older text that it names. The spec cites one as "rubric A5".
 - Where the spec is silent, take the simplest reading and list the choice in your report. Where the spec seems wrong, or disagrees with the rubric, do not fix it. Stop and report.
 - Install nothing and use no network. If a package or a program is missing, stop and report its name.
 - Run no benchmark, no agent and no video tool under test. Test only with inputs you make with ffmpeg `lavfi` sources, Pillow and numpy.
@@ -25,7 +26,7 @@ Your working directory is `~/git/dev_sandbox/projects/alt-bench/`. Write `script
 
 ## Files to read first
 
-The J cards in `~/git/movas/docs/bench/brief.md` between the notes markers, and `~/git/movas/docs/bench/rubric.md` section 2.7.
+The J cards in `~/git/movas/docs/bench/brief.md` between the notes markers, and `~/git/movas/docs/bench/rubric.md` section 2.7 with amendment A6.
 
 ## Conventions for every script
 
@@ -44,7 +45,7 @@ Block J, rubric 2.7. `--task J1..J6`, `--work` (the saved tree), the card.
 
 - J1: both files exist at their size with 1,800 frames. T1 and T4 pass, with boxes found by OCR over the whole frame, since no spec box holds at a new aspect. Every pinned element found is inside the frame. Rows or columns at the frame's edge that are pure black (every pixel 16 or under) cover at most 2% of the frame at frames 100, 700 and 1700.
 - J2: 2160x3840, 60 fps, 360 frames. T1 passes on the three headline groups and the sub-line at frames 359 and 300, with boxes scaled by 2. Inside each span of `animated_spans_60fps`, at most 5% of consecutive frame pairs are identical (mean absolute difference 0).
-- J3: codec tag `ap4h`, a pixel format with alpha, 240 frames. At `measure_frame` the mean alpha is at most 1% in `empty_box` and at least 99% in `logo_box`.
+- J3: codec tag `ap4h`, a pixel format with alpha, 240 frames. At `measure_frame` the mean alpha is at most 1% in `empty_box` and at least 99% in `logo_box`, the two boxes that the card pins (rubric A6).
 - J4: in each output, for each caption, the first frame at which `ocr.contains(caption_region, text)` holds is within 3 frames of `600 + onset_sample / 1600` for its word, with the onset from `scorer-private/vo-words.json` for that take.
 - J5: at each of `sample_frames`, SSIM in `box` against source frame `f - 1560` is 0.90 or more. For each film frame of the span, the best-matching source frame by mean absolute difference in `box` gives a sequence, and that sequence repeats or skips at most 1 source frame.
 - J6: five files. In each, the row's `tag` and `cta` read exactly at frame 1780 in the tagline region and the button box, and T4 passes. The tree diff shows no per-variant source file edited after the one command, which the analyst confirms from `external_commands`.

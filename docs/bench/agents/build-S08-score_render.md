@@ -16,6 +16,7 @@ Your working directory is `~/git/dev_sandbox/projects/alt-bench/`. Write `script
 
 - `scripts/benchlib/` exists. Import what the spec names from it. Read its docstrings first. Do not copy or change its code. If a function you need is missing or wrong, stop and say so in your report.
 - Implement the spec below as written. Add no flag, no output and no feature it does not name.
+- The rubric ends with amendments A1 to A28. They are part of the rubric, and an amendment holds over the older text that it names. The spec cites one as "rubric A5".
 - Where the spec is silent, take the simplest reading and list the choice in your report. Where the spec seems wrong, or disagrees with the rubric, do not fix it. Stop and report.
 - Install nothing and use no network. If a package or a program is missing, stop and report its name.
 - Run no benchmark, no agent and no video tool under test. Test only with inputs you make with ffmpeg `lavfi` sources, Pillow and numpy.
@@ -25,7 +26,7 @@ Your working directory is `~/git/dev_sandbox/projects/alt-bench/`. Write `script
 
 ## Files to read first
 
-Nothing beyond this prompt.
+`~/git/movas/docs/bench/rubric.md`, section 3.1, and amendments A8, A14, A15 and A21.
 
 ## Conventions for every script
 
@@ -40,7 +41,7 @@ Nothing beyond this prompt.
 
 ## Your script
 
-`score_render.py <run id>`: unpack `tree.tar` into `runs/<run id>/score/render/` with `prepare.py render-folder`, run the arm's `master_matched` command with its no-cache flag through `sandbox.wrap`, always in `srt`, under the lock and the machine gate, and store `score/master.mp4` and `score/render.log`. For an F1 run it renders the tree saved after F1. It renders nothing for block A or block J, where the agent's own files are scored. Rubric: 3.1 steps 1 and 2.
+`score_render.py <run id>`: unpack `tree.tar` into `runs/<run id>/score/render/` with `prepare.py render-folder`, run the arm's `master_matched` command with its no-cache flag through `sandbox.wrap`, always in `srt`, under the lock and the machine gate, and store `score/master.mp4` and `score/render.log`. For an F1 run it renders the tree saved after F1. It renders nothing for block A or block J, where the agent's own files are scored. `master_matched` carries no thread flag, so the arm encodes with its default threading (rubric A14). The script adds the render's path, size and SHA-256 to the run's `artifacts.json` (rubric A21). Rubric: 3.1 steps 1 and 2, A8, A15.
 
 ## Sections of the driver's spec that your script implements
 
@@ -60,7 +61,8 @@ $BENCH/
   skills/<arm>/<commit>/   the snapshot of a tool's skills at its pinned version, with a tree hash
   fixtures.json            the frozen source trees that the analyst reviewed, by hash (section 3.9)
   templates/<arm>/empty/   the tool's init project, assets/, FILM.md, the tool's docs or skill
-  templates/<arm>/ref/     the accepted reference cut, caches warm
+  templates/<arm>/ref/     the accepted reference cut, caches warm (rubric A12)
+  templates/<arm>/ref.warm.json   the two warm renders of ref/: commands, times, output hashes
   templates/<arm>/ref-render/master.mp4   a no-cache master of the reference cut, for rule U
   arms/<arm>.json          the data behind arms.md (schema in brief.md, section 4.3)
   arms/<arm>/patches/, arms/<arm>/plants/, arms/<arm>.setup.log, arms/<arm>.porting.csv
@@ -75,6 +77,7 @@ $BENCH/
   review/<session>/        the blind clips of one session
   log/void.csv, log/reruns.csv, log/driver.log
   log/smoke.json, log/gate-gpu.json, log/usage.csv
+  log/scope-marks.csv      the analyst's mark on each listed shell command (section 5)
 ```
 
 A run id reads `<round>-<block>-<cell>-<arm>-r<replicate>`, for example `R1-C-N1-movas-r2`. The round is `R1` until any pinned version changes (rubric 7.2).
@@ -96,10 +99,11 @@ runs/<run id>/
   tree-manifest-before.json, tree-manifest-after.json    path, size, SHA-256
   REPORT.md, RETRO.md    copies from work/
   metrics.json, toolcalls.jsonl    written by S07
+  artifacts.json         absolute path, size and SHA-256 of tree.tar and of every render of the run
   score/                 the scorer's render, its log, one JSON per rule
 ```
 
-`docs/bench/runs/<run id>/` in the movas repository gets `run.json`, `prompt.txt`, the two machine files, `stream.jsonl`, `session.jsonl`, `REPORT.md`, `RETRO.md`, `metrics.json`, the rule JSON files, and `artifacts.json` with the absolute path and SHA-256 of `tree.tar` and of every render (brief pin B18).
+`docs/bench/runs/<run id>/` in the movas repository gets `run.json`, `prompt.txt`, the two machine files, `stream.jsonl`, `session.jsonl`, `REPORT.md`, `RETRO.md`, `metrics.json`, the rule JSON files, and `artifacts.json` with the absolute path, the size and the SHA-256 of `tree.tar` and of every render (rubric A21). The big files stay under `$BENCH/runs/<run id>/`. Before the report is written, `report.py verify-artifacts` checks every one of them. A run with a missing file or a wrong hash is void by rubric 7.1.
 
 ### 3.9 Scripted renders, `srt` and fixtures
 
@@ -109,7 +113,7 @@ The Bash sandbox of 3.3 covers what an agent session runs. The scorer's scripts 
 - A fixture is a source tree that is frozen and that the analyst has read. `fixtures.json` lists each one by tree hash, with the arm, the date, the reviewer and four checks: no remote URL, no shell-out, no file access outside the project, and browser and package hashes equal to the recorded ones. A tool's own sample project is a fixture once the analyst has read it. A reference cut becomes one when the analyst has reviewed it after its acceptance. A reference cut with one of the analyst's own patches or plants is one when the patch is listed too.
 - Not a fixture: any tree out of an agent run, and a reference cut before its review. So S08 always renders sandboxed.
 - The exception. A render may run without `srt` only when its tree is a fixture, the arm's JSON names the tool's own switch that holds it to loopback (`loopback_switch`: a browser host rule or an offline flag), and the analyst has written the reason in the row. Kinetograph has no exception, because its audit could not review its native addon.
-- Timed renders of block G use one mode for every arm in a round, and the round's rows say which. The default is `srt`.
+- Timed renders of block G use one mode for every arm in a round, and the round's rows say which. The default is `srt`. Every time includes the sandbox, and none is corrected for it (rubric A25).
 
 A scripted render works in a folder with the same three parts as a run: `work/`, `home/` and `tmp/`. `prepare.py render-folder` makes it and writes `srt-settings.json` with the policy of 3.3: writes to those three folders only, the owner's home closed for reads with the same folders, the assets, the arm's install and `tools/_bin` opened again, loopback as the only network, and local binding allowed. The environment is the one of 3.1: `env -i`, `HOME` and `TMPDIR` in the render's folder, the arm's `env`, and no `CLAUDE_` name. `benchlib.sandbox.env` and `benchlib.sandbox.wrap` (S00) build the environment and the command, and no script calls a tool any other way.
 

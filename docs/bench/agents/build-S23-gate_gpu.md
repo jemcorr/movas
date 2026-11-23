@@ -16,6 +16,7 @@ Your working directory is `~/git/dev_sandbox/projects/alt-bench/`. Write `script
 
 - `scripts/benchlib/` exists. Import what the spec names from it. Read its docstrings first. Do not copy or change its code. If a function you need is missing or wrong, stop and say so in your report.
 - Implement the spec below as written. Add no flag, no output and no feature it does not name.
+- The rubric ends with amendments A1 to A28. They are part of the rubric, and an amendment holds over the older text that it names. The spec cites one as "rubric A5".
 - Where the spec is silent, take the simplest reading and list the choice in your report. Where the spec seems wrong, or disagrees with the rubric, do not fix it. Stop and report.
 - Install nothing and use no network. If a package or a program is missing, stop and report its name.
 - Run no benchmark, no agent and no video tool under test. Test only with inputs you make with ffmpeg `lavfi` sources, Pillow and numpy.
@@ -25,7 +26,7 @@ Your working directory is `~/git/dev_sandbox/projects/alt-bench/`. Write `script
 
 ## Files to read first
 
-Nothing beyond this prompt.
+`~/git/movas/docs/bench/rubric.md`, amendments A24 and A25.
 
 ## Conventions for every script
 
@@ -40,7 +41,7 @@ Nothing beyond this prompt.
 
 ## Your script
 
-Section 3.5. `gate_gpu.py run <arm>` does steps 1 to 6 for one arm and writes its row to `log/gate-gpu.json`: the arm, the time, the hashes of the CLI version, the macOS version, the arm's JSON and the settings file, every renderer string of the three legs, the wall times and their shares, the denial lines, and a result per rule G-a to G-e. `gate_gpu.py status <arm>` exits 0 only when the newest row of that arm passed and its four hashes are current. The script changes no settings file. Its self-test runs the comparison on stored sample outputs, one passing set and one failing set per rule, and launches no session.
+Section 3.5. `gate_gpu.py run <arm>` does steps 1 to 6 for one arm and writes its row to `log/gate-gpu.json`: the arm, the time, the hashes of the CLI version, the macOS version, the arm's JSON and the settings file, every renderer string of the three legs, the wall times and their shares, the denial lines, and a result per rule G-a to G-e. `gate_gpu.py status <arm>` exits 0 only when the newest row of that arm passed and its four hashes are current. The script changes no settings file. Its self-test runs the comparison on stored sample outputs, one passing set and one failing set per rule, and launches no session. Rule G-d carries rubric A25, and rule G-e rubric A24.
 
 ## Sections of the driver's spec that your script implements
 
@@ -60,7 +61,8 @@ $BENCH/
   skills/<arm>/<commit>/   the snapshot of a tool's skills at its pinned version, with a tree hash
   fixtures.json            the frozen source trees that the analyst reviewed, by hash (section 3.9)
   templates/<arm>/empty/   the tool's init project, assets/, FILM.md, the tool's docs or skill
-  templates/<arm>/ref/     the accepted reference cut, caches warm
+  templates/<arm>/ref/     the accepted reference cut, caches warm (rubric A12)
+  templates/<arm>/ref.warm.json   the two warm renders of ref/: commands, times, output hashes
   templates/<arm>/ref-render/master.mp4   a no-cache master of the reference cut, for rule U
   arms/<arm>.json          the data behind arms.md (schema in brief.md, section 4.3)
   arms/<arm>/patches/, arms/<arm>/plants/, arms/<arm>.setup.log, arms/<arm>.porting.csv
@@ -75,6 +77,7 @@ $BENCH/
   review/<session>/        the blind clips of one session
   log/void.csv, log/reruns.csv, log/driver.log
   log/smoke.json, log/gate-gpu.json, log/usage.csv
+  log/scope-marks.csv      the analyst's mark on each listed shell command (section 5)
 ```
 
 A run id reads `<round>-<block>-<cell>-<arm>-r<replicate>`, for example `R1-C-N1-movas-r2`. The round is `R1` until any pinned version changes (rubric 7.2).
@@ -96,10 +99,11 @@ runs/<run id>/
   tree-manifest-before.json, tree-manifest-after.json    path, size, SHA-256
   REPORT.md, RETRO.md    copies from work/
   metrics.json, toolcalls.jsonl    written by S07
+  artifacts.json         absolute path, size and SHA-256 of tree.tar and of every render of the run
   score/                 the scorer's render, its log, one JSON per rule
 ```
 
-`docs/bench/runs/<run id>/` in the movas repository gets `run.json`, `prompt.txt`, the two machine files, `stream.jsonl`, `session.jsonl`, `REPORT.md`, `RETRO.md`, `metrics.json`, the rule JSON files, and `artifacts.json` with the absolute path and SHA-256 of `tree.tar` and of every render (brief pin B18).
+`docs/bench/runs/<run id>/` in the movas repository gets `run.json`, `prompt.txt`, the two machine files, `stream.jsonl`, `session.jsonl`, `REPORT.md`, `RETRO.md`, `metrics.json`, the rule JSON files, and `artifacts.json` with the absolute path, the size and the SHA-256 of `tree.tar` and of every render (rubric A21). The big files stay under `$BENCH/runs/<run id>/`. Before the report is written, `report.py verify-artifacts` checks every one of them. A run with a missing file or a wrong hash is void by rubric 7.1.
 
 ### 3.1 Shape
 
@@ -109,7 +113,7 @@ One new session per run, headless, the whole task in the first prompt.
 cd "$RUN/work" && env -i \
   HOME="$RUN/home" TMPDIR="$RUN/tmp" PATH="$BENCH_PATH" LANG=en_US.UTF-8 TERM=dumb \
   CLAUDE_CONFIG_DIR="$BENCH/claude-home" \
-  DO_NOT_TRACK=1 npm_config_offline=true CARGO_NET_OFFLINE=true $ARM_ENV \
+  DO_NOT_TRACK=1 DISABLE_AUTOUPDATER=1 npm_config_offline=true CARGO_NET_OFFLINE=true $ARM_ENV \
   claude -p "$(cat "$RUN/prompt.txt")" \
     --model "$MODEL_ID" --effort "$EFFORT" \
     --output-format stream-json --verbose \
@@ -126,7 +130,8 @@ cd "$RUN/work" && env -i \
 | Part | Value | Why |
 |---|---|---|
 | `$MODEL_ID` | `claude-opus-5-5` for blocks A, the N7 Opus cell and block B ports. `claude-sonnet-5-5` for blocks C, D, E, F and J. `claude-haiku-5-5` for script builders and the GPU gate | Rubric 1.4 rule 1: one model ID string per cell. The full ID, never an alias |
-| `$EFFORT` | `high` with Opus, `low` with Sonnet | Rubric 1.3. Opus 5.5 defaults to medium, so the flag is always passed |
+| `$EFFORT` | `high` with Opus, `low` with Sonnet | Rubric 1.3. Opus 5.5 defaults to medium, so the flag is always passed. Every run is checked against the effort that its session reports (rubric A22) |
+| `DISABLE_AUTOUPDATER=1` | Keeps the CLI from updating itself between runs | The CLI is pinned at 2.1.330 like a tool's version (rubric A9). The variable's name is from memory of the settings page and is to verify at setup. S05 also compares `claude --version` with the pin before every launch |
 | `env -i` | A clean environment, built from the names in the command and nothing else | It keeps `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_PROFILE`, `CLAUDE_CODE_EFFORT_LEVEL` and the user's shell settings out. With `-p`, an `ANTHROPIC_API_KEY` in the environment is always used [authentication]. `CLAUDE_CODE_EFFORT_LEVEL` would override `--effort` |
 | `HOME`, `TMPDIR` | Two folders inside the run folder, made empty by S04 | No process of a run sees the owner's home. A tool that writes to `~` or to the temp folder writes inside the run (owner ruling, 2026-11-22) |
 | `CLAUDE_CONFIG_DIR` | A folder used by benchmark runs only | The user's own `CLAUDE.md`, skills, memory and settings never load. The folder has its own subscription login (section 3.6). The session file lands in it |
@@ -145,6 +150,8 @@ The follow-up F1 resumes the N1 session with the same flags, without `--session-
 ```
 claude -p --resume "$SESSION_UUID" "$(cat "$RUN/f1.txt")" <the same flags> > "$RUN/stream-f1.jsonl"
 ```
+
+The text of `f1.txt` is the wording of card F1 alone, byte-equal on every arm (rubric A16). No retro follows an F1 (rubric A18).
 
 Flags read from `claude --help` of CLI 2.1.330 on 2026-11-22: `-p`, `--model`, `--effort`, `--output-format`, `--verbose`, `--session-id`, `-r/--resume`, `--setting-sources`, `--settings`, `--strict-mcp-config`, `--tools`, `--allowedTools`, `--disallowedTools`, `--permission-mode`, `--permission-prompts`. `--bare` and `--safe-mode` are not used, because both turn project skills off. `--max-budget-usd` is not used, because a subscription run has no bill to cap.
 
@@ -244,8 +251,8 @@ Pass rules, all of them, for the session leg and for the `srt` leg:
 - G-a. Every renderer string from inside a sandbox names hardware. It holds `Metal` or `Apple M`, and it holds none of `SwiftShader`, `llvmpipe`, `Software` and `Basic Render`. The exact string of this Mac is recorded at the first gate.
 - G-b. The strings from inside and from outside the sandbox are equal.
 - G-c. The render inside the sandbox finished, and its file has the frame count and the frame size of the one from outside.
-- G-d. The render's wall time inside is at most 125% of its wall time outside. The share is stored per arm and per sandbox and printed in the report, because it is part of every agent wall time and of every scripted render time.
-- G-e. No command of `gate.sh` printed a sandbox denial, by the `sandbox_violation_regex` of `log/smoke.json`.
+- G-d. The render's wall time inside is at most 125% of its wall time outside. The share is stored per arm and per sandbox and printed in the report, because it is part of every agent wall time and of every scripted render time. No run or render of an arm counts before its share is 125% or under, and a share over 125% goes to the owner (rubric A25). The share comes from one render inside and one outside, so no time is corrected with it.
+- G-e. No command of `gate.sh` printed a sandbox denial, by the `sandbox_violation_regex` of `log/smoke.json`. A later denial in a run, on a documented command of the tool that this gate did not show, is a fault of the test setup (rubric A24, section 5).
 
 On any failure the harness stops. S23 writes the row with the strings, the times and the denial lines. S24 launches nothing. The analyst asks the owner, and nobody changes a setting to get past the gate. The choices are the owner's: list single Mach services in `sandbox.network.allowMachLookup`, which the sandboxing page gives for Mach and XPC services on macOS. Take the render command out of the sandbox with `sandbox.excludedCommands`, after which it has no write limit and no network limit. Or drop the sandbox decision. An arm that renders on the CPU by design, with `gpu.kind` read as `cpu` from its docs, cannot pass G-a and goes to the owner the same way.
 
@@ -257,7 +264,7 @@ The Bash sandbox of 3.3 covers what an agent session runs. The scorer's scripts 
 - A fixture is a source tree that is frozen and that the analyst has read. `fixtures.json` lists each one by tree hash, with the arm, the date, the reviewer and four checks: no remote URL, no shell-out, no file access outside the project, and browser and package hashes equal to the recorded ones. A tool's own sample project is a fixture once the analyst has read it. A reference cut becomes one when the analyst has reviewed it after its acceptance. A reference cut with one of the analyst's own patches or plants is one when the patch is listed too.
 - Not a fixture: any tree out of an agent run, and a reference cut before its review. So S08 always renders sandboxed.
 - The exception. A render may run without `srt` only when its tree is a fixture, the arm's JSON names the tool's own switch that holds it to loopback (`loopback_switch`: a browser host rule or an offline flag), and the analyst has written the reason in the row. Kinetograph has no exception, because its audit could not review its native addon.
-- Timed renders of block G use one mode for every arm in a round, and the round's rows say which. The default is `srt`.
+- Timed renders of block G use one mode for every arm in a round, and the round's rows say which. The default is `srt`. Every time includes the sandbox, and none is corrected for it (rubric A25).
 
 A scripted render works in a folder with the same three parts as a run: `work/`, `home/` and `tmp/`. `prepare.py render-folder` makes it and writes `srt-settings.json` with the policy of 3.3: writes to those three folders only, the owner's home closed for reads with the same folders, the assets, the arm's install and `tools/_bin` opened again, loopback as the only network, and local binding allowed. The environment is the one of 3.1: `env -i`, `HOME` and `TMPDIR` in the render's folder, the arm's `env`, and no `CLAUDE_` name. `benchlib.sandbox.env` and `benchlib.sandbox.wrap` (S00) build the environment and the command, and no script calls a tool any other way.
 

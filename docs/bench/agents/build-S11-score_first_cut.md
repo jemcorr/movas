@@ -16,6 +16,7 @@ Your working directory is `~/git/dev_sandbox/projects/alt-bench/`. Write `script
 
 - `scripts/benchlib/` exists. Import what the spec names from it. Read its docstrings first. Do not copy or change its code. If a function you need is missing or wrong, stop and say so in your report.
 - Implement the spec below as written. Add no flag, no output and no feature it does not name.
+- The rubric ends with amendments A1 to A28. They are part of the rubric, and an amendment holds over the older text that it names. The spec cites one as "rubric A5".
 - Where the spec is silent, take the simplest reading and list the choice in your report. Where the spec seems wrong, or disagrees with the rubric, do not fix it. Stop and report.
 - Install nothing and use no network. If a package or a program is missing, stop and report its name.
 - Run no benchmark, no agent and no video tool under test. Test only with inputs you make with ffmpeg `lavfi` sources, Pillow and numpy.
@@ -25,7 +26,7 @@ Your working directory is `~/git/dev_sandbox/projects/alt-bench/`. Write `script
 
 ## Files to read first
 
-`~/git/movas/docs/bench/brief.md` between the film markers, and `~/git/movas/docs/bench/rubric.md` section 2.9.
+`~/git/movas/docs/bench/brief.md` between the film markers, and `~/git/movas/docs/bench/rubric.md` section 2.9 with amendments A3 and A8.
 
 ## Conventions for every script
 
@@ -40,11 +41,11 @@ Your working directory is `~/git/dev_sandbox/projects/alt-bench/`. Write `script
 
 ## Your script
 
-Block A, rubric 2.9. Arguments: `--video` (the agent's `out/master.mp4`), `--film-md`, `--metrics` (`text-metrics.json`).
+Block A, rubric 2.9 with A3 and A8. Arguments: `--video` (the agent's `out/master.mp4`), `--film-md`, `--metrics` (`text-metrics.json`), `--calibration` (the `calibration-block-a.json` of S14). It refuses to run without the calibration file, because block A is scored only after the reference cuts have passed the same reading.
 
 - Watchable gate: the file decodes, is 1080x1920 at 30 fps, holds 1,740 to 1,860 frames, has an audio track whose mean level from `volumedetect` is above -40 dBFS, and holds at most 30 frames with a mean full-range luma of 17 or under.
-- Scenes done: for each scene, S09's T1 to T5 with `--spec-boxes 48`. T5 applies to S4 and S5 only. Count the scenes that pass all five.
-- Dead stretches: per frame, the mean absolute gray difference from the frame before. A still span is a maximal run of frames whose differences are all under 1.0. Cut each still span at every frame that holds a sound-effect onset, and drop that frame. Count the pieces of 60 frames or more. An onset is taken from the file itself with `audio.onset` for each sound row of `film.md`, at frame `floor(time * 30)`, so a sound the cut left out cuts no span.
+- Scenes done: for each scene, S09's T1 to T5 with `--spec-boxes 48` and the `t1_mode` of the calibration file. T5 applies to S4 and S5 only. Count the scenes that pass all five.
+- Dead stretches: `vis.still_pieces` with `thr` 1.0 and `min_len` 60, and count the pieces. The onsets are taken from the file itself with `audio.onset` for each sound row of `film.md`, at frame `floor(time * 30)`, so a sound that the cut left out cuts no piece. The output also carries `candidate8_readable` from the calibration file.
 
 ## Your report
 

@@ -16,6 +16,7 @@ Your working directory is `~/git/dev_sandbox/projects/alt-bench/`. Write `script
 
 - `scripts/benchlib/` exists. Import what the spec names from it. Read its docstrings first. Do not copy or change its code. If a function you need is missing or wrong, stop and say so in your report.
 - Implement the spec below as written. Add no flag, no output and no feature it does not name.
+- The rubric ends with amendments A1 to A28. They are part of the rubric, and an amendment holds over the older text that it names. The spec cites one as "rubric A5".
 - Where the spec is silent, take the simplest reading and list the choice in your report. Where the spec seems wrong, or disagrees with the rubric, do not fix it. Stop and report.
 - Install nothing and use no network. If a package or a program is missing, stop and report its name.
 - Run no benchmark, no agent and no video tool under test. Test only with inputs you make with ffmpeg `lavfi` sources, Pillow and numpy.
@@ -25,7 +26,7 @@ Your working directory is `~/git/dev_sandbox/projects/alt-bench/`. Write `script
 
 ## Files to read first
 
-The files of `~/git/movas/docs/bench/agents/` and `~/git/movas/docs/bench/retro-template.md`.
+The files of `~/git/movas/docs/bench/agents/` and `~/git/movas/docs/bench/retro-template.md`. `~/git/movas/docs/bench/rubric.md`, amendments A11, A16 and A18.
 
 ## Conventions for every script
 
@@ -40,7 +41,7 @@ The files of `~/git/movas/docs/bench/agents/` and `~/git/movas/docs/bench/retro-
 
 ## Your script
 
-For the files of `docs/bench/agents/`, read the prompt body between the lines `=====PROMPT BEGIN=====` and `=====PROMPT END=====`. Within one block type (`a-first-cut`, `b-port`, `note`, `f-follow-up`, `j-flex`), the bodies of all arms must be byte-equal once the section "Your tool" is removed. Every `a-first-cut`, `b-port`, `note` and `j-flex` body must hold the sentence "Do not read anything outside this directory.", the three placeholders, the fixed report lines and the retro template of `retro-template.md` between its markers, and must not hold the words "thinking" or "reasoning". Every `f-follow-up` body must be the placeholder `{{TASK}}` alone. The script prints each file's SHA-256 and one wrapper hash per block type. Rubric: 1.4 rules 3 to 5 and 10.
+For the files of `docs/bench/agents/`, read the prompt body between the lines `=====PROMPT BEGIN=====` and `=====PROMPT END=====`. Within one block type (`a-first-cut`, `b-port`, `note`, `f-follow-up`, `j-flex`), the bodies of all arms must be byte-equal once the section "Your tool" is removed. Every `a-first-cut`, `b-port`, `note` and `j-flex` body must hold the sentence "Do not read anything outside this directory.", the three placeholders, the fixed report lines and the retro template of `retro-template.md` between its markers, and must not hold the words "thinking" or "reasoning". Every `f-follow-up` body must be the placeholder `{{TASK}}` alone. The script prints each file's SHA-256 and one wrapper hash per block type. The five report fields must stand in their order, with `FAULTS: none, or each fault you know of` as the second, because the counts of false done read that line (rubric A11). Rubric: 1.4 rules 3 to 5 and 10, A11, A16, A18.
 
 ## Your report
 

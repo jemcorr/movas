@@ -16,6 +16,7 @@ Your working directory is `~/git/dev_sandbox/projects/alt-bench/`. Write `script
 
 - `scripts/benchlib/` exists. Import what the spec names from it. Read its docstrings first. Do not copy or change its code. If a function you need is missing or wrong, stop and say so in your report.
 - Implement the spec below as written. Add no flag, no output and no feature it does not name.
+- The rubric ends with amendments A1 to A28. They are part of the rubric, and an amendment holds over the older text that it names. The spec cites one as "rubric A5".
 - Where the spec is silent, take the simplest reading and list the choice in your report. Where the spec seems wrong, or disagrees with the rubric, do not fix it. Stop and report.
 - Install nothing and use no network. If a package or a program is missing, stop and report its name.
 - Run no benchmark, no agent and no video tool under test. Test only with inputs you make with ffmpeg `lavfi` sources, Pillow and numpy.
@@ -25,7 +26,7 @@ Your working directory is `~/git/dev_sandbox/projects/alt-bench/`. Write `script
 
 ## Files to read first
 
-`~/git/movas/docs/bench/rubric.md` section 8, rules 3 to 5.
+`~/git/movas/docs/bench/rubric.md` section 8, rules 3 to 5, and amendment A10.
 
 ## Conventions for every script
 
@@ -50,7 +51,7 @@ Rubric 8.4 asks that block H, block K and the artifact rules of section 3 are sc
 
 - `seal_ids.py seal <batch> <list of files>` copies each file to `sealed-work/<batch>/<id>.<ext>`, with `<id>` being `x` and 8 hex digits from `secrets`. For each id it writes `sealed-work/<batch>/<id>.arm.json`, a copy of the arm's JSON reduced to what scorers need (boxes, colours, viewport, patches' frame data) and with the arm's name, version and commands removed. The key goes to `docs/bench/sealed/<batch>.key.json`, and the script prints only its SHA-256.
 - S09, S10, S12, S16 and S18 run on ids. The analyst commits their tables keyed by id.
-- `seal_ids.py open <batch>` refuses to read the key unless those tables are committed. It then writes the same tables keyed by arm and run.
+- `seal_ids.py open <batch>` refuses to read the key unless those tables are committed. For a batch that holds agent runs it also refuses unless `log/scope-marks.csv` is committed with a mark for every Bash command on the `scope_list` of those runs (rubric A10). It then writes the same tables keyed by arm and run.
 - Blocks G and I are not blind, because their commands and outputs name the tool. The report says so.
 
 ## Your report

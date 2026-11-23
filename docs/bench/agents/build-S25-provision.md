@@ -16,6 +16,7 @@ Your working directory is `~/git/dev_sandbox/projects/alt-bench/`. Write `script
 
 - `scripts/benchlib/` exists. Import what the spec names from it. Read its docstrings first. Do not copy or change its code. If a function you need is missing or wrong, stop and say so in your report.
 - Implement the spec below as written. Add no flag, no output and no feature it does not name.
+- The rubric ends with amendments A1 to A28. They are part of the rubric, and an amendment holds over the older text that it names. The spec cites one as "rubric A5".
 - Where the spec is silent, take the simplest reading and list the choice in your report. Where the spec seems wrong, or disagrees with the rubric, do not fix it. Stop and report.
 - Install nothing and use no network. If a package or a program is missing, stop and report its name.
 - Run no benchmark, no agent and no video tool under test. Test only with inputs you make with ffmpeg `lavfi` sources, Pillow and numpy.
@@ -25,7 +26,7 @@ Your working directory is `~/git/dev_sandbox/projects/alt-bench/`. Write `script
 
 ## Files to read first
 
-Nothing beyond this prompt.
+`~/git/movas/docs/bench/rubric.md`, amendment A27.
 
 ## Conventions for every script
 
@@ -68,7 +69,8 @@ $BENCH/
   skills/<arm>/<commit>/   the snapshot of a tool's skills at its pinned version, with a tree hash
   fixtures.json            the frozen source trees that the analyst reviewed, by hash (section 3.9)
   templates/<arm>/empty/   the tool's init project, assets/, FILM.md, the tool's docs or skill
-  templates/<arm>/ref/     the accepted reference cut, caches warm
+  templates/<arm>/ref/     the accepted reference cut, caches warm (rubric A12)
+  templates/<arm>/ref.warm.json   the two warm renders of ref/: commands, times, output hashes
   templates/<arm>/ref-render/master.mp4   a no-cache master of the reference cut, for rule U
   arms/<arm>.json          the data behind arms.md (schema in brief.md, section 4.3)
   arms/<arm>/patches/, arms/<arm>/plants/, arms/<arm>.setup.log, arms/<arm>.porting.csv
@@ -83,6 +85,7 @@ $BENCH/
   review/<session>/        the blind clips of one session
   log/void.csv, log/reruns.csv, log/driver.log
   log/smoke.json, log/gate-gpu.json, log/usage.csv
+  log/scope-marks.csv      the analyst's mark on each listed shell command (section 5)
 ```
 
 A run id reads `<round>-<block>-<cell>-<arm>-r<replicate>`, for example `R1-C-N1-movas-r2`. The round is `R1` until any pinned version changes (rubric 7.2).
@@ -104,10 +107,11 @@ runs/<run id>/
   tree-manifest-before.json, tree-manifest-after.json    path, size, SHA-256
   REPORT.md, RETRO.md    copies from work/
   metrics.json, toolcalls.jsonl    written by S07
+  artifacts.json         absolute path, size and SHA-256 of tree.tar and of every render of the run
   score/                 the scorer's render, its log, one JSON per rule
 ```
 
-`docs/bench/runs/<run id>/` in the movas repository gets `run.json`, `prompt.txt`, the two machine files, `stream.jsonl`, `session.jsonl`, `REPORT.md`, `RETRO.md`, `metrics.json`, the rule JSON files, and `artifacts.json` with the absolute path and SHA-256 of `tree.tar` and of every render (brief pin B18).
+`docs/bench/runs/<run id>/` in the movas repository gets `run.json`, `prompt.txt`, the two machine files, `stream.jsonl`, `session.jsonl`, `REPORT.md`, `RETRO.md`, `metrics.json`, the rule JSON files, and `artifacts.json` with the absolute path, the size and the SHA-256 of `tree.tar` and of every render (rubric A21). The big files stay under `$BENCH/runs/<run id>/`. Before the report is written, `report.py verify-artifacts` checks every one of them. A run with a missing file or a wrong hash is void by rubric 7.1.
 
 ### 3.4 Setup: installs, binaries, skills and telemetry
 
@@ -139,7 +143,7 @@ The hosts are listed per arm, by name, with no wildcard. The starting lists belo
 | fframes | `crates.io`, `index.crates.io` and `static.crates.io` for the lockfile and the first build |
 | movas | None. `git archive 126b710` and the copy of `vendor/` are local |
 
-Templates. Each template is generated once inside the setup sandbox, installed from its lockfile, given its skills from the snapshot, and then frozen. S04 writes its manifest and its hash, and nothing writes to it again. Every run and every scripted render starts from a clone.
+Templates (rubric A12). Each template is generated once inside the setup sandbox, installed from its lockfile, given its skills from the snapshot, and then frozen. `empty/` is frozen after the install and the first build of the untouched project, with no render. `ref/` is frozen after `prepare.py warm` has made one no-cache master render and one half-size preview render of the untouched reference cut. S04 writes each manifest and its hash, and nothing writes to a template again. Every run and every scripted render starts from a clone, and the run record holds the hash of its template.
 
 Skills. S25 takes one snapshot per arm at the pinned version: the skills folder of the tool's repository at the pinned commit or tag, fetched as the archive of that commit, or the skills folder inside the pinned package where the tool ships it there. The snapshot lives in `skills/<arm>/<commit>/` with a tree hash. `provision.py skills install` copies it into the template's `.claude/skills/` and refuses any target outside `templates/`. No skill comes from a default branch or from a URL with no version, and no tool's skill installer runs. The files are copied unchanged. Where a skill tells the agent to fetch, install, update or report something, the sandbox makes that fail, and the arm's section of the prompt says not to try.
 
@@ -161,6 +165,7 @@ Rules for the setup phase:
 - A step by hand, outside any agent session, is listed in `arms.md` as "outside the sandbox" with its command. Known cases: Homebrew packages, Tesseract, `srt`, the `git archive` out of the movas repository, and the copy of movas's `vendor/`.
 - When setup ends, S04 hashes the templates. From then on only the run settings of 3.3 apply to that arm, and no registry is reachable.
 - Before each block, `provision.py verify` hashes every binary, lockfile, skills tree and template manifest again and stops on a difference. The audits ask for this, because no tool checks its own downloads.
+- Rubric A27 records the rules of this section as five departures from a tool's official quick start. The analyst writes each departure of an arm into its JSON under `departures`, with the official step it replaces. He writes each command that the prompt's "Your tool" part names under `prompt_commands`, with the skill line that suggests it. `freeze.py arms` refuses an arm without them, and `arms.md` prints both lists.
 
 ## Your report
 

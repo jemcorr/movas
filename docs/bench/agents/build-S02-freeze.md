@@ -16,6 +16,7 @@ Your working directory is `~/git/dev_sandbox/projects/alt-bench/`. Write `script
 
 - `scripts/benchlib/` exists. Import what the spec names from it. Read its docstrings first. Do not copy or change its code. If a function you need is missing or wrong, stop and say so in your report.
 - Implement the spec below as written. Add no flag, no output and no feature it does not name.
+- The rubric ends with amendments A1 to A28. They are part of the rubric, and an amendment holds over the older text that it names. The spec cites one as "rubric A5".
 - Where the spec is silent, take the simplest reading and list the choice in your report. Where the spec seems wrong, or disagrees with the rubric, do not fix it. Stop and report.
 - Install nothing and use no network. If a package or a program is missing, stop and report its name.
 - Run no benchmark, no agent and no video tool under test. Test only with inputs you make with ffmpeg `lavfi` sources, Pillow and numpy.
@@ -25,7 +26,7 @@ Your working directory is `~/git/dev_sandbox/projects/alt-bench/`. Write `script
 
 ## Files to read first
 
-`~/git/movas/docs/bench/brief.md`, sections 1 and 4.3.
+`~/git/movas/docs/bench/brief.md`, sections 1 and 4.3, and the part between the film markers. `~/git/movas/docs/bench/rubric.md`, amendments A1, A5, A20 and A27.
 
 ## Conventions for every script
 
@@ -40,7 +41,15 @@ Your working directory is `~/git/dev_sandbox/projects/alt-bench/`. Write `script
 
 ## Your script
 
-`freeze.py film|notes|arms`. For `film` and `notes`, copy the text between the marker lines of `brief.md` byte for byte to `docs/bench/film.md` or `notes.md`, check that every named block parses, and print the file's SHA-256. For `arms`, write `docs/bench/arms.md` with one section per arm that holds the arm's JSON in a fenced block named `arm-<arm>`, after checking it against `arms-schema`. Refuse to overwrite a frozen file. Rubric: 1.5, 8.3.
+`freeze.py film|notes|arms`. For `film` and `notes`, copy the text between the marker lines of `brief.md` byte for byte to `docs/bench/film.md` or `notes.md`, check that every named block parses, and print the file's SHA-256. For `arms`, write `docs/bench/arms.md` with one section per arm that holds the arm's JSON in a fenced block named `arm-<arm>`, after checking it against `arms-schema`. Refuse to overwrite a frozen file. Rubric: 1.5, 8.3, A1, A5, A20, A27.
+
+Before it writes `film.md`, `freeze.py film` runs three checks of arithmetic on the film's own numbers and stops on a failure:
+
+- Colours (rubric A1). Every row of `film-colours` with a `hue_deg` has an HSV saturation of 0.15 or more, and its hue is within 1 degree of the stated one.
+- Dolly crop (rubric A5). For every frame from 900 to 1259, with `zc` from `film-s4`: the pedestal's leftmost point lies inside `dolly_crop` with 20 px to spare on every side. Its x is `540 - 2866.22 / sqrt(zc^2 - 0.64)`. Its y is `960 + 3582.77 * (0.85 - Py) / (zc - 0.64 / zc)`, for `Py` of 0 and of -0.06. The lamp base's leftmost point, at x `540 - 1970.52 / sqrt(zc^2 - 0.3025)`, lies right of the crop. No chip box of `film-events`, grown to scale 1.12 about its centre, meets the crop.
+- Travel (rubric A5). `dolly_travel_px` equals the leftmost point's x at frame 900 minus its x at frame 1259, within 0.1 px.
+
+`freeze.py arms` also refuses an arm whose JSON has no `install_layout`, no `departures` or no `prompt_commands`.
 
 ## Your report
 

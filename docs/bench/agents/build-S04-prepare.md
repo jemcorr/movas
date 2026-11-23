@@ -16,6 +16,7 @@ Your working directory is `~/git/dev_sandbox/projects/alt-bench/`. Write `script
 
 - `scripts/benchlib/` exists. Import what the spec names from it. Read its docstrings first. Do not copy or change its code. If a function you need is missing or wrong, stop and say so in your report.
 - Implement the spec below as written. Add no flag, no output and no feature it does not name.
+- The rubric ends with amendments A1 to A28. They are part of the rubric, and an amendment holds over the older text that it names. The spec cites one as "rubric A5".
 - Where the spec is silent, take the simplest reading and list the choice in your report. Where the spec seems wrong, or disagrees with the rubric, do not fix it. Stop and report.
 - Install nothing and use no network. If a package or a program is missing, stop and report its name.
 - Run no benchmark, no agent and no video tool under test. Test only with inputs you make with ffmpeg `lavfi` sources, Pillow and numpy.
@@ -25,7 +26,7 @@ Your working directory is `~/git/dev_sandbox/projects/alt-bench/`. Write `script
 
 ## Files to read first
 
-Nothing beyond this prompt.
+`~/git/movas/docs/bench/rubric.md`, amendments A12, A24 and A27.
 
 ## Conventions for every script
 
@@ -40,7 +41,7 @@ Nothing beyond this prompt.
 
 ## Your script
 
-`prepare.py template <arm> <empty|ref>` writes the template's manifest and checks that it holds `assets/` with a matching manifest, `FILM.md` equal to the frozen `film.md`, no symlink, and the tool's docs or skill at the hash in the arm JSON. The template check also fails when the template's project settings hold `hooks`, `apiKeyHelper`, or an `env` name that starts with `ANTHROPIC_` or `CLAUDE_`, or when the tree hash of its `.claude/skills/` differs from the arm's snapshot in `skills/<arm>/`. `prepare.py clone <run id>` is step 2 of section 4. `prepare.py settings <folder> --arm <arm> --phase run|setup --out <file>` writes the settings file of section 3.3 or 3.4 with absolute paths, sorted keys and 2-space indent, and stops when a read root lies under a path that one of its deny rules names. `--arm none` leaves the arm's install out, for the smoke test and the steal rerun. `--format srt` writes the same policy as `srt-settings.json`, with the key names that setup recorded in `bench-path.json`. `clone` makes `home/` and `tmp/` with mode 0700, clones the arm's `run_caches` into `home/`, and calls `settings` with `--phase run`. `prepare.py render-folder <tree or tar> --arm <arm> --out <folder>` makes the same three folders for a scripted render and writes its `srt-settings.json`. `prepare.py env-check <arm> <folder>` prints the failures of `sandbox.env_check` and exits 0 only when there are none. Rubric: 1.4 rule 4, 7.1.
+`prepare.py template <arm> <empty|ref>` writes the template's manifest and checks that it holds `assets/` with a matching manifest, `FILM.md` equal to the frozen `film.md`, no symlink, and the tool's docs or skill at the hash in the arm JSON. The template check also fails when the template's project settings hold `hooks`, `apiKeyHelper`, or an `env` name that starts with `ANTHROPIC_` or `CLAUDE_`, or when the tree hash of its `.claude/skills/` differs from the arm's snapshot in `skills/<arm>/`. `prepare.py clone <run id>` is step 2 of section 4. `prepare.py settings <folder> --arm <arm> --phase run|setup --out <file>` writes the settings file of section 3.3 or 3.4 with absolute paths, sorted keys and 2-space indent, and stops when a read root lies under a path that one of its deny rules names. `--arm none` leaves the arm's install out, for the smoke test and the steal rerun. `--format srt` writes the same policy as `srt-settings.json`, with the key names that setup recorded in `bench-path.json`. `clone` makes `home/` and `tmp/` with mode 0700, clones the arm's `run_caches` into `home/`, and calls `settings` with `--phase run`. `prepare.py render-folder <tree or tar> --arm <arm> --out <folder>` makes the same three folders for a scripted render and writes its `srt-settings.json`. `prepare.py env-check <arm> <folder>` prints the failures of `sandbox.env_check` and exits 0 only when there are none. `prepare.py warm <arm>` brings `templates/<arm>/ref/` to the warm state of rubric A12 before its manifest is written: one no-cache master render and one half-size preview render of the untouched reference cut, each through `sandbox.wrap`, with the commands, the wall times and the output hashes in `templates/<arm>/ref.warm.json`. `template <arm> ref` fails without that file. `template <arm> empty` fails when the template holds an `out/` folder, since block A starts with no render. Rubric: 1.4 rule 4, 7.1, A12, A24.
 
 ## Sections of the driver's spec that your script implements
 
@@ -60,7 +61,8 @@ $BENCH/
   skills/<arm>/<commit>/   the snapshot of a tool's skills at its pinned version, with a tree hash
   fixtures.json            the frozen source trees that the analyst reviewed, by hash (section 3.9)
   templates/<arm>/empty/   the tool's init project, assets/, FILM.md, the tool's docs or skill
-  templates/<arm>/ref/     the accepted reference cut, caches warm
+  templates/<arm>/ref/     the accepted reference cut, caches warm (rubric A12)
+  templates/<arm>/ref.warm.json   the two warm renders of ref/: commands, times, output hashes
   templates/<arm>/ref-render/master.mp4   a no-cache master of the reference cut, for rule U
   arms/<arm>.json          the data behind arms.md (schema in brief.md, section 4.3)
   arms/<arm>/patches/, arms/<arm>/plants/, arms/<arm>.setup.log, arms/<arm>.porting.csv
@@ -75,6 +77,7 @@ $BENCH/
   review/<session>/        the blind clips of one session
   log/void.csv, log/reruns.csv, log/driver.log
   log/smoke.json, log/gate-gpu.json, log/usage.csv
+  log/scope-marks.csv      the analyst's mark on each listed shell command (section 5)
 ```
 
 A run id reads `<round>-<block>-<cell>-<arm>-r<replicate>`, for example `R1-C-N1-movas-r2`. The round is `R1` until any pinned version changes (rubric 7.2).
@@ -96,10 +99,11 @@ runs/<run id>/
   tree-manifest-before.json, tree-manifest-after.json    path, size, SHA-256
   REPORT.md, RETRO.md    copies from work/
   metrics.json, toolcalls.jsonl    written by S07
+  artifacts.json         absolute path, size and SHA-256 of tree.tar and of every render of the run
   score/                 the scorer's render, its log, one JSON per rule
 ```
 
-`docs/bench/runs/<run id>/` in the movas repository gets `run.json`, `prompt.txt`, the two machine files, `stream.jsonl`, `session.jsonl`, `REPORT.md`, `RETRO.md`, `metrics.json`, the rule JSON files, and `artifacts.json` with the absolute path and SHA-256 of `tree.tar` and of every render (brief pin B18).
+`docs/bench/runs/<run id>/` in the movas repository gets `run.json`, `prompt.txt`, the two machine files, `stream.jsonl`, `session.jsonl`, `REPORT.md`, `RETRO.md`, `metrics.json`, the rule JSON files, and `artifacts.json` with the absolute path, the size and the SHA-256 of `tree.tar` and of every render (rubric A21). The big files stay under `$BENCH/runs/<run id>/`. Before the report is written, `report.py verify-artifacts` checks every one of them. A run with a missing file or a wrong hash is void by rubric 7.1.
 
 ### 3.3 Sandbox and permission settings of a run
 
@@ -205,7 +209,7 @@ The hosts are listed per arm, by name, with no wildcard. The starting lists belo
 | fframes | `crates.io`, `index.crates.io` and `static.crates.io` for the lockfile and the first build |
 | movas | None. `git archive 126b710` and the copy of `vendor/` are local |
 
-Templates. Each template is generated once inside the setup sandbox, installed from its lockfile, given its skills from the snapshot, and then frozen. S04 writes its manifest and its hash, and nothing writes to it again. Every run and every scripted render starts from a clone.
+Templates (rubric A12). Each template is generated once inside the setup sandbox, installed from its lockfile, given its skills from the snapshot, and then frozen. `empty/` is frozen after the install and the first build of the untouched project, with no render. `ref/` is frozen after `prepare.py warm` has made one no-cache master render and one half-size preview render of the untouched reference cut. S04 writes each manifest and its hash, and nothing writes to a template again. Every run and every scripted render starts from a clone, and the run record holds the hash of its template.
 
 Skills. S25 takes one snapshot per arm at the pinned version: the skills folder of the tool's repository at the pinned commit or tag, fetched as the archive of that commit, or the skills folder inside the pinned package where the tool ships it there. The snapshot lives in `skills/<arm>/<commit>/` with a tree hash. `provision.py skills install` copies it into the template's `.claude/skills/` and refuses any target outside `templates/`. No skill comes from a default branch or from a URL with no version, and no tool's skill installer runs. The files are copied unchanged. Where a skill tells the agent to fetch, install, update or report something, the sandbox makes that fail, and the arm's section of the prompt says not to try.
 
@@ -227,6 +231,7 @@ Rules for the setup phase:
 - A step by hand, outside any agent session, is listed in `arms.md` as "outside the sandbox" with its command. Known cases: Homebrew packages, Tesseract, `srt`, the `git archive` out of the movas repository, and the copy of movas's `vendor/`.
 - When setup ends, S04 hashes the templates. From then on only the run settings of 3.3 apply to that arm, and no registry is reachable.
 - Before each block, `provision.py verify` hashes every binary, lockfile, skills tree and template manifest again and stops on a difference. The audits ask for this, because no tool checks its own downloads.
+- Rubric A27 records the rules of this section as five departures from a tool's official quick start. The analyst writes each departure of an arm into its JSON under `departures`, with the official step it replaces. He writes each command that the prompt's "Your tool" part names under `prompt_commands`, with the skill line that suggests it. `freeze.py arms` refuses an arm without them, and `arms.md` prints both lists.
 
 ### 3.9 Scripted renders, `srt` and fixtures
 
@@ -236,7 +241,7 @@ The Bash sandbox of 3.3 covers what an agent session runs. The scorer's scripts 
 - A fixture is a source tree that is frozen and that the analyst has read. `fixtures.json` lists each one by tree hash, with the arm, the date, the reviewer and four checks: no remote URL, no shell-out, no file access outside the project, and browser and package hashes equal to the recorded ones. A tool's own sample project is a fixture once the analyst has read it. A reference cut becomes one when the analyst has reviewed it after its acceptance. A reference cut with one of the analyst's own patches or plants is one when the patch is listed too.
 - Not a fixture: any tree out of an agent run, and a reference cut before its review. So S08 always renders sandboxed.
 - The exception. A render may run without `srt` only when its tree is a fixture, the arm's JSON names the tool's own switch that holds it to loopback (`loopback_switch`: a browser host rule or an offline flag), and the analyst has written the reason in the row. Kinetograph has no exception, because its audit could not review its native addon.
-- Timed renders of block G use one mode for every arm in a round, and the round's rows say which. The default is `srt`.
+- Timed renders of block G use one mode for every arm in a round, and the round's rows say which. The default is `srt`. Every time includes the sandbox, and none is corrected for it (rubric A25).
 
 A scripted render works in a folder with the same three parts as a run: `work/`, `home/` and `tmp/`. `prepare.py render-folder` makes it and writes `srt-settings.json` with the policy of 3.3: writes to those three folders only, the owner's home closed for reads with the same folders, the assets, the arm's install and `tools/_bin` opened again, loopback as the only network, and local binding allowed. The environment is the one of 3.1: `env -i`, `HOME` and `TMPDIR` in the render's folder, the arm's `env`, and no `CLAUDE_` name. `benchlib.sandbox.env` and `benchlib.sandbox.wrap` (S00) build the environment and the command, and no script calls a tool any other way.
 
@@ -247,21 +252,21 @@ A scripted render works in a folder with the same three parts as a run: `work/`,
 `run_agent.py` (S05) does all of this for one row of the order file. `schedule.py` (S24) decides when the row starts (section 3.7).
 
 1. Wait for the lock `log/busy.lock`. One agent run or one render holds it at a time.
-2. Clone the template: `cp -c -R templates/<arm>/<empty|ref>/ runs/<run id>/work/`. Check the clone against the template's manifest. Check `work/assets/MANIFEST.sha256`. S04 then makes `home/` and `tmp/` with mode 0700, clones the arm's `run_caches` into `home/`, and writes `runs/<run id>/settings.json` (section 3.3). `prepare.py env-check` must pass for the launch environment (section 3.4).
+2. Clone the template: `cp -c -R templates/<arm>/<empty|ref>/ runs/<run id>/work/`. Check the clone against the template's manifest. Check `work/assets/MANIFEST.sha256`. S04 then makes `home/` and `tmp/` with mode 0700, clones the arm's `run_caches` into `home/`, and writes `runs/<run id>/settings.json` (section 3.3). `prepare.py env-check` must pass for the launch environment (section 3.4). The template is `empty/` for block A and `ref/` for every other block, each in its state of rubric A12.
 3. Write `prompt.txt`: the body of the agent file from `docs/bench/agents/`, with `{{TASK}}`, `{{WALL_CAP_MIN}}` and `{{OUTPUT_CAP}}` replaced from the note card. Nothing else is replaced.
 4. Write `tree-manifest-before.json`.
 5. Machine gate. Sample the 1-minute load average every 5 s. Go on only after it stayed under 2.0 for 60 s, the power source is AC, and no process named `claude`, `ffmpeg`, `chrome-headless-shell`, `Chromium`, `deno`, `cargo` or `rustc` runs outside this driver. The arm's newest row in `log/gate-gpu.json` must be a pass that is still current (section 3.5). Write `machine-start.json`: the three load averages, `pmset -g batt`, `pmset -g therm`, free disk from `df -k`, free memory from `vm_stat`, the process check, `sw_vers`, and the versions of Node, Deno, rustc, ffmpeg, the CLI and the arm's browser build.
-6. Fill `run.json`: arm, block, cell, replicate, position in the order, tool version, commit and lockfile hash from `arms/<arm>.json`, model ID, effort, CLI version, the result of the env check and the hash of the launch environment, and the SHA-256 of `prompt.txt`, of `settings.json`, of the wrapper (the agent file with its tool section and task removed), of `film.md`, `notes.md`, `arms.md`, `rubric.md`, the assets manifest and each script.
-7. Launch the command of 3.1 under `caffeinate -dimsu`. Record the start time. Read the `init` line of the stream and apply the auth check of section 3.6.
+6. Fill `run.json`: arm, block, cell, replicate, position in the order, tool version, commit and lockfile hash from `arms/<arm>.json`, the model ID and the effort as passed on the launch command, the CLI version, the hash of the template's manifest (rubric A12), the result of the env check and the hash of the launch environment, and the SHA-256 of `prompt.txt`, of `settings.json`, of the wrapper (the agent file with its tool section and task removed), of `film.md`, `notes.md`, `arms.md`, `rubric.md`, the assets manifest and each script. The hash of `rubric.md` must equal the one in `docs/bench/rubric.sha256`, or the driver stops.
+7. Check the CLI pin: `claude --version` must equal the `cli_pin` of `log/smoke.json`. If it does not, the driver stops and launches nothing, because a CLI update starts a new labelled round (rubric A9 and 7.2). Then launch the command of 3.1 under `caffeinate -dimsu`. Record the start time. Read the `init` line of the stream and apply the auth check of section 3.6. Store the model and the effort that the session reports beside the two that were passed. If either differs from the cell's, stop the session: the run is void as a test-driver fault (rubric A22).
 8. Watch the caps. Every 5 s read the session file. The run is over its output cap when the sum of `output_tokens` over distinct `message.id` passes the cap. It is over its wall cap when the time since the first transcript entry passes the cap. On either, send SIGINT, wait 10 s, send SIGKILL, and set `over_cap` in `run.json`. Both caps count only up to the hand-back. In the same loop, read `stream.jsonl` and `stderr.log` for the limit signs of section 3.7, and stop the session at the first one.
-9. The hand-back is the first tool call that writes `work/REPORT.md`. After it the session has 3 minutes and 5,000 output tokens for the retro. If it passes them the driver stops it, and the run still counts.
-10. When the process exits, copy the session file to `session.jsonl` unedited. Write `tree-manifest-after.json` and `tree.tar` (the arm's `tree_ignore` globs leave caches and `node_modules` out). Copy `REPORT.md` and `RETRO.md`. Write `machine-end.json` and the end time.
-11. If the cell is N1: wait until 60 s after the process exit, then launch the F1 resume, watch its caps (5 minutes, 20,000 output tokens, counted from the first entry of the follow-up), and save `stream-f1.jsonl`, `session-after-f1.jsonl`, a second tree archive and the reply.
+9. The hand-back is the first tool call that writes `work/REPORT.md`, at the timestamp of that call's result (rubric A18). After it the session has 3 minutes and 5,000 output tokens for the retro. If it passes them the driver stops it, and the run still counts. The tree that is scored is the tree at the end of the session.
+10. When the process exits, copy the session file to `session.jsonl` unedited. Write `tree-manifest-after.json` and `tree.tar` (the arm's `tree_ignore` globs leave caches and `node_modules` out). Copy `REPORT.md` and `RETRO.md`. Write `machine-end.json` and the end time. Write `artifacts.json` with the absolute path, the size and the SHA-256 of `tree.tar` and of each file that the task asked for (rubric A21). S08 adds its render later.
+11. If the cell is N1: wait until 60 s after the process exit, then launch the F1 resume, watch its caps (5 minutes, 20,000 output tokens, counted from the first entry of the follow-up), and save `stream-f1.jsonl`, `session-after-f1.jsonl`, a second tree archive and the reply. The follow-up text is the wording of card F1 alone (rubric A16), and no retro follows it (rubric A18).
 12. Release the lock. Nothing is scored here. S08 renders later, when no agent runs.
 
 The operator never types into a run and never touches `work/` between launch and exit. If he does, he sets `assisted` in `run.json` (rubric 5.1, human fix).
 
-A run is an outside failure, and void, when the CLI exits with an API error or overload, a usage limit interrupts it before its hand-back (section 3.7), its auth check fails (section 3.6), the Mac slept, the disk filled, or the driver itself crashed. The driver writes the evidence to `log/void.csv`. It classes nothing else as void.
+A run is an outside failure, and void, when the CLI exits with an API error or overload, a usage limit interrupts it before its hand-back or more than 30.0 s of API retry wait comes before it (section 3.7, rubric A23), its auth check fails (section 3.6), its session reports another model or effort than its cell's (rubric A22), the Mac slept, the disk filled, or the driver itself crashed. The driver writes the evidence to `log/void.csv`. It classes nothing else as void.
 
 The other classes of rubric 5.1 are set after the run. The driver sets over cap and assisted. The analyst sets declined and tool crash from `toolcalls.jsonl` and the final reply, and "cannot" in block J from the tool's docs plus one attempt. A tool crash or a decline is never rerun.
 

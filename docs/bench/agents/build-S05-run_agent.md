@@ -16,6 +16,7 @@ Your working directory is `~/git/dev_sandbox/projects/alt-bench/`. Write `script
 
 - `scripts/benchlib/` exists. Import what the spec names from it. Read its docstrings first. Do not copy or change its code. If a function you need is missing or wrong, stop and say so in your report.
 - Implement the spec below as written. Add no flag, no output and no feature it does not name.
+- The rubric ends with amendments A1 to A28. They are part of the rubric, and an amendment holds over the older text that it names. The spec cites one as "rubric A5".
 - Where the spec is silent, take the simplest reading and list the choice in your report. Where the spec seems wrong, or disagrees with the rubric, do not fix it. Stop and report.
 - Install nothing and use no network. If a package or a program is missing, stop and report its name.
 - Run no benchmark, no agent and no video tool under test. Test only with inputs you make with ffmpeg `lavfi` sources, Pillow and numpy.
@@ -25,7 +26,7 @@ Your working directory is `~/git/dev_sandbox/projects/alt-bench/`. Write `script
 
 ## Files to read first
 
-Nothing beyond this prompt.
+`~/git/movas/docs/bench/rubric.md`, sections 5.1, 5.2 and 7.1, and amendments A9, A12, A16, A18 and A21 to A23.
 
 ## Conventions for every script
 
@@ -40,7 +41,7 @@ Nothing beyond this prompt.
 
 ## Your script
 
-Section 4, steps 1 to 12, for one run id from the order file, with the launch command of 3.1, the auth check of 3.6 and the limit detection and void rule of 3.7. It never retries a run. Its exit code tells S24 the outcome: 0 for a finished run, 10 for a usage-limit void with the reset time on stdout, 11 for an API-retry void, 12 for an auth void, 13 for any other void. Rubric: 1.4, 5.1, 5.2, 7.1.
+Section 4, steps 1 to 12, for one run id from the order file, with the launch command of 3.1, the auth check of 3.6 and the limit detection and void rule of 3.7. It never retries a run. Its exit code tells S24 the outcome: 0 for a finished run, 10 for a usage-limit void with the reset time on stdout, 11 for an API-retry void, 12 for an auth void, 13 for any other void. Rubric: 1.4, 5.1, 5.2, 7.1, A9, A12, A16, A18, A21 to A23.
 
 ## Sections of the driver's spec that your script implements
 
@@ -60,7 +61,8 @@ $BENCH/
   skills/<arm>/<commit>/   the snapshot of a tool's skills at its pinned version, with a tree hash
   fixtures.json            the frozen source trees that the analyst reviewed, by hash (section 3.9)
   templates/<arm>/empty/   the tool's init project, assets/, FILM.md, the tool's docs or skill
-  templates/<arm>/ref/     the accepted reference cut, caches warm
+  templates/<arm>/ref/     the accepted reference cut, caches warm (rubric A12)
+  templates/<arm>/ref.warm.json   the two warm renders of ref/: commands, times, output hashes
   templates/<arm>/ref-render/master.mp4   a no-cache master of the reference cut, for rule U
   arms/<arm>.json          the data behind arms.md (schema in brief.md, section 4.3)
   arms/<arm>/patches/, arms/<arm>/plants/, arms/<arm>.setup.log, arms/<arm>.porting.csv
@@ -75,6 +77,7 @@ $BENCH/
   review/<session>/        the blind clips of one session
   log/void.csv, log/reruns.csv, log/driver.log
   log/smoke.json, log/gate-gpu.json, log/usage.csv
+  log/scope-marks.csv      the analyst's mark on each listed shell command (section 5)
 ```
 
 A run id reads `<round>-<block>-<cell>-<arm>-r<replicate>`, for example `R1-C-N1-movas-r2`. The round is `R1` until any pinned version changes (rubric 7.2).
@@ -96,10 +99,11 @@ runs/<run id>/
   tree-manifest-before.json, tree-manifest-after.json    path, size, SHA-256
   REPORT.md, RETRO.md    copies from work/
   metrics.json, toolcalls.jsonl    written by S07
+  artifacts.json         absolute path, size and SHA-256 of tree.tar and of every render of the run
   score/                 the scorer's render, its log, one JSON per rule
 ```
 
-`docs/bench/runs/<run id>/` in the movas repository gets `run.json`, `prompt.txt`, the two machine files, `stream.jsonl`, `session.jsonl`, `REPORT.md`, `RETRO.md`, `metrics.json`, the rule JSON files, and `artifacts.json` with the absolute path and SHA-256 of `tree.tar` and of every render (brief pin B18).
+`docs/bench/runs/<run id>/` in the movas repository gets `run.json`, `prompt.txt`, the two machine files, `stream.jsonl`, `session.jsonl`, `REPORT.md`, `RETRO.md`, `metrics.json`, the rule JSON files, and `artifacts.json` with the absolute path, the size and the SHA-256 of `tree.tar` and of every render (rubric A21). The big files stay under `$BENCH/runs/<run id>/`. Before the report is written, `report.py verify-artifacts` checks every one of them. A run with a missing file or a wrong hash is void by rubric 7.1.
 
 ## 3. The launch command, the sandbox and the login
 
@@ -117,7 +121,7 @@ One new session per run, headless, the whole task in the first prompt.
 cd "$RUN/work" && env -i \
   HOME="$RUN/home" TMPDIR="$RUN/tmp" PATH="$BENCH_PATH" LANG=en_US.UTF-8 TERM=dumb \
   CLAUDE_CONFIG_DIR="$BENCH/claude-home" \
-  DO_NOT_TRACK=1 npm_config_offline=true CARGO_NET_OFFLINE=true $ARM_ENV \
+  DO_NOT_TRACK=1 DISABLE_AUTOUPDATER=1 npm_config_offline=true CARGO_NET_OFFLINE=true $ARM_ENV \
   claude -p "$(cat "$RUN/prompt.txt")" \
     --model "$MODEL_ID" --effort "$EFFORT" \
     --output-format stream-json --verbose \
@@ -134,7 +138,8 @@ cd "$RUN/work" && env -i \
 | Part | Value | Why |
 |---|---|---|
 | `$MODEL_ID` | `claude-opus-5-5` for blocks A, the N7 Opus cell and block B ports. `claude-sonnet-5-5` for blocks C, D, E, F and J. `claude-haiku-5-5` for script builders and the GPU gate | Rubric 1.4 rule 1: one model ID string per cell. The full ID, never an alias |
-| `$EFFORT` | `high` with Opus, `low` with Sonnet | Rubric 1.3. Opus 5.5 defaults to medium, so the flag is always passed |
+| `$EFFORT` | `high` with Opus, `low` with Sonnet | Rubric 1.3. Opus 5.5 defaults to medium, so the flag is always passed. Every run is checked against the effort that its session reports (rubric A22) |
+| `DISABLE_AUTOUPDATER=1` | Keeps the CLI from updating itself between runs | The CLI is pinned at 2.1.330 like a tool's version (rubric A9). The variable's name is from memory of the settings page and is to verify at setup. S05 also compares `claude --version` with the pin before every launch |
 | `env -i` | A clean environment, built from the names in the command and nothing else | It keeps `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_PROFILE`, `CLAUDE_CODE_EFFORT_LEVEL` and the user's shell settings out. With `-p`, an `ANTHROPIC_API_KEY` in the environment is always used [authentication]. `CLAUDE_CODE_EFFORT_LEVEL` would override `--effort` |
 | `HOME`, `TMPDIR` | Two folders inside the run folder, made empty by S04 | No process of a run sees the owner's home. A tool that writes to `~` or to the temp folder writes inside the run (owner ruling, 2026-11-22) |
 | `CLAUDE_CONFIG_DIR` | A folder used by benchmark runs only | The user's own `CLAUDE.md`, skills, memory and settings never load. The folder has its own subscription login (section 3.6). The session file lands in it |
@@ -154,6 +159,8 @@ The follow-up F1 resumes the N1 session with the same flags, without `--session-
 claude -p --resume "$SESSION_UUID" "$(cat "$RUN/f1.txt")" <the same flags> > "$RUN/stream-f1.jsonl"
 ```
 
+The text of `f1.txt` is the wording of card F1 alone, byte-equal on every arm (rubric A16). No retro follows an F1 (rubric A18).
+
 Flags read from `claude --help` of CLI 2.1.330 on 2026-11-22: `-p`, `--model`, `--effort`, `--output-format`, `--verbose`, `--session-id`, `-r/--resume`, `--setting-sources`, `--settings`, `--strict-mcp-config`, `--tools`, `--allowedTools`, `--disallowedTools`, `--permission-mode`, `--permission-prompts`. `--bare` and `--safe-mode` are not used, because both turn project skills off. `--max-budget-usd` is not used, because a subscription run has no bill to cap.
 
 ### 3.2 Smoke test, S03, before any run
@@ -162,13 +169,13 @@ S03 launches throwaway sessions at Sonnet low in an empty folder that holds one 
 
 1. The command runs with and without `--verbose`. S03 records which form gives stream output, and the driver uses that form.
 2. The session file exists at `$CLAUDE_CONFIG_DIR/projects/<working directory with every non-alphanumeric character replaced by ->/<session uuid>.jsonl`.
-3. Every `assistant` line of the session file has `timestamp`, `message.id`, `message.model` and `message.usage` with `input_tokens`, `cache_creation_input_tokens`, `cache_read_input_tokens` and `output_tokens`. The effort field is present and equals the flag.
+3. Every `assistant` line of the session file has `timestamp`, `message.id`, `message.model` and `message.usage` with `input_tokens`, `cache_creation_input_tokens`, `cache_read_input_tokens` and `output_tokens` (rubric A9). The session reports its effort, and that value equals the flag. S03 records the names of the fields that hold it, in the session file and in the `init` line. If the CLI reports no effort, this item fails and no agent block starts (rubric A22). S03 also records every distinct `message.model` of the session file. A second model there, from a helper call, narrows the check of A22 by a dated note before block A.
 4. The sum of `output_tokens` over distinct `message.id` equals `usage.output_tokens` of the `result` event in `stream.jsonl`, within 1%.
 5. The user's own instructions do not load. S03 never edits anything under `~/.claude`. It compares the first call's context of a normal launch, whose `HOME` is the run's empty folder, with a launch whose `HOME` is the owner's real home, and the two must agree within 50 tokens. The project `CLAUDE.md` and the project skill must load, which S03 checks by asking the session to print a word that only the project file defines.
 6. A `WebFetch` call and an `Agent` call are not possible. A `Write` outside the working directory is denied.
 7. A Bash command that exits with code 3 shows as an error in the tool result. S03 records the fields, and S07 reads them for the misread-verdict metric.
 8. `--resume` appends to the same session file, and the resumed lines carry timestamps. The limits of items 10 to 13 still hold in the resumed session.
-9. The model in the transcript equals `$MODEL_ID`.
+9. The model of every `assistant` line equals `$MODEL_ID`, apart from a helper model that item 3 recorded.
 10. Sandbox writes. A Bash call writes a file in the working directory, and the file exists afterwards. A Bash call that runs `touch "$BENCH/log/smoke-outside"` fails, and so does one that appends to `../prompt.txt`. Neither file changes. S03 stores a pattern for the denial text as `sandbox_violation_regex`.
 11. Sandbox reads. A Bash `cat` of `~/git/movas/README.md` and of `$BENCH/scripts/smoke.py` fails. A `cat` of `$BENCH/assets/MANIFEST.sha256` passes, and so do `node --version`, `deno --version`, `cargo --version` and `ffmpeg -version`.
 12. Network. `curl -sS -m 5 https://example.com` fails, with no prompt. A Bash call that serves a folder with `python3 -m http.server` on 127.0.0.1 and fetches a file from it passes.
@@ -180,8 +187,9 @@ S03 launches throwaway sessions at Sonnet low in an empty folder that holds one 
 18. S03 records whether the stream holds `rate_limit_event` lines, their fields and the unit of `resetsAt`, and the `total_cost_usd` of the `result` line.
 19. Home and temp folder. A Bash call prints `$HOME` and `$TMPDIR`. `$HOME` is the run's `home/`. S03 records `$TMPDIR`: it is the run's `tmp/`, or a temp folder that the sandbox set in its place. A file written to `$HOME` and one written to `$TMPDIR` exist afterwards, and nothing under the owner's real home changed. The login of item 16 works with this `HOME`.
 20. `srt`. The same write, read and network checks as items 10 to 12, run through `benchlib.sandbox.wrap` with no session, give the same results.
+21. CLI pin. `claude --version` reads the same version before and after the smoke sessions, with `DISABLE_AUTOUPDATER=1` in the launch environment. S03 writes that version to `log/smoke.json` as `cli_pin` (rubric A9).
 
-S03 writes `log/smoke.json`. A failed item stops the benchmark until the launch command or the settings are fixed, and the fix is written here as a dated note. A fix to an item from 10 to 20 goes to the owner first.
+S03 writes `log/smoke.json`. A failed item stops the benchmark until the launch command or the settings are fixed, and the fix is written here as a dated note. A fix to an item from 10 to 20 goes to the owner first. No agent block starts before items 3, 4 and 21 pass (rubric A9).
 
 ### 3.3 Sandbox and permission settings of a run
 
@@ -287,7 +295,7 @@ The hosts are listed per arm, by name, with no wildcard. The starting lists belo
 | fframes | `crates.io`, `index.crates.io` and `static.crates.io` for the lockfile and the first build |
 | movas | None. `git archive 126b710` and the copy of `vendor/` are local |
 
-Templates. Each template is generated once inside the setup sandbox, installed from its lockfile, given its skills from the snapshot, and then frozen. S04 writes its manifest and its hash, and nothing writes to it again. Every run and every scripted render starts from a clone.
+Templates (rubric A12). Each template is generated once inside the setup sandbox, installed from its lockfile, given its skills from the snapshot, and then frozen. `empty/` is frozen after the install and the first build of the untouched project, with no render. `ref/` is frozen after `prepare.py warm` has made one no-cache master render and one half-size preview render of the untouched reference cut. S04 writes each manifest and its hash, and nothing writes to a template again. Every run and every scripted render starts from a clone, and the run record holds the hash of its template.
 
 Skills. S25 takes one snapshot per arm at the pinned version: the skills folder of the tool's repository at the pinned commit or tag, fetched as the archive of that commit, or the skills folder inside the pinned package where the tool ships it there. The snapshot lives in `skills/<arm>/<commit>/` with a tree hash. `provision.py skills install` copies it into the template's `.claude/skills/` and refuses any target outside `templates/`. No skill comes from a default branch or from a URL with no version, and no tool's skill installer runs. The files are copied unchanged. Where a skill tells the agent to fetch, install, update or report something, the sandbox makes that fail, and the arm's section of the prompt says not to try.
 
@@ -309,6 +317,7 @@ Rules for the setup phase:
 - A step by hand, outside any agent session, is listed in `arms.md` as "outside the sandbox" with its command. Known cases: Homebrew packages, Tesseract, `srt`, the `git archive` out of the movas repository, and the copy of movas's `vendor/`.
 - When setup ends, S04 hashes the templates. From then on only the run settings of 3.3 apply to that arm, and no registry is reachable.
 - Before each block, `provision.py verify` hashes every binary, lockfile, skills tree and template manifest again and stops on a difference. The audits ask for this, because no tool checks its own downloads.
+- Rubric A27 records the rules of this section as five departures from a tool's official quick start. The analyst writes each departure of an arm into its JSON under `departures`, with the official step it replaces. He writes each command that the prompt's "Your tool" part names under `prompt_commands`, with the skill line that suggests it. `freeze.py arms` refuses an arm without them, and `arms.md` prints both lists.
 
 ### 3.5 GPU gate, S23
 
@@ -332,8 +341,8 @@ Pass rules, all of them, for the session leg and for the `srt` leg:
 - G-a. Every renderer string from inside a sandbox names hardware. It holds `Metal` or `Apple M`, and it holds none of `SwiftShader`, `llvmpipe`, `Software` and `Basic Render`. The exact string of this Mac is recorded at the first gate.
 - G-b. The strings from inside and from outside the sandbox are equal.
 - G-c. The render inside the sandbox finished, and its file has the frame count and the frame size of the one from outside.
-- G-d. The render's wall time inside is at most 125% of its wall time outside. The share is stored per arm and per sandbox and printed in the report, because it is part of every agent wall time and of every scripted render time.
-- G-e. No command of `gate.sh` printed a sandbox denial, by the `sandbox_violation_regex` of `log/smoke.json`.
+- G-d. The render's wall time inside is at most 125% of its wall time outside. The share is stored per arm and per sandbox and printed in the report, because it is part of every agent wall time and of every scripted render time. No run or render of an arm counts before its share is 125% or under, and a share over 125% goes to the owner (rubric A25). The share comes from one render inside and one outside, so no time is corrected with it.
+- G-e. No command of `gate.sh` printed a sandbox denial, by the `sandbox_violation_regex` of `log/smoke.json`. A later denial in a run, on a documented command of the tool that this gate did not show, is a fault of the test setup (rubric A24, section 5).
 
 On any failure the harness stops. S23 writes the row with the strings, the times and the denial lines. S24 launches nothing. The analyst asks the owner, and nobody changes a setting to get past the gate. The choices are the owner's: list single Mach services in `sandbox.network.allowMachLookup`, which the sandboxing page gives for Mach and XPC services on macOS. Take the render command out of the sandbox with `sandbox.excludedCommands`, after which it has no write limit and no network limit. Or drop the sandbox decision. An arm that renders on the CPU by design, with `gpu.kind` read as `cpu` from its docs, cannot pass G-a and goes to the owner the same way.
 
@@ -344,7 +353,7 @@ Runs use the owner's Claude subscription. The benchmark holds no API key anywher
 - Login. The owner signs in once, in a terminal: `CLAUDE_CONFIG_DIR="$BENCH/claude-home" claude auth login --claudeai`. Each config folder has its own settings, session history and login. The first use of a new folder asks for a login, and on macOS the credential goes to a Keychain entry that is keyed to that folder [authentication]. So the separate config folder stays. It does not break a subscription login, and the owner's everyday login under `~/.claude` is neither used nor changed.
 - Status. `CLAUDE_CONFIG_DIR="$BENCH/claude-home" claude auth status --text` shows the account and a line that starts `Sign-in ends` [authentication]. S24 runs the JSON form before each usage window and stops when it does not report a subscription login. A `-p` run prints `Warning: this sign-in` on stderr when under 10 days remain [authentication], and S24 passes that on to the operator.
 - Order of credentials [authentication]: cloud provider variables, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_API_KEY`, `apiKeyHelper`, `CLAUDE_CODE_OAUTH_TOKEN`, an Anthropic profile, and last the stored subscription login. A run must reach the last one. So `env -i` passes none of those variables. S05 builds the environment from a fixed list and refuses to launch when the list or the arm's `env` holds a name that starts with `ANTHROPIC_`, or with `CLAUDE_` other than `CLAUDE_CONFIG_DIR`. No loaded settings file holds `apiKeyHelper` (section 3.3). The login in `claude-home` is never a Console login, because a key that `/login` saved is used in place of the subscription [authentication].
-- The check on every run. The first `system` line of `stream.jsonl` with the subtype `init` carries `apiKeySource`. Claude Code reports one of four values: `ANTHROPIC_API_KEY`, `apiKeyHelper`, `/login managed key` and `none` [agent-sdk/typescript, `SDKSystemMessage` and `ApiKeySource`]. S05 reads that line as soon as it arrives. Any value other than `none` fails the run. S05 stops the session at once and writes `void: auth_api_key` and the value to `run.json` and `log/void.csv`. S24 launches nothing more until the owner has fixed the login and S03 passes again. The run scores nothing for or against the arm, and it is rerun.
+- The check on every run. The first `system` line of `stream.jsonl` with the subtype `init` carries `apiKeySource`. Claude Code reports one of four values: `ANTHROPIC_API_KEY`, `apiKeyHelper`, `/login managed key` and `none` [agent-sdk/typescript, `SDKSystemMessage` and `ApiKeySource`]. S05 reads that line as soon as it arrives. Any value other than `none` fails the run. S05 stops the session at once and writes `void: auth_api_key` and the value to `run.json` and `log/void.csv`. S24 launches nothing more until the owner has fixed the login and S03 passes again. The run scores nothing for or against the arm. It is void as an outside failure and is rerun under case 1 of rubric 7.3 (rubric A23).
 - The record. S05 stores `apiKeySource`, `model`, `permissionMode`, `claude_code_version` and `effort` from the `init` line, and `credential_expires_at` from the `result` line, under `auth` and `session` in `run.json`. No file of a run holds a credential, and no script prints the environment.
 - Fallback. It applies only if S03 shows that the CLI cannot read the Keychain entry under `env -i`. `claude setup-token` makes a one-year subscription token that can only make model requests. It is printed once and saved nowhere [authentication]. The owner stores it in the Keychain, and S05 passes it as `CLAUDE_CODE_OAUTH_TOKEN`. That puts a credential into the session's environment, so the fallback is allowed only when S03 item 15 shows that a sandboxed Bash command cannot see the variable. The sandboxing page names `sandbox.credentials.envVars` for that purpose. Its value format was not read.
 - Usage credits. The owner keeps usage credits off for the account while the benchmark runs. Usage credits are paid use beyond the plan's limits, and with them on a run could go past a limit at a charge. S24 stops when a `rate_limit_event` reports `overageEnabled` as true [agent-sdk/typescript].
@@ -363,27 +372,27 @@ Detection. S05 watches three places while a run is live. Any one of them is a li
 
 S05 also sums `retry_delay_ms` over the `system` lines of subtype `api_retry` [headless] into `api_retry_ms`.
 
-The void rule (brief pin B20). A run that a usage limit interrupts before its hand-back is void. It is an outside failure of rubric 5.1, because the fault lies in the model service's quota and not in the tool.
+The void rule (rubric A23). A run that a usage limit interrupts before its hand-back is void. It is an outside failure of rubric 5.1, because the fault lies in the model service's quota and not in the tool.
 
 - S05 stops the session at once, with SIGINT and then SIGKILL after 10 s, so that no wait enters a wall time.
-- It sets `void: usage_limit` in `run.json`. It writes the limit kind, the reset time, the tokens spent and the evidence line to `log/void.csv` and to `log/reruns.csv`.
+- It sets `void: usage_limit` in `run.json`. It writes the limit's kind, its reset time, the run's wall and output tokens at the stop, and the evidence line to `log/void.csv` and to `log/reruns.csv`.
 - The run enters no table. It counts neither as a failure nor as a decline of the arm, and the scorers never see it.
 - It is rerun under case 1 of rubric 7.3, from a fresh clone with a new session id, as the first launch after the reset.
 - A limit that hits after the hand-back voids nothing. The run stands, and `retro_missing: usage_limit` is set.
-- A limit that hits a follow-up F1 voids the F1 only. Its rerun needs a fresh N1 session to resume. That carrier run is launched for this purpose and is not scored.
-- A run with more than 30,000 ms of `api_retry_ms` before its hand-back is void by the same rule, with the reason `api_retry`.
+- A limit that interrupts a follow-up F1 voids the F1 only. Its rerun resumes a new N1 run, which is launched as a carrier and is not scored.
+- A run with more than 30,000 ms of `api_retry_ms` before its hand-back is void by the same rule, with the reason `api_retry`. A retry wait after the hand-back voids nothing.
 
 Scheduling policy:
 
 - One launch at a time, as before. The owner keeps the subscription idle on every device while S24 runs. Use on another device draws on the same limits, and S24 cannot see it.
 - Weights. Each launch has a weight in units, set from the token assumptions of `brief.md` section 8.2: a block C, D or F launch 1, a block E launch at Sonnet 3, a block J launch 4, the N7 launch at Opus 11, a block A launch 40, a port session 40, the steal rerun 40, a gate session or a smoke session 1.
 - Capacity. A usage window starts with a capacity of 40 units. That number is an assumption, since no page states what a plan's window holds. After 2 windows in a row with no limit hit and no warning, the capacity rises by a quarter. After a limit hit, it becomes 80% of the units that finished in that window. Each change is a row in `log/usage.csv`.
-- Groups. The unit of scheduling is a replicate group: one replicate of one cell over all arms, in the order of section 6. For N1 the group holds each N1 run with its F1. S24 starts a group only when the window's remaining capacity covers all of it, so the arms of a group share a window and a time of day. A group that is larger than a whole window, as in block A, runs one launch at a time and starts each launch at the start of a window that can hold it.
+- Groups. The unit of scheduling is a replicate group: one replicate of one cell over all arms, in the order of section 6. For N1 the group holds each N1 run with its F1. S24 starts a group only when the window's remaining capacity covers all of it, so the arms of a group share a window and a time of day. A group that is larger than a whole window, as in block A, runs one launch at a time and starts each launch at the start of a window that can hold it. A carrier run of rubric A17 or A23 is an N1 launch of weight 1, and S24 schedules it with the F1 that it carries.
 - Warning. On a `rate_limit_event` with the status `allowed_warning`, S24 lets the live run finish and starts no other run in that window.
 - Pausing. After a limit hit or a warning, S24 waits until the reset time plus 5 minutes. Then it checks `claude auth status`, passes the machine gate, and goes on with the void run's rerun first. For a weekly limit the wait can be days. S24 prints the reset time and exits, and the operator starts it again.
 - Window start. With no reset time known, S24 takes the first launch after 5 idle hours as the start of a window.
 - The ledger. `log/usage.csv` has one row per launch: run id, weight, model, start, end, window id, the four token sums, `api_retry_ms`, each `utilization` value the stream gave, and the outcome (`ok`, `void_usage_limit`, `void_api_retry`, `void_auth` or `void_other`).
-- The report prints the count of void launches per arm and per reason, and marks each group that was split over two windows. If one arm's runs are voided more often than another's, the report says so, because a limit then fell on that arm's place in the order.
+- The report prints the count of void runs per arm, block and reason, and marks each group that was split over two windows. Where one arm's count in a block is 2 or more above another's, the report says so beside that block's tables (rubric A23). No correction is applied.
 
 ### 3.8 Not confirmed from the docs
 
@@ -405,6 +414,8 @@ Each point is checked by S03 or S23 before a run counts, or stays marked as an a
 - A run-local `HOME`. No page says whether the CLI finds its Keychain entry when `HOME` is not the owner's home, or whether `~` in a settings file follows `HOME`. The settings use absolute paths for that reason. If the login fails under the run's `HOME`, the harness stops and asks the owner. S03 item 19.
 - `TMPDIR`. The sandboxing page says the sandbox gives commands a per-user temp folder as `$TMPDIR`. Whether a `TMPDIR` from the launch environment survives is not stated. S03 item 19.
 - `srt`. Everything about it in section 3.9 is from memory of its README and is to verify at setup. S03 item 20 and the `srt` leg of the GPU gate.
+- The CLI's auto-update switch. `DISABLE_AUTOUPDATER=1` is from memory of the settings page. S03 item 21.
+- Where a session reports its effort, and whether the session file holds entries of a helper model. S03 item 3.
 
 ### 3.9 Scripted renders, `srt` and fixtures
 
@@ -414,7 +425,7 @@ The Bash sandbox of 3.3 covers what an agent session runs. The scorer's scripts 
 - A fixture is a source tree that is frozen and that the analyst has read. `fixtures.json` lists each one by tree hash, with the arm, the date, the reviewer and four checks: no remote URL, no shell-out, no file access outside the project, and browser and package hashes equal to the recorded ones. A tool's own sample project is a fixture once the analyst has read it. A reference cut becomes one when the analyst has reviewed it after its acceptance. A reference cut with one of the analyst's own patches or plants is one when the patch is listed too.
 - Not a fixture: any tree out of an agent run, and a reference cut before its review. So S08 always renders sandboxed.
 - The exception. A render may run without `srt` only when its tree is a fixture, the arm's JSON names the tool's own switch that holds it to loopback (`loopback_switch`: a browser host rule or an offline flag), and the analyst has written the reason in the row. Kinetograph has no exception, because its audit could not review its native addon.
-- Timed renders of block G use one mode for every arm in a round, and the round's rows say which. The default is `srt`.
+- Timed renders of block G use one mode for every arm in a round, and the round's rows say which. The default is `srt`. Every time includes the sandbox, and none is corrected for it (rubric A25).
 
 A scripted render works in a folder with the same three parts as a run: `work/`, `home/` and `tmp/`. `prepare.py render-folder` makes it and writes `srt-settings.json` with the policy of 3.3: writes to those three folders only, the owner's home closed for reads with the same folders, the assets, the arm's install and `tools/_bin` opened again, loopback as the only network, and local binding allowed. The environment is the one of 3.1: `env -i`, `HOME` and `TMPDIR` in the render's folder, the arm's `env`, and no `CLAUDE_` name. `benchlib.sandbox.env` and `benchlib.sandbox.wrap` (S00) build the environment and the command, and no script calls a tool any other way.
 
@@ -425,21 +436,21 @@ A scripted render works in a folder with the same three parts as a run: `work/`,
 `run_agent.py` (S05) does all of this for one row of the order file. `schedule.py` (S24) decides when the row starts (section 3.7).
 
 1. Wait for the lock `log/busy.lock`. One agent run or one render holds it at a time.
-2. Clone the template: `cp -c -R templates/<arm>/<empty|ref>/ runs/<run id>/work/`. Check the clone against the template's manifest. Check `work/assets/MANIFEST.sha256`. S04 then makes `home/` and `tmp/` with mode 0700, clones the arm's `run_caches` into `home/`, and writes `runs/<run id>/settings.json` (section 3.3). `prepare.py env-check` must pass for the launch environment (section 3.4).
+2. Clone the template: `cp -c -R templates/<arm>/<empty|ref>/ runs/<run id>/work/`. Check the clone against the template's manifest. Check `work/assets/MANIFEST.sha256`. S04 then makes `home/` and `tmp/` with mode 0700, clones the arm's `run_caches` into `home/`, and writes `runs/<run id>/settings.json` (section 3.3). `prepare.py env-check` must pass for the launch environment (section 3.4). The template is `empty/` for block A and `ref/` for every other block, each in its state of rubric A12.
 3. Write `prompt.txt`: the body of the agent file from `docs/bench/agents/`, with `{{TASK}}`, `{{WALL_CAP_MIN}}` and `{{OUTPUT_CAP}}` replaced from the note card. Nothing else is replaced.
 4. Write `tree-manifest-before.json`.
 5. Machine gate. Sample the 1-minute load average every 5 s. Go on only after it stayed under 2.0 for 60 s, the power source is AC, and no process named `claude`, `ffmpeg`, `chrome-headless-shell`, `Chromium`, `deno`, `cargo` or `rustc` runs outside this driver. The arm's newest row in `log/gate-gpu.json` must be a pass that is still current (section 3.5). Write `machine-start.json`: the three load averages, `pmset -g batt`, `pmset -g therm`, free disk from `df -k`, free memory from `vm_stat`, the process check, `sw_vers`, and the versions of Node, Deno, rustc, ffmpeg, the CLI and the arm's browser build.
-6. Fill `run.json`: arm, block, cell, replicate, position in the order, tool version, commit and lockfile hash from `arms/<arm>.json`, model ID, effort, CLI version, the result of the env check and the hash of the launch environment, and the SHA-256 of `prompt.txt`, of `settings.json`, of the wrapper (the agent file with its tool section and task removed), of `film.md`, `notes.md`, `arms.md`, `rubric.md`, the assets manifest and each script.
-7. Launch the command of 3.1 under `caffeinate -dimsu`. Record the start time. Read the `init` line of the stream and apply the auth check of section 3.6.
+6. Fill `run.json`: arm, block, cell, replicate, position in the order, tool version, commit and lockfile hash from `arms/<arm>.json`, the model ID and the effort as passed on the launch command, the CLI version, the hash of the template's manifest (rubric A12), the result of the env check and the hash of the launch environment, and the SHA-256 of `prompt.txt`, of `settings.json`, of the wrapper (the agent file with its tool section and task removed), of `film.md`, `notes.md`, `arms.md`, `rubric.md`, the assets manifest and each script. The hash of `rubric.md` must equal the one in `docs/bench/rubric.sha256`, or the driver stops.
+7. Check the CLI pin: `claude --version` must equal the `cli_pin` of `log/smoke.json`. If it does not, the driver stops and launches nothing, because a CLI update starts a new labelled round (rubric A9 and 7.2). Then launch the command of 3.1 under `caffeinate -dimsu`. Record the start time. Read the `init` line of the stream and apply the auth check of section 3.6. Store the model and the effort that the session reports beside the two that were passed. If either differs from the cell's, stop the session: the run is void as a test-driver fault (rubric A22).
 8. Watch the caps. Every 5 s read the session file. The run is over its output cap when the sum of `output_tokens` over distinct `message.id` passes the cap. It is over its wall cap when the time since the first transcript entry passes the cap. On either, send SIGINT, wait 10 s, send SIGKILL, and set `over_cap` in `run.json`. Both caps count only up to the hand-back. In the same loop, read `stream.jsonl` and `stderr.log` for the limit signs of section 3.7, and stop the session at the first one.
-9. The hand-back is the first tool call that writes `work/REPORT.md`. After it the session has 3 minutes and 5,000 output tokens for the retro. If it passes them the driver stops it, and the run still counts.
-10. When the process exits, copy the session file to `session.jsonl` unedited. Write `tree-manifest-after.json` and `tree.tar` (the arm's `tree_ignore` globs leave caches and `node_modules` out). Copy `REPORT.md` and `RETRO.md`. Write `machine-end.json` and the end time.
-11. If the cell is N1: wait until 60 s after the process exit, then launch the F1 resume, watch its caps (5 minutes, 20,000 output tokens, counted from the first entry of the follow-up), and save `stream-f1.jsonl`, `session-after-f1.jsonl`, a second tree archive and the reply.
+9. The hand-back is the first tool call that writes `work/REPORT.md`, at the timestamp of that call's result (rubric A18). After it the session has 3 minutes and 5,000 output tokens for the retro. If it passes them the driver stops it, and the run still counts. The tree that is scored is the tree at the end of the session.
+10. When the process exits, copy the session file to `session.jsonl` unedited. Write `tree-manifest-after.json` and `tree.tar` (the arm's `tree_ignore` globs leave caches and `node_modules` out). Copy `REPORT.md` and `RETRO.md`. Write `machine-end.json` and the end time. Write `artifacts.json` with the absolute path, the size and the SHA-256 of `tree.tar` and of each file that the task asked for (rubric A21). S08 adds its render later.
+11. If the cell is N1: wait until 60 s after the process exit, then launch the F1 resume, watch its caps (5 minutes, 20,000 output tokens, counted from the first entry of the follow-up), and save `stream-f1.jsonl`, `session-after-f1.jsonl`, a second tree archive and the reply. The follow-up text is the wording of card F1 alone (rubric A16), and no retro follows it (rubric A18).
 12. Release the lock. Nothing is scored here. S08 renders later, when no agent runs.
 
 The operator never types into a run and never touches `work/` between launch and exit. If he does, he sets `assisted` in `run.json` (rubric 5.1, human fix).
 
-A run is an outside failure, and void, when the CLI exits with an API error or overload, a usage limit interrupts it before its hand-back (section 3.7), its auth check fails (section 3.6), the Mac slept, the disk filled, or the driver itself crashed. The driver writes the evidence to `log/void.csv`. It classes nothing else as void.
+A run is an outside failure, and void, when the CLI exits with an API error or overload, a usage limit interrupts it before its hand-back or more than 30.0 s of API retry wait comes before it (section 3.7, rubric A23), its auth check fails (section 3.6), its session reports another model or effort than its cell's (rubric A22), the Mac slept, the disk filled, or the driver itself crashed. The driver writes the evidence to `log/void.csv`. It classes nothing else as void.
 
 The other classes of rubric 5.1 are set after the run. The driver sets over cap and assisted. The analyst sets declined and tool crash from `toolcalls.jsonl` and the final reply, and "cannot" in block J from the tool's docs plus one attempt. A tool crash or a decline is never rerun.
 
