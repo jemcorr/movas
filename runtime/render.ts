@@ -346,6 +346,7 @@ const summary = {
 };
 // Manifest beside the file: what made it. verify reads version.shadowHead; purity reads chunks.
 const manifest = {
+  movas: Deno.readTextFileSync(`${HERE}/VERSION`).trim(),
   out: outPath, bytes: stat.size,
   version: { shadowHead: args.shadow || null, dirty: args.dirty === undefined ? null : args.dirty === "1" },
   shell: { path: SHELL }, gl: report.gl ?? null,

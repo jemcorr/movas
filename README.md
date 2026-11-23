@@ -7,6 +7,7 @@ The objective: a director's note to an existing cut should cost an agent a fract
 ## What is in this folder
 
 - `movas`: the launcher. It runs the film in the current folder, or the folder `MOVAS_FILM` names.
+- `VERSION` and `CHANGELOG.md`: the tool's version, under Semantic Versioning. `./movas version` prints it; each render manifest records it as `movas`.
 - `tool/`: the compiler, the CLI, the checks and the rule language. `tool/brief_short.md` is the page an agent reads first (`./movas brief`); `tool/syntax.md` is the score syntax (`./movas help`).
 - `runtime/`: the page, the compositor and the renderer.
 - `programs/`: the generic programs: blocking, the chat format, shared helpers.

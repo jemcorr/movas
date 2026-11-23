@@ -2,6 +2,7 @@
 # The one command an agent needs. The tool is this file's folder. The film is the folder MOVAS_FILM names, or the current folder:
 # its score in film/ and its settings in .movasrc.
 HERE="$(cd "$(dirname "$0")" && pwd)"
+case "${1:-}" in version|--version|-v) cat "$HERE/VERSION"; exit 0;; esac
 FILM="${MOVAS_FILM:-$PWD}"; FILM="$(cd "$FILM" && pwd)"
 # MOVAS_WORK and MOVAS_PORT come from the film's .movasrc when it sets them. For the machine paths, a value already in the environment wins, so a test can point one run elsewhere.
 keep_public="${MOVAS_PUBLIC:-}"; keep_shell="${MOVAS_SHELL:-}"; keep_three="${MOVAS_THREE:-}"; keep_checks="${MOVAS_CHECKS:-}"
