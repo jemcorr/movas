@@ -827,3 +827,8 @@ Rubric 8.4 asks that block H, block K and the artifact rules of section 3 are sc
 - S09, S10, S12, S16 and S18 run on ids. The analyst commits their tables keyed by id.
 - `seal_ids.py open <batch>` refuses to read the key unless those tables are committed. For a batch that holds agent runs it also refuses unless `log/scope-marks.csv` is committed with a mark for every Bash command on the `scope_list` of those runs (rubric A10). It then writes the same tables keyed by arm and run.
 - Blocks G and I are not blind, because their commands and outputs name the tool. The report says so.
+
+## Setup record, 2026-11-23
+
+- Tesseract 5.5.4 is installed with Homebrew, not under `tools/_scorer/`: a known exception to rubric A33, approved by the owner on 2026-11-23. The formulae it added are listed in `$BENCH/log/brew-added.txt`, and teardown runs `brew uninstall` on exactly that list. The language data stays under the bench: `tools/_scorer/tessdata/eng.traineddata` from `tessdata_best` commit `e12c65a915945e4c28e237a9b52bc4a8f39a0cec`, sha256 `8280aed0782fe27257a68ea10fe7ef324ca0f8d85bd2fd145d1c2b560bcb66ba`. Scripts set `TESSDATA_PREFIX` to that folder.
+- The scripts' uv environment is `$BENCH/scripts/` with `UV_CACHE_DIR=$BENCH/tools/_scorer/uv-cache`: Python 3.14.6, numpy, Pillow, opencv-python-headless, fonttools[woff], uharfbuzz, locked in `scripts/uv.lock`. uv is 0.5.9.
