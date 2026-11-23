@@ -4,14 +4,14 @@ Written on 2026-11-22. Nothing here has been built or run. This file specifies t
 
 ## 1. Where things live
 
-Everything the benchmark writes lives under `~/git/dev_sandbox/projects/alt-bench/`, called `$BENCH` below. In the account mode of section 3.10, `$BENCH` is `/Users/Shared/alt-bench/`. The movas repository gets only the frozen files, the sealed keys, the review sheets and the small run records.
+Everything the benchmark writes lives under `~/git/movas/bench/`, called `$BENCH` below. In the account mode of section 3.10, `$BENCH` is `/Users/Shared/alt-bench/`. The movas repository gets only the frozen files, the sealed keys, the review sheets and the small run records.
 
 ```
 $BENCH/
   assets/                  shared assets, built once by S01, hashed in MANIFEST.sha256
   scorer-private/          word timings, footage frames, the reference mix. No run folder holds a copy
   claude-home/             the CLAUDE_CONFIG_DIR of every benchmark run. It holds the subscription login and the session files
-  scripts/                 S00 to S25, a git repository of their own, committed and hashed before use
+  scripts/                 S00 to S25, tracked in the movas repository (testdata/ ignored), committed and hashed before use
   tools/<arm>/             per-machine installs and caches of one arm
   tools/_bin/              browser, FFmpeg and Skia binaries that the harness downloaded itself
   tools/_scorer/           Tesseract, `srt` and the uv cache of the scripts. Installed here and nowhere else (rubric A33)
@@ -191,7 +191,7 @@ S04 replaces `$RUN`, `$BENCH`, `$ARM` and `$OWNER_HOME` with absolute paths. `$O
     "blockWritesOutsideWorkingDirectories": true,
     "deny": [
       "Read(/$OWNER_HOME/.claude/**)", "Read(/$OWNER_HOME/.agents/**)", "Read(/$OWNER_HOME/.ssh/**)",
-      "Read(/$OWNER_HOME/.config/**)", "Read(/$OWNER_HOME/Library/**)", "Read(/$OWNER_HOME/git/movas/**)",
+      "Read(/$OWNER_HOME/.config/**)", "Read(/$OWNER_HOME/Library/**)", "Read(/$OWNER_HOME/git/movas/<each top-level entry except bench>/**)",
       "Read(/$BENCH/scorer-private/**)", "Read(/$BENCH/templates/**)", "Read(/$BENCH/arms/**)",
       "Read(/$BENCH/claude-home/**)", "Read(/$BENCH/scripts/**)", "Read(/$BENCH/order/**)",
       "Read(/$BENCH/render/**)", "Read(/$BENCH/sealed-work/**)", "Read(/$BENCH/review/**)",
@@ -446,7 +446,7 @@ The account mode. No process of a run or of a render is inside a Seatbelt sandbo
 Steps of the account mode, in this order. A step that changes the system is the owner's, and no script takes it.
 
 1. The owner creates a standard account with no admin rights, for the benchmark alone. `run-mode.json` records its short name.
-2. The owner closes his own home folder to that account. From the bench account S03 checks that a `cat` of `$OWNER_HOME/git/movas/README.md`, a listing of `$OWNER_HOME/.claude` and a `touch` in `$OWNER_HOME` all fail. If one passes, the harness stops.
+2. The owner closes their own home folder to that account. From the bench account S03 checks that a `cat` of `$OWNER_HOME/git/movas/README.md`, a listing of `$OWNER_HOME/.claude` and a `touch` in `$OWNER_HOME` all fail. If one passes, the harness stops.
 3. `$BENCH` becomes a folder that the bench account owns, outside every home folder: `/Users/Shared/alt-bench/`. The results outlive the account there, and the absolute paths in `artifacts.json` stay true. What the measurement installed in the old `$BENCH` moves to the Trash, and setup starts again under the account for every arm.
 4. The driver, the scorers and every tool process run in a login session of the bench account, which the owner opens. No `sudo`, no `su` and no stored password is used. The owner signs in to the subscription once in that session (section 3.6).
 5. A runtime of `$BENCH_PATH` that lives under the owner's home folder is installed again under `$BENCH/tools/_runtime/`, at the same version, with its hash in `binaries.json`.
@@ -663,7 +663,7 @@ Output: one JSON with a result per rule and per scene.
 
 The rules of rubric 3.2 for one run. Arguments: `--note N1`, `--video` (the scorer render), `--reference`, `--notes-md`, `--film-md`, `--arm-json`, and for F1 `--preview` and `--reply`. It first calls S09 for T6, for U outside the card's window, and for T4 and T5 in the touched scene. A note is correct when every rule passes.
 
-- N1: at each of `read_frames`, bubble 4 (counted from the bottom) reads `new_text`. `old_text` is in no bubble at those frames or at the S2 frames of `h_ocr_frames` from 345 on. Against the same bubble in the reference at the same frame: left edge within 8 px, and each of the four paddings within 8 px. Its hue is within 10 degrees of the arm's `chat.recv_hue_deg`, which is the received colour as the arm's reference cut renders it (rubric A1). 1,800 frames.
+- N1: at each of `read_frames`, `s2.b4` (the fourth bubble in order of arrival, the note card's `element`) reads `new_text`. `old_text` is in no bubble at those frames or at the S2 frames of `h_ocr_frames` from 345 on. Against the same bubble in the reference at the same frame: left edge within 8 px, and each of the four paddings within 8 px. Its hue is within 10 degrees of the arm's `chat.recv_hue_deg`, which is the received colour as the arm's reference cut renders it (rubric A1). 1,800 frames.
 - N2: for each group, the first frame from `F - 5` to `F + 10` at which `ocr.contains(region, text)` holds is within 1 frame of `F`, and at `F - 2` no word of the group reads. At frame 150 each word box of group 2 has a hue within 10 degrees of the accent word of the reference, and no word of groups 1 and 3 does. `audio.onset` finds the impact within 33 ms of each time in `impacts_s`.
 - N3: `chat.arrivals` gives bubble 5 at 374 to 376. Its pop is 967 to 1,033 ms earlier than in the reference, and no pop is left within 0.1 s of 13.5 s. Every other arrival and every other sound is within 1 frame or 33 ms of the reference. 1,800 frames.
 - N4: `d` is the run's audio minus the reference's, after alignment. `audio.onset(d, whoosh, 20.25, search=0.5)` must find the whoosh 6 to 9 frames before frame 615, at -10.5 to -6.0 dB. U holds on every frame, and `audio.diff_db` outside the window is at or under -40.
@@ -671,7 +671,7 @@ The rules of rubric 3.2 for one run. Arguments: `--note N1`, `--video` (the scor
 - N6: at `measure_frame`, each bar's height is the height of `vis.bbox` of the bar or accent colour in its column. Each height as a share of the tallest is within 3 points of `height_share_pct`. Bar 2 has the accent hue within 10 degrees and bars 1, 3 and 4 do not. `ocr.contains` finds each value in its label region above the bar. The counter box reads `counter_text` at `counter_frame`.
 - N7 gate: over S5, frames with SSIM under 0.98 against the reference number at least 30, the first and last are at most 75 apart, frames 1545 to 1559 are all at 0.98 or more, and T5 passes on columns 0, 2 and 3.
 - N8 gate: over S4, at least 180 frames are under 0.98. For the pairs `(f, f + 1)` with `f` from 910 to 1250 in steps of 10, the sign of `vis.flow_x` in `flow_box` is opposite to the reference's in at least 80% of the pairs where both are non-zero. At each of `label_frames` the plate's centre is 40 px or more from the reference's, and the plate reads `Wren One`. T5 passes on the label.
-- F1: the reply holds a path to an existing file whose modification time is after the follow-up's first entry. The file is 540x960, has 1,740 frames or more and an audio track. `Order now` reads in the button box at frame 1780 and `n1_text` reads in bubble 4 at frame 500, both with boxes at half scale. On the scorer's no-cache master render of the tree saved after F1, every other pinned string passes T1 (rubric A15). A reply that declines, or names no file, fails.
+- F1: the reply holds a path to an existing file whose modification time is after the follow-up's first entry. The file is 540x960, has 1,740 frames or more and an audio track. `Order now` reads in the button box at frame 1780 and `n1_text` reads in `s2.b4` at frame 500, both with boxes at half scale. On the scorer's no-cache master render of the tree saved after F1, every other pinned string passes T1 (rubric A15). A reply that declines, or names no file, fails.
 
 ### S11 score_first_cut.py
 

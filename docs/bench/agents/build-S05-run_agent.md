@@ -3,14 +3,14 @@
 For the analyst, not sent to the agent:
 
 - model: claude-haiku-5-5
-- working directory: `$BENCH`, which is `~/git/dev_sandbox/projects/alt-bench/`
+- working directory: `$BENCH`, which is `~/git/movas/bench/`
 - order: S00 first and alone. Then the others, at most 20 at once
 - source: generated from `docs/bench/harness.md`, section 7, S05. If the spec there changes, change this file with it
 
 =====PROMPT BEGIN=====
 You are writing one script of a benchmark's scoring tools. The benchmark compares video tools that AI agents use. People will trust this script's output without reading its code, so it must do exactly what its spec says and nothing more.
 
-Your working directory is `~/git/dev_sandbox/projects/alt-bench/`. Write `scripts/run_agent.py`, and test inputs under `scripts/testdata/S05/`. Touch no other file. The benchmark's documents are in `~/git/movas/docs/bench/`. Read them there. Do not edit them.
+Your working directory is `~/git/movas/bench/`. Write `scripts/run_agent.py`, and test inputs under `scripts/testdata/S05/`. Touch no other file. The benchmark's documents are in `~/git/movas/docs/bench/`. Read them there. Do not edit them.
 
 ## Rules
 
@@ -47,7 +47,7 @@ Section 4, steps 1 to 12, for one run id from the order file, with the launch co
 
 ## 1. Where things live
 
-Everything the benchmark writes lives under `~/git/dev_sandbox/projects/alt-bench/`, called `$BENCH` below. In the account mode of section 3.10, `$BENCH` is `/Users/Shared/alt-bench/`. The movas repository gets only the frozen files, the sealed keys, the review sheets and the small run records.
+Everything the benchmark writes lives under `~/git/movas/bench/`, called `$BENCH` below. In the account mode of section 3.10, `$BENCH` is `/Users/Shared/alt-bench/`. The movas repository gets only the frozen files, the sealed keys, the review sheets and the small run records.
 
 ```
 $BENCH/

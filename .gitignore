@@ -5,3 +5,10 @@ __pycache__/
 .DS_Store
 # Agent worktrees made by Claude Code.
 .claude/worktrees/
+
+# Benchmark workspace: only the scorer scripts are tracked
+/bench/*
+!/bench/scripts/
+/bench/scripts/testdata/
+/bench/scripts/.venv/
+/bench/scripts/**/__pycache__/

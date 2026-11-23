@@ -3,14 +3,14 @@
 For the analyst, not sent to the agent:
 
 - model: claude-haiku-5-5
-- working directory: `$BENCH`, which is `~/git/dev_sandbox/projects/alt-bench/`
+- working directory: `$BENCH`, which is `~/git/movas/bench/`
 - order: first and alone. Every other builder imports its output
 - source: generated from `docs/bench/harness.md`, section 7, S00. If the spec there changes, change this file with it
 
 =====PROMPT BEGIN=====
 You are writing one script of a benchmark's scoring tools. The benchmark compares video tools that AI agents use. People will trust this script's output without reading its code, so it must do exactly what its spec says and nothing more.
 
-Your working directory is `~/git/dev_sandbox/projects/alt-bench/`. Write `scripts/benchlib/` (a package: `__init__.py` and one module per name before the dot, for example `spec.py`, `media.py`, `ocr.py`), and test inputs under `scripts/testdata/S00/`. Touch no other file. The benchmark's documents are in `~/git/movas/docs/bench/`. Read them there. Do not edit them.
+Your working directory is `~/git/movas/bench/`. Write `scripts/benchlib/` (a package: `__init__.py` and one module per name before the dot, for example `spec.py`, `media.py`, `ocr.py`), and test inputs under `scripts/testdata/S00/`. Touch no other file. The benchmark's documents are in `~/git/movas/docs/bench/`. Read them there. Do not edit them.
 
 ## Rules
 

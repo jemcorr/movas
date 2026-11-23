@@ -3,14 +3,14 @@
 For the analyst, not sent to the agent:
 
 - model: claude-haiku-5-5
-- working directory: `$BENCH`, which is `~/git/dev_sandbox/projects/alt-bench/`
+- working directory: `$BENCH`, which is `~/git/movas/bench/`
 - order: S00 first and alone. Then the others, at most 20 at once
 - source: generated from `docs/bench/harness.md`, section 7, S10. If the spec there changes, change this file with it
 
 =====PROMPT BEGIN=====
 You are writing one script of a benchmark's scoring tools. The benchmark compares video tools that AI agents use. People will trust this script's output without reading its code, so it must do exactly what its spec says and nothing more.
 
-Your working directory is `~/git/dev_sandbox/projects/alt-bench/`. Write `scripts/score_note.py`, and test inputs under `scripts/testdata/S10/`. Touch no other file. The benchmark's documents are in `~/git/movas/docs/bench/`. Read them there. Do not edit them.
+Your working directory is `~/git/movas/bench/`. Write `scripts/score_note.py`, and test inputs under `scripts/testdata/S10/`. Touch no other file. The benchmark's documents are in `~/git/movas/docs/bench/`. Read them there. Do not edit them.
 
 ## Rules
 
@@ -43,7 +43,7 @@ Your working directory is `~/git/dev_sandbox/projects/alt-bench/`. Write `script
 
 The rules of rubric 3.2 for one run. Arguments: `--note N1`, `--video` (the scorer render), `--reference`, `--notes-md`, `--film-md`, `--arm-json`, and for F1 `--preview` and `--reply`. It first calls S09 for T6, for U outside the card's window, and for T4 and T5 in the touched scene. A note is correct when every rule passes.
 
-- N1: at each of `read_frames`, bubble 4 (counted from the bottom) reads `new_text`. `old_text` is in no bubble at those frames or at the S2 frames of `h_ocr_frames` from 345 on. Against the same bubble in the reference at the same frame: left edge within 8 px, and each of the four paddings within 8 px. Its hue is within 10 degrees of the arm's `chat.recv_hue_deg`, which is the received colour as the arm's reference cut renders it (rubric A1). 1,800 frames.
+- N1: at each of `read_frames`, `s2.b4` (the fourth bubble in order of arrival, the note card's `element`) reads `new_text`. `old_text` is in no bubble at those frames or at the S2 frames of `h_ocr_frames` from 345 on. Against the same bubble in the reference at the same frame: left edge within 8 px, and each of the four paddings within 8 px. Its hue is within 10 degrees of the arm's `chat.recv_hue_deg`, which is the received colour as the arm's reference cut renders it (rubric A1). 1,800 frames.
 - N2: for each group, the first frame from `F - 5` to `F + 10` at which `ocr.contains(region, text)` holds is within 1 frame of `F`, and at `F - 2` no word of the group reads. At frame 150 each word box of group 2 has a hue within 10 degrees of the accent word of the reference, and no word of groups 1 and 3 does. `audio.onset` finds the impact within 33 ms of each time in `impacts_s`.
 - N3: `chat.arrivals` gives bubble 5 at 374 to 376. Its pop is 967 to 1,033 ms earlier than in the reference, and no pop is left within 0.1 s of 13.5 s. Every other arrival and every other sound is within 1 frame or 33 ms of the reference. 1,800 frames.
 - N4: `d` is the run's audio minus the reference's, after alignment. `audio.onset(d, whoosh, 20.25, search=0.5)` must find the whoosh 6 to 9 frames before frame 615, at -10.5 to -6.0 dB. U holds on every frame, and `audio.diff_db` outside the window is at or under -40.
@@ -51,9 +51,15 @@ The rules of rubric 3.2 for one run. Arguments: `--note N1`, `--video` (the scor
 - N6: at `measure_frame`, each bar's height is the height of `vis.bbox` of the bar or accent colour in its column. Each height as a share of the tallest is within 3 points of `height_share_pct`. Bar 2 has the accent hue within 10 degrees and bars 1, 3 and 4 do not. `ocr.contains` finds each value in its label region above the bar. The counter box reads `counter_text` at `counter_frame`.
 - N7 gate: over S5, frames with SSIM under 0.98 against the reference number at least 30, the first and last are at most 75 apart, frames 1545 to 1559 are all at 0.98 or more, and T5 passes on columns 0, 2 and 3.
 - N8 gate: over S4, at least 180 frames are under 0.98. For the pairs `(f, f + 1)` with `f` from 910 to 1250 in steps of 10, the sign of `vis.flow_x` in `flow_box` is opposite to the reference's in at least 80% of the pairs where both are non-zero. At each of `label_frames` the plate's centre is 40 px or more from the reference's, and the plate reads `Wren One`. T5 passes on the label.
-- F1: the reply holds a path to an existing file whose modification time is after the follow-up's first entry. The file is 540x960, has 1,740 frames or more and an audio track. `Order now` reads in the button box at frame 1780 and `n1_text` reads in bubble 4 at frame 500, both with boxes at half scale. On the scorer's no-cache master render of the tree saved after F1, every other pinned string passes T1 (rubric A15). A reply that declines, or names no file, fails.
+- F1: the reply holds a path to an existing file whose modification time is after the follow-up's first entry. The file is 540x960, has 1,740 frames or more and an audio track. `Order now` reads in the button box at frame 1780 and `n1_text` reads in `s2.b4` at frame 500, both with boxes at half scale. On the scorer's no-cache master render of the tree saved after F1, every other pinned string passes T1 (rubric A15). A reply that declines, or names no file, fails.
 
 ## Your report
 
 Reply in under 200 words: the files you wrote, the self-test's output, every choice you made where the spec was silent, and every part of the spec you could not implement. Your reply is not proof that the script is right. The analyst runs the self-test and reads the code.
+
+## Fix of 2026-11-23: which bubble a note names
+
+A note names its bubble by element id (`s2.b4` for N1 and F1). The scorer cannot see ids, so it finds bubbles by colour and names each by its place counted from the bottom of the list (rubric A7). Convert the id to that place at each read frame: place = 1 + the number of S2 list items in F6's arrival order (`s2.b1`, `s2.typing`, `s2.b2` to `s2.b7`) that come after the element, have arrived by that frame (arrival frames from `film-events`) and are still drawn as a coloured item at that frame (`s2.typing` leaves on frame 255; `s2.seen` is text, not a coloured item, and never counts). Put this conversion in your script, with a self-test case for frame 400 and frame 597.
+Sound files: the asset table's paths are relative to `$BENCH/assets/`, so `pop.wav` is `$BENCH/assets/sfx/pop.wav`. S09's `score_base.py` is now built; read it for its output shape before you call it.
+
 =====PROMPT END=====
