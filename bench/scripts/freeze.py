@@ -29,6 +29,7 @@ import tempfile
 import traceback
 from pathlib import Path
 
+import benchlib
 from benchlib import BENCH, record, spec
 from benchlib.vis import hue_dist
 
@@ -167,6 +168,7 @@ def _stage(folder, content):
 
 def _write_result(path, obj):
     path.parent.mkdir(parents=True, exist_ok=True)
+    benchlib.supersede(path)
     path.write_text(json.dumps(obj, sort_keys=True, indent=2) + "\n", encoding="utf-8")
 
 

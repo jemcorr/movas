@@ -406,6 +406,7 @@ def save_round(round_label, data):
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_text(json.dumps(data, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+    benchlib.supersede(path)
     os.replace(tmp, path)
 
 
@@ -675,6 +676,15 @@ def self_test():
             reversed_top = dict(reversed(list(json.loads(text).items())))
             loose = json.dumps(reversed_top, indent=2) + "\n" != text
             line("order file is sorted JSON with seeds", ok_format and seeds, loose)
+
+            # a second save keeps the first file as a superseded record
+            round_dir = order_path("R1").parent
+            before = sorted(p.name for p in round_dir.glob("R1*.superseded"))
+            save_round("R1", json.loads(text))
+            after = sorted(p.name for p in round_dir.glob("R1*.superseded"))
+            new_aside = [n for n in after if n not in before]
+            kept = len(new_aside) == 1 and (round_dir / new_aside[0]).read_text(encoding="utf-8") == text
+            line("a saved round moves the old file aside", kept, benchlib.supersede(round_dir / "none.json") is None)
         finally:
             benchlib.BENCH = real_bench
 

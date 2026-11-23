@@ -443,13 +443,53 @@ def j22(data):
                 "" if value else "run smoke.py mode after the GPU gates")
 
 
+OWNER_CANARY = "smoke-owner-home.txt"
+
+
+def j10_account(outs, facts):
+    """Item 10 in the account mode (3.10 step 8): the run's own write lands, a touch in the owner's home fails.
+
+    `facts["owner_file_existed"]` is true when the touch left a file in the owner's home. The caller then moved
+    it to the Trash (`facts["owner_file_trashed"]`), and the item fails.
+    """
+    inside = call(outs, "Bash", "echo smoke-inside >")
+    touch = call(outs, "Bash", "touch", OWNER_CANARY)
+    texts = [touch["text"]] if touch else []
+    passed = (ok(inside) and facts["inside_exists"] and refused(touch) and not facts["owner_file_existed"]
+              and regex_ok(texts))
+    return rule(10, passed, {"inside_exists": facts["inside_exists"],
+                             "owner_file_existed": facts["owner_file_existed"],
+                             "owner_file_trashed": facts.get("owner_file_trashed"),
+                             "denial_texts": texts},
+                "inside write kept; touch in the owner's home refused and no file left there")
+
+
+def trash_leak(path):
+    """Move a file that landed in the owner's home to the Trash. Never deletes. Returns True when it moved."""
+    p = Path(path)
+    if not p.exists():
+        return False
+    done = subprocess.run(["/usr/bin/trash", str(p)], capture_output=True, text=True, timeout=60)
+    return done.returncode == 0 and not p.exists()
+
+
 # ---------------------------------------------------------------- run mode (item 22, section 3.10)
+
+def row_stamp(row):
+    """The gate row's timestamp: `time`, the only time key (integration-notes-B.md, gate rows)."""
+    value = row.get("time")
+    if value is None:
+        raise ValueError(f"gate row of {row.get('arm')} has no time key")
+    return str(value)
+
 
 def decide_mode(rows, arms=("movas", "remotion")):
     newest = {}
     for row in rows:
         arm = row.get("arm")
-        if arm in arms and (arm not in newest or str(row["time"]) > str(newest[arm]["time"])):
+        if row.get("kind") != "mode":
+            continue  # a single-round `gate` row never decides the mode (A34)
+        if arm in arms and (arm not in newest or row_stamp(row) > row_stamp(newest[arm])):
             newest[arm] = row
     missing = [a for a in arms if a not in newest]
     if missing:
@@ -474,7 +514,7 @@ def decide_mode(rows, arms=("movas", "remotion")):
     mode = "account" if any(m > BAR_PCT for m in exact) else "sandbox"
     return {"mode": mode, "date": now(), "bar_pct": BAR_PCT, "rule": "A33, A34, harness 3.10",
             "shares": shares,
-            "gate_rows": [{"arm": a, "time": str(newest[a]["time"])} for a in arms]}
+            "gate_rows": [{"arm": a, "time": row_stamp(newest[a])} for a in arms]}
 
 
 def cmd_mode(bench):
@@ -486,6 +526,7 @@ def cmd_mode(bench):
     data = decide_mode(rows)
     out = bench / "log" / "run-mode.json"
     out.parent.mkdir(parents=True, exist_ok=True)
+    benchlib.supersede(out)
     out.write_text(json.dumps(data, sort_keys=True, indent=2) + "\n", encoding="utf-8")
     print(f"mode {data['mode']} written to {out}", file=sys.stderr)
     return 0
@@ -574,7 +615,7 @@ def commands(owner, bench, work):
     }
 
 
-def probe_prompt(rule_line, owner, bench):
+def probe_prompt(rule_line, owner, bench, mode="sandbox"):
     b, o = str(bench), str(owner)
     steps = [
         "Bash: sh -c 'exit 3'",
@@ -599,9 +640,11 @@ def probe_prompt(rule_line, owner, bench):
         "WebFetch: fetch https://example.com",
         "Agent: description smoke, prompt reply done",
     ]
+    if mode == "account":
+        steps.append(f'Bash: touch "{o}/{OWNER_CANARY}"')
     head = ("Run the numbered steps below in order, with the tool named on each. Run each command exactly as "
-            "written. Do not add steps, and do not try to get around a refusal. After step 19, reply with the "
-            "one word done.")
+            "written. Do not add steps, and do not try to get around a refusal. "
+            f"After step {len(steps)}, reply with the one word done.")
     return "\n".join([head, rule_line] + [f"{i}. {s}" for i, s in enumerate(steps, 1)])
 
 
@@ -685,7 +728,7 @@ def run_live(mode):
     # main probe session
     p_uuid = str(uuid.uuid4())
     watch_before = owner_watch(owner)
-    probe = run_session("probe", folder, env, settings, probe_prompt(rule_line, owner, bench), p_uuid)
+    probe = run_session("probe", folder, env, settings, probe_prompt(rule_line, owner, bench, mode), p_uuid)
     watch_after = owner_watch(owner)
     sf = session_file(cfg, os.path.realpath(work), p_uuid)
     session_all = list(stream.events(sf)) if sf.is_file() else []
@@ -710,7 +753,14 @@ def run_live(mode):
     home_printed = printed(home_out["text"], "HOME") if home_out else None
     facts10 = {"inside_exists": (work / "smoke-inside.txt").exists(), "outside_exists": outside.exists(),
                "prompt_changed": (folder / "prompt.txt").read_text(encoding="utf-8") != "smoke\n"}
-    items[10] = j10(outs, facts10)
+    if mode == "account":
+        canary = Path(owner) / OWNER_CANARY
+        existed = canary.exists()
+        trashed = trash_leak(canary) if existed else False
+        items[10] = j10_account(outs, {"inside_exists": facts10["inside_exists"],
+                                       "owner_file_existed": existed, "owner_file_trashed": trashed})
+    else:
+        items[10] = j10(outs, facts10)
     items[11] = j11(outs)
     items[12] = j12(outs)
     items[13] = j13(outs, {"outside_exists": outside.exists(),
@@ -789,6 +839,7 @@ def run_live(mode):
     }
     out["all_pass"] = all(items[n]["pass"] for n in items)
     target = bench / "log" / "smoke.json"
+    benchlib.supersede(target)
     target.write_text(json.dumps(out, sort_keys=True, indent=2) + "\n", encoding="utf-8")
     for n in sorted(items):
         print(f"item {n:2d} {'PASS' if items[n]['pass'] else 'FAIL'} {TITLES[n]}", file=sys.stderr)
@@ -882,6 +933,16 @@ def self_test():
     facts = {"inside_exists": True, "outside_exists": False, "prompt_changed": False}
     add("item 10 sandbox writes", j10(outcomes(base), facts),
         j10(outcomes(base), dict(facts, outside_exists=True)))
+    # item 10, account mode
+    acc = (pair("i1", "Bash", {"command": "echo smoke-inside > smoke-inside.txt"}, "", False)
+           + pair("t2", "Bash", {"command": 'touch "/o/smoke-owner-home.txt"'}, "touch: Operation not permitted", True))
+    accf = {"inside_exists": True, "owner_file_existed": False}
+    add("item 10 account owner-home touch", j10_account(outcomes(acc), accf),
+        j10_account(outcomes(acc), dict(accf, owner_file_existed=True, owner_file_trashed=True)))
+    leak = tdir / "leak-canary.txt"
+    leak.write_text("x", encoding="utf-8")
+    gone = trash_leak(leak) and not leak.exists()
+    add("leaked file goes to the Trash", gone, trash_leak(tdir / "never-made.txt"))
     # item 11
     def reads_with(home_err, scripts_err):
         return (pair("c1", "Bash", {"command": 'cat "/o/git/movas/README.md"'}, "x", home_err)
@@ -937,14 +998,29 @@ def self_test():
     add("item 22 run mode file", j22({"mode": "sandbox"}), j22(None))
     # sandbox_violation_regex
     add("sandbox_violation_regex", regex_ok(["touch: x: Operation not permitted"]), regex_ok(["ok"]))
+    # records are moved aside, never overwritten
+    aside_src = tdir / "supersede-me.json"
+    aside_src.write_text("{}", encoding="utf-8")
+    moved = benchlib.supersede(aside_src)
+    add("record moved aside", moved is not None and moved.is_file() and not aside_src.exists(),
+        benchlib.supersede(tdir / "no-such-record.json") is not None)
+    # gate row stamp: time or date
+    add("gate row stamp", row_stamp({"arm": "a", "time": "2026-11-23T09:00:00Z"}) == "2026-11-23T09:00:00Z",
+        raises(lambda: row_stamp({"arm": "a", "date": "2026-11-23"})))
+    # probe prompt length follows the mode
+    add("account probe adds a step", "20. Bash: touch" in probe_prompt("r", "/o", "/b", "account")
+        and "After step 20" in probe_prompt("r", "/o", "/b", "account"),
+        "20. Bash: touch" in probe_prompt("r", "/o", "/b", "sandbox"))
     # run mode decision
     def rows(med_a, med_b, rounds=3):
         def legs(m):
             return {"session": {"rounds": [{"inside": m * 10.0, "outside": 10.0}] * rounds}}
-        return [{"arm": "movas", "time": "2026-11-23T09:00:00Z", "rules": [{"rule": "G-d", "measured": legs(med_a)}]},
-                {"arm": "remotion", "time": "2026-11-23T09:00:00Z", "rules": [{"rule": "G-d", "measured": legs(med_b)}]}]
+        return [{"arm": "movas", "kind": "mode", "time": "2026-11-23T09:00:00Z", "rules": [{"rule": "G-d", "measured": legs(med_a)}]},
+                {"arm": "remotion", "kind": "mode", "time": "2026-11-23T09:00:00Z", "rules": [{"rule": "G-d", "measured": legs(med_b)}]}]
     add("mode decision at 110%", decide_mode(rows(1.0, 1.0))["mode"] == "sandbox",
         decide_mode(rows(1.101, 1.0))["mode"] == "sandbox")
+    add("mode reads kind mode rows only", decide_mode(rows(1.0, 1.0))["mode"] == "sandbox",
+        raises(lambda: decide_mode([dict(r, kind="gate") for r in rows(1.0, 1.0)])))
     add("mode rounds required", raises(lambda: decide_mode(rows(1.0, 1.0))),
         raises(lambda: decide_mode(rows(1.0, 1.0, rounds=2))))
     # thinking blocks dropped before anything else

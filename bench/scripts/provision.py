@@ -440,7 +440,7 @@ def skills_install(arm, template_dir):
     if target.exists():
         raise BadInput(f"refused: {target} already exists")
     target.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copytree(snap, target)
+    subprocess.run(["cp", "-c", "-R", str(snap), str(target)], check=True)
     copied = tree_hash(target)
     rules = [rule("S3", copied == digest, copied, digest, f"copied to {target}")]
     if copied != digest:
@@ -499,6 +499,41 @@ def binary_checks(names, bins):
     return rules
 
 
+def template_entries(root):
+    """[path, size, sha256] of every regular file under `root`, sorted. Same shape as prepare.py's manifests."""
+    root = Path(root)
+    entries = []
+    for dirpath, dirnames, filenames in os.walk(root):
+        for name in filenames:
+            full = Path(dirpath) / name
+            if not full.is_symlink():
+                entries.append([full.relative_to(root).as_posix(), full.stat().st_size, record.sha256(full)])
+    entries.sort()
+    return entries
+
+
+def template_tree_sha(entries):
+    """SHA-256 of the canonical JSON of the entries (the same function as prepare.py `tree_hash`)."""
+    canon = json.dumps(entries, separators=(",", ":"), sort_keys=True)
+    return hashlib.sha256(canon.encode("utf-8")).hexdigest()
+
+
+def template_check(arm, kind):
+    """V4: the template tree on disk still has the entries and tree hash its manifest recorded."""
+    man = bench() / "templates" / arm / f"{kind}.manifest.json"
+    tree = bench() / "templates" / arm / kind
+    if not man.is_file():
+        return rule("V4", False, None, None, f"{arm}: {kind} manifest is missing")
+    if not tree.is_dir():
+        return rule("V4", False, None, None, f"{arm}: {kind} template folder is missing")
+    data = load_json(man, f"{kind} manifest of {arm}")
+    entries = template_entries(tree)
+    have = template_tree_sha(entries)
+    want = data.get("tree_sha256")
+    same = bool(want) and have == want and entries == data.get("entries")
+    return rule("V4", same, have, want, f"{arm}: {kind} tree recomputed against {man.name}")
+
+
 def arm_checks(arm):
     data = load_arm(arm)
     inst = data.get("install") if isinstance(data.get("install"), dict) else {}
@@ -520,12 +555,7 @@ def arm_checks(arm):
         else:
             rules.append(rule("V3", False, None, sk.get("tree_sha256"), f"{arm}: no skills snapshot at {snap}"))
     for kind in ("empty", "ref"):
-        man = bench() / "templates" / arm / f"{kind}.manifest.json"
-        if man.is_file():
-            rules.append(rule("V4", True, record.sha256(man), None,
-                              f"{arm}: {kind} manifest present; presence only, its tree is not recomputed here"))
-        else:
-            rules.append(rule("V4", False, None, None, f"{arm}: {kind} manifest is missing"))
+        rules.append(template_check(arm, kind))
     return rules
 
 
@@ -616,8 +646,7 @@ def teardown_plan():
     templates = bench() / "templates"
     if templates.is_dir():
         for arm_dir in sorted(p for p in templates.iterdir() if p.is_dir()):
-            if (arm_dir / "empty").exists():
-                cands.append(arm_dir / "empty")
+            # templates/<arm>/empty/ stays: S05 diffs each run tree against it (integration-notes-B.md)
             for pat in tree_ignore(arm_dir.name):
                 cands += list((arm_dir / "ref").glob(pat))
     if runs.is_dir():
@@ -643,8 +672,9 @@ def teardown_plan():
     entries = [{"bytes": dir_bytes(p), "path": str(p)} for p in kept]
     plan = {"brew_uninstall": brew, "date": today(), "paths": entries,
             "total_bytes": sum(e["bytes"] for e in entries)}
+    benchlib.supersede(bench() / "log" / "teardown.json")
     save_json(bench() / "log" / "teardown.json", plan)
-    log("brew uninstall command (run by teardown trash): brew uninstall " + " ".join(brew))
+    log("brew uninstall command (run by teardown brew-uninstall): brew uninstall " + " ".join(brew))
     rules = [rule("T1", True, len(entries), None, f"verify-artifacts: {detail}; plan written to log/teardown.json")]
     return result("teardown plan", rules), EXIT_OK
 
@@ -697,14 +727,22 @@ def teardown_trash(paths):
         if rc != 0:
             raise StepFailed(f"{TRASH} exited {rc} for {t}")
         rules.append(rule("T2", True, "trashed", None, t))
-    if not paths:
-        argv = ["brew", "uninstall", *plan.get("brew_uninstall", [])]
-        log("brew uninstall command: " + " ".join(argv))
-        rc = _brew_uninstall(argv)
-        rules.append(rule("T3", rc == 0, rc, 0, "brew uninstall of the Tesseract exception list"))
-        if rc != 0:
-            raise StepFailed(f"brew uninstall exited {rc}")
     return result("teardown trash", rules), EXIT_OK
+
+
+def teardown_brew():
+    """`teardown brew-uninstall`: remove the brew packages that the plan lists. Never part of `trash`."""
+    plan = load_json(bench() / "log" / "teardown.json", "log/teardown.json (run teardown plan first)")
+    names = plan.get("brew_uninstall") or []
+    if not names:
+        raise BadInput("the plan lists no brew package")
+    argv = ["brew", "uninstall", *names]
+    log("brew uninstall command: " + " ".join(argv))
+    rc = _brew_uninstall(argv)
+    rules = [rule("T3", rc == 0, rc, 0, "brew uninstall of the Tesseract exception list")]
+    if rc != 0:
+        raise StepFailed(f"brew uninstall exited {rc}")
+    return result("teardown brew-uninstall", rules), EXIT_OK
 
 
 # ---------------------------------------------------------------- command line
@@ -747,7 +785,8 @@ def build_parser():
     tsub = td.add_subparsers(dest="action", required=True)
     out(tsub.add_parser("plan"))
     tt = out(tsub.add_parser("trash"))
-    tt.add_argument("paths", nargs="*")
+    tt.add_argument("paths", nargs="*", help="paths from the plan; none means every path of the plan (no brew step)")
+    out(tsub.add_parser("brew-uninstall", help="brew uninstall of the plan's list; run only on its own"))
     return parser
 
 
@@ -763,7 +802,9 @@ def dispatch(a):
     if a.cmd == "verify":
         return verify(a.arm)
     if a.cmd == "teardown":
-        return teardown_plan() if a.action == "plan" else teardown_trash(a.paths)
+        if a.action == "plan":
+            return teardown_plan()
+        return teardown_brew() if a.action == "brew-uninstall" else teardown_trash(a.paths)
     raise BadInput("no command given")
 
 
@@ -1158,8 +1199,12 @@ def verified_root(parent):
     h = tree_hash(root / "skills" / "demo" / "abc1234")
     write_arm(root, lambda d: d["skills"].update(tree_sha256=h))
     for kind in ("empty", "ref"):
-        (root / "templates" / "demo").mkdir(parents=True, exist_ok=True)
-        (root / "templates" / "demo" / f"{kind}.manifest.json").write_text("{}\n", encoding="utf-8")
+        tree = root / "templates" / "demo" / kind
+        tree.mkdir(parents=True, exist_ok=True)
+        (tree / "f.txt").write_text(f"{kind}\n", encoding="utf-8")
+        entries = template_entries(tree)
+        (root / "templates" / "demo" / f"{kind}.manifest.json").write_text(
+            json.dumps({"entries": entries, "tree_sha256": template_tree_sha(entries)}) + "\n", encoding="utf-8")
     return root
 
 
@@ -1180,6 +1225,14 @@ def case_V2(parent):
     (root / "skills" / "demo" / "abc1234" / "other" / "SKILL.md").write_text("changed\n", encoding="utf-8")
     rules2 = {r["rule"]: r["pass"] for r in arm_checks("demo")}
     ok_fail = rules2.get("V2") is False and rules2.get("V3") is False
+    return verdict(ok_pass, ok_fail)
+
+
+def case_V4(parent):
+    root = verified_root(parent)
+    ok_pass = template_check("demo", "ref")["pass"] and template_check("demo", "empty")["pass"]
+    (root / "templates" / "demo" / "ref" / "f.txt").write_text("changed\n", encoding="utf-8")
+    ok_fail = template_check("demo", "ref")["pass"] is False and template_check("demo", "empty")["pass"] is True
     return verdict(ok_pass, ok_fail)
 
 
@@ -1221,8 +1274,8 @@ def case_T2(parent):
     teardown_plan()
     listed = {e["path"] for e in load_json(root / "log" / "teardown.json", "teardown.json")["paths"]}
     wanted = [root / "tools", root / "skills", root / "smoke", root / "gate", root / "scripts" / ".venv",
-              root / "templates" / "demo" / "empty", run / "home", run / "tmp", run / "work" / "node_modules"]
-    ok_pass = all(str(p) in listed for p in wanted)
+              run / "home", run / "tmp", run / "work" / "node_modules"]
+    ok_pass = all(str(p) in listed for p in wanted) and not any("/templates/demo/empty" in x for x in listed)
     root2 = fresh(parent, mutate=lambda d: d.update(tree_ignore=["out.mp4"]))
     runs_setup(root2)
     try:
@@ -1270,8 +1323,12 @@ def case_T4(parent):
         ok_fail = False
     except BadInput:
         ok_fail = art.exists()
-    _res, code = teardown_trash([str(root / "templates" / "demo" / "empty")])
-    return verdict(code == EXIT_OK, ok_fail)
+    try:
+        teardown_trash([str(root / "templates" / "demo" / "empty")])
+        kept = False
+    except BadInput:
+        kept = (root / "templates" / "demo" / "empty").exists()
+    return verdict(kept, ok_fail)
 
 
 def case_T5(parent):
@@ -1279,8 +1336,12 @@ def case_T5(parent):
     runs_setup(root)
     teardown_plan()
     brew = load_json(root / "log" / "teardown.json", "teardown.json")["brew_uninstall"]
+    calls_before = len(BREW_CALLS)
     teardown_trash([])
-    ok_pass = brew == ["tesseract", "leptonica"] and BREW_CALLS[-1] == ["brew", "uninstall", "tesseract", "leptonica"]
+    no_default = len(BREW_CALLS) == calls_before
+    teardown_brew()
+    ok_pass = (brew == ["tesseract", "leptonica"] and no_default
+               and BREW_CALLS[-1] == ["brew", "uninstall", "tesseract", "leptonica"])
     root2 = fresh(parent, brew=False)
     runs_setup(root2)
     try:
@@ -1308,6 +1369,7 @@ CASES = [
     ("H1", "home-watch passes when nothing changed; a new file under ~/.claude fails", case_H1),
     ("V1", "verify hashes binaries again and exits 5 on a changed file", case_V1),
     ("V2", "verify hashes the lockfile and the skills tree again", case_V2),
+    ("V4", "verify recomputes the template tree against its manifest", case_V4),
     ("T1", "teardown plan requires verify-artifacts to pass", case_T1),
     ("T2", "teardown plan lists the folders of 3.10 and refuses an artifact", case_T2),
     ("T3", "teardown trash moves listed paths only and restores write permission", case_T3),

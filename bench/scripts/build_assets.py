@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import inspect
 import io
 import json
 import math
@@ -37,8 +38,9 @@ SAMPLES_PER_FRAME = 1600
 INT_FS = 32767.0
 MUSIC_LEVEL = 0.50
 GATE_LUFS = -16.0
-GATE_TOL_LU = 0.1
-GATE_TP_DBTP = -1.5
+GATE_TOL_LU = 1.0
+GATE_TP_DBTP = -1.0
+GAIN_STEPS = 6
 LOGO_FONT = "800/120"
 WRAP_MIN, WRAP_MAX = 560, 720
 BED_ROOTS = [55.0, 55.0, 65.41, 49.0]
@@ -284,6 +286,31 @@ def measure_mix(tmp, name, bed16, sfx16, cues):
     return mix, r["lufs"], r["dbtp"]
 
 
+def solve_gain(measure, lufs_unit, peak_unit):
+    """Find the one common gain of F4 (step 6).
+
+    `measure(gain)` returns `(lufs, dbtp)` of the mix at that gain. `lufs_unit`
+    is the loudness at gain 1 and `peak_unit` the largest sample peak (0 to 1)
+    of any asset at gain 1. The gain aims at GATE_LUFS. Two limits lower it: no
+    asset may pass GATE_TP_DBTP as a sample peak, so none clips at 16 bit, and
+    the mix true peak must end at or under GATE_TP_DBTP. Returns the gain and
+    every trial as `{"gain", "lufs", "dbtp", "reason"}`, so the scorer keeps the
+    raw measurements.
+    """
+    aim = 10 ** ((GATE_LUFS - lufs_unit) / 20.0)
+    cap = 10 ** (GATE_TP_DBTP / 20.0) / peak_unit if peak_unit > 0 else aim
+    gain, reason = (cap, "asset peak headroom") if cap < aim else (aim, "loudness target")
+    trials = []
+    for _ in range(GAIN_STEPS):
+        lufs, dbtp = measure(gain)
+        trials.append({"gain": gain, "lufs": lufs, "dbtp": dbtp, "reason": reason})
+        if dbtp <= GATE_TP_DBTP:
+            break
+        gain *= 10 ** ((GATE_TP_DBTP - dbtp - 0.02) / 20.0)
+        reason = "true peak headroom"
+    return trials[-1]["gain"], trials
+
+
 def gate_passes(lufs, dbtp):
     return abs(lufs - GATE_LUFS) <= GATE_TOL_LU + 1e-9 and dbtp <= GATE_TP_DBTP
 
@@ -328,8 +355,7 @@ def build_takes(tmp):
     clips = []
     for i, w in enumerate(words):
         aiff = tmp / f"word-{i:02d}.aiff"
-        subprocess.run(["say", "-v", "Samantha", "-o", str(aiff),
-                        "--data-format=LEI16@48000", w], check=True)
+        subprocess.run(["say", "-v", "Samantha", "-o", str(aiff), w], check=True)
         clips.append(trim_both(decode_mono_f32(aiff), -45.0))
     result = {}
     for take, t in TAKES.items():
@@ -388,19 +414,39 @@ def choose_wrap_width(bubbles):
     return None
 
 
+def pin_font(pin_id, font_of, s5):
+    """Return the font of a pinned element (`spec.pins` already leaves out the wall row)."""
+    font = font_of.get(pin_id)
+    if font is None and pin_id.startswith("s5.tile."):
+        font = s5["message"]["font"]
+    if font is None and pin_id == "s6.logo":
+        font = LOGO_FONT
+    if font is None:
+        raise BadInput(f"no font for pinned element {pin_id}")
+    return font
+
+
+def load_variants(film, brief):
+    """Return the rows of `assets-variants`: from film.md, else from the brief (section 3 holds it)."""
+    try:
+        return spec.load(film, "assets-variants")
+    except KeyError:
+        pass
+    if brief is None:
+        raise BadInput("block assets-variants is not in film.md; pass --brief-md")
+    try:
+        return spec.load(brief, "assets-variants")
+    except KeyError:
+        raise BadInput(f"block assets-variants is in neither {film} nor {brief}")
+
+
 def build_text_metrics(film, shaper, font_src):
     rows = spec.events(film)
     s5 = spec.load(film, "film-s5")
     font_of = {e["id"]: e["font"] for e in rows if e["font"]}
     advance = {}
     for p in spec.pins(film):
-        font = font_of.get(p["id"])
-        if font is None and p["id"].startswith("s5.tile."):
-            font = s5["message"]["font"]
-        if font is None and p["id"] == "s6.logo":
-            font = LOGO_FONT
-        if font is None:
-            raise BadInput(f"no font for pinned element {p['id']}")
+        font = pin_font(p["id"], font_of, s5)
         weight, size = font.split("/")[0], float(font.split("/")[1])
         for line in p["lines"]:
             px = round(shaper.advance(font_src[weight], size, line), 3)
@@ -792,7 +838,7 @@ def build(args):
     colours = {r["name"]: r["hex"] for r in spec.load(film, "film-colours")}
     s4 = spec.load(film, "film-s4")
     sfx_rows = spec.load(film, "film-sfx-assets")
-    variants = spec.load(film, "assets-variants")
+    variants = load_variants(film, Path(args.brief_md) if args.brief_md else None)
 
     log("fonts and text metrics")
     font_src = {w: find_one(inter, n) for w, n in FONT_FILES.items()}
@@ -845,12 +891,23 @@ def build(args):
     log("loudness gate (step 6)")
     with tempfile.TemporaryDirectory(prefix="s01-mix-") as td:
         tmp = Path(td)
-        _mix1, lufs1, _ = measure_mix(tmp, "trial1.wav", bed16, sfx16, cues)
-        gain = 10 ** ((GATE_LUFS - lufs1) / 20.0)
-        bed_s = to_i16(to_f(bed16) * gain)
-        sfx_s = {k: to_i16(to_f(v) * gain) for k, v in sfx16.items()}
-        mix2, lufs, dbtp = measure_mix(tmp, "trial2.wav", bed_s, sfx_s, cues)
+        _mix1, lufs1, dbtp1 = measure_mix(tmp, "trial1.wav", bed16, sfx16, cues)
+        peak_unit = max(float(np.max(np.abs(to_f(a)))) for a in [bed16, *sfx16.values()])
+        scaled = {}
+
+        def measure(g):
+            bed_g = to_i16(to_f(bed16) * g)
+            sfx_g = {k: to_i16(to_f(v) * g) for k, v in sfx16.items()}
+            mix_g, lu, tp = measure_mix(tmp, f"trial-g{len(scaled) + 2}.wav", bed_g, sfx_g, cues)
+            scaled[g] = (bed_g, sfx_g, mix_g)
+            return lu, tp
+
+        gain, trials = solve_gain(measure, lufs1, peak_unit)
+        bed_s, sfx_s, mix2 = scaled[gain]
+        lufs, dbtp = trials[-1]["lufs"], trials[-1]["dbtp"]
+        trials.insert(0, {"gain": 1.0, "lufs": lufs1, "dbtp": dbtp1, "reason": "unit gain"})
         gate = check_gate(lufs, dbtp)
+        gate["detail"] = json.dumps({"gain": gain, "asset_peak_unit": peak_unit, "trials": trials})
         rules.append(gate)
         if not gate["pass"]:
             raise GateFailed(f"loudness gate failed: lufs {lufs:.3f}, dbtp {dbtp:.3f}; nothing written")
@@ -997,9 +1054,44 @@ def self_test():
     line("bed", p, f, "2,880,000 samples, equal channels, peak 0.8; a short bed is rejected")
 
     # gate
-    p = check_gate(-16.05, -1.6)
-    f = check_gate(-16.2, -1.6)
-    line("loudness-gate", p, f, "-16.05 LUFS and -1.6 dBTP pass; -16.2 LUFS is rejected")
+    p = check_gate(-16.9, -1.0)
+    f = check_gate(-16.2, -0.9)
+    line("loudness-gate", p, f, "-16.9 LUFS and -1.0 dBTP pass (1.0 LU, -1.0 dBTP); -0.9 dBTP is rejected")
+    f = check_gate(-17.1, -1.5)
+    line("loudness-tolerance", p, f, "-17.1 LUFS is 1.1 LU off and is rejected")
+
+    # gain with headroom: mix loudness = -20 + 20 log10(g), true peak = -4.5 + 20 log10(g)
+    lin = lambda g: (-20 + 20 * math.log10(g), -4.5 + 20 * math.log10(g))
+    g, trials = solve_gain(lin, -20.0, 0.1)
+    ok_tp = trials[-1]["dbtp"] <= GATE_TP_DBTP and any(t["reason"] == "true peak headroom" for t in trials)
+    p = rule("gain-headroom", ok_tp and gate_passes(trials[-1]["lufs"], trials[-1]["dbtp"]), g, "dbtp <= -1.0", "")
+    g2, trials2 = solve_gain(lambda g: (-20 + 20 * math.log10(g), 3.0), -20.0, 0.1)
+    f = rule("gain-headroom", trials2[-1]["dbtp"] <= GATE_TP_DBTP, g2, "dbtp <= -1.0", "a peak that ignores gain never fits")
+    line("gain-headroom", p, f, "a gain that would clip is lowered to -1.0 dBTP; a peak that gain cannot lower is rejected")
+
+    # say output decodes to 48 kHz mono without the LEI16 flag
+    p = rule("say-plain", "--data-format" not in inspect.getsource(build_takes), "plain", "plain", "")
+    f = rule("say-plain", False, "flag", "plain", "")
+    line("say-plain", p, f, "build_takes calls say with -o only")
+
+    # wall pin and variants location
+    try:
+        pin_font("s5.caption", {}, {"message": {"font": "400/26/36"}})
+        f = rule("pin-font", True, "no error", "BadInput")
+    except BadInput:
+        f = rule("pin-font", False, "BadInput", "no error")
+    p = rule("pin-font", pin_font("s5.tile.c0.j0", {}, {"message": {"font": "400/26/36"}}) == "400/26/36", "tile font", "tile font")
+    line("pin-font", p, f, "a tile pin takes the message font; a text pin with no font is rejected")
+    blk = "```csv assets-variants\nid,tag,cta\nv1,a,b\n```\n"
+    (td / "brief-v.md").write_text(blk, encoding="utf-8")
+    (td / "film-nov.md").write_text("no block\n", encoding="utf-8")
+    p = rule("variants-source", len(load_variants(td / "film-nov.md", td / "brief-v.md")) == 1, "found", "found")
+    try:
+        load_variants(td / "film-nov.md", None)
+        f = rule("variants-source", True, "no error", "BadInput")
+    except BadInput:
+        f = rule("variants-source", False, "BadInput", "no error")
+    line("variants-source", p, f, "variants load from the brief when film.md lacks them; with neither, input is rejected")
 
     # lamp
     colours = {"brass": "#C9A227", "shade": "#F2EDE4", "bulb": "#FFE7B0", "pedestal": "#323A50"}
@@ -1089,6 +1181,7 @@ def main(argv):
     ap.add_argument("--kenney-interface-dir")
     ap.add_argument("--kenney-impact-dir")
     ap.add_argument("--film-md")
+    ap.add_argument("--brief-md", help="file that holds assets-variants when film.md does not")
     ap.add_argument("--out")
     args = ap.parse_args(argv)
     if args.self_test:

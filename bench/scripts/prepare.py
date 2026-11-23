@@ -49,6 +49,7 @@ def movas_denies(h):
 DENY_BENCH_READ = ["scorer-private", "templates", "arms", "claude-home", "scripts", "order", "render",
                    "sealed-work", "review", "gate", "log", "skills"]
 DENY_BENCH_EDIT = ["assets", "tools"]
+SETUP_OWN_READ = ("templates", "skills")
 ASSET_LINE = re.compile(r"^([0-9a-f]{64}) [ *](.+)$")
 
 
@@ -284,7 +285,12 @@ def policy(folder, arm, phase, mode, srt):
         enabled = True
     allow_read = uniq(allow_read + home_roots + arm_roots)
     deny = [f"Read(/{h}/{p}/**)" for p in DENY_HOME + movas_denies(h)]
-    deny += [f"Read(/{b}/{p}/**)" for p in DENY_BENCH_READ]
+    if phase == "setup":
+        # Setup reads its own arm's templates/ and skills/ (3.4). Every other arm's stay denied.
+        deny += [f"Read(/{b}/{p}/**)" for p in DENY_BENCH_READ if p not in SETUP_OWN_READ]
+        deny += [f"Read(/{b}/{p}/{o}/**)" for p in SETUP_OWN_READ for o in others]
+    else:
+        deny += [f"Read(/{b}/{p}/**)" for p in DENY_BENCH_READ]
     deny += [f"Edit(/{b}/{p}/**)" for p in DENY_BENCH_EDIT]
     deny += [f"Read(/{b}/tools/{o}/**)" for o in others]
     sbox = {
@@ -340,6 +346,7 @@ def settings_for(folder, arm, phase, mode, srt):
 def template_rules(arm, kind, arm_json, tpl):
     """Write the template's manifest and return its rule results (harness S04 `template`)."""
     entries, links = walk_entries(tpl)
+    benchlib.supersede(bench() / "templates" / arm / f"{kind}.manifest.json")
     write_json(bench() / "templates" / arm / f"{kind}.manifest.json",
                {"arm": arm, "entries": entries, "kind": kind, "symlinks": links,
                 "tree_sha256": tree_hash(entries)})
@@ -490,7 +497,10 @@ def cmd_render_folder(args):
     out.mkdir(parents=True)
     work = out / "work"
     if src.is_dir():
-        shutil.copytree(src, work, symlinks=True)
+        # APFS clone (owner ruling 5); links stay links. A G0 project folder takes this path too.
+        subprocess.run(["cp", "-c", "-R", str(src), str(work)], check=True)
+    elif getattr(args, "project", False):
+        raise Stop(f"--project needs a folder: {src}")
     elif tarfile.is_tarfile(src):
         work.mkdir()
         with tarfile.open(src) as tf:
@@ -536,8 +546,14 @@ def cmd_unlock(args):
 
 
 def cmd_warm(args):
-    """`prepare.py warm <arm>`. Not implemented: see the report."""
-    raise Stop("warm needs the arm's render commands; arms/<arm>.json holds only prose under render (brief 4.3)")
+    """`prepare.py warm <arm>`. NOT IMPLEMENTED, on purpose, and it always stops with exit 2.
+
+    Warm runs the arm's own render commands once, and arms/<arm>.json holds only prose under `render`
+    (brief 4.3). It needs an executable `render.commands` ({"master": [argv], "preview": [argv]}) that
+    setup fills in. Until the brief adds that field, nothing here may guess a command.
+    """
+    raise Stop(f"warm is not implemented for {args.arm}: arms/<arm>.json holds only prose under render, "
+               "and warm needs executable render.commands (see integration-notes-D.md)")
 
 
 # ---------- self-test ----------
@@ -718,14 +734,21 @@ def check_read_stop():
 
 
 def check_setup_stop():
-    """Good: setup stops, because its allowRead names templates/ and skills/, which the deny list names (spec conflict).
+    """Good: setup reads its own templates/ and skills/ (denied for other arms), and a run denies both.
     Bad: a run whose read root lies under ~/.ssh stops."""
     with fresh_bench() as root:
         try:
-            settings_for(root / "runs" / "x", "movas", "setup", "sandbox", False)
+            data = settings_for(root / "runs" / "x", "movas", "setup", "sandbox", False)
+            b = normal(root)
+            deny = data["permissions"]["deny"]
+            run_deny = settings_for(root / "runs" / "x", "movas", "run", "sandbox", False)["permissions"]["deny"]
+            good = (f"{b}/templates/movas" in data["sandbox"]["filesystem"]["allowRead"]
+                    and f"{b}/skills/movas" in data["sandbox"]["filesystem"]["allowRead"]
+                    and f"Read(/{b}/templates/**)" not in deny and f"Read(/{b}/skills/**)" not in deny
+                    and f"Read(/{b}/templates/remotion/**)" in deny and f"Read(/{b}/skills/remotion/**)" in deny
+                    and f"Read(/{b}/templates/**)" in run_deny and f"Read(/{b}/skills/**)" in run_deny)
+        except Stop:
             good = False
-        except Stop as exc:
-            good = "templates" in str(exc) or "skills" in str(exc)
     with fresh_bench() as root:
         h = normal(owner_home())
         set_read_roots(root, [f"{h}/.ssh/keys"])
@@ -794,11 +817,22 @@ def check_render_folder():
         good = ((out / "work" / "scene.txt").is_file()
                 and oct(os.stat(out / "home").st_mode & 0o777) == "0o700"
                 and (out / "srt-settings.json").is_file())
+        proj = root / "proj"
+        write_tree(proj, {"package.json": "{}\n"})
+        out2 = root / "render-proj"
+        cmd_render_folder(argparse.Namespace(src=str(proj), arm="movas", out=str(out2), project=True))
+        good = good and (out2 / "work" / "package.json").is_file()
+        out3 = root / "render-proj-tar"
+        try:
+            cmd_render_folder(argparse.Namespace(src=str(tar_path), arm="movas", out=str(out3), project=True))
+            tar_refused = False
+        except Stop:
+            tar_refused = True
         try:
             cmd_render_folder(argparse.Namespace(src=str(tar_path), arm="movas", out=str(out)))
             bad = False
         except Stop:
-            bad = True
+            bad = tar_refused
     return good, bad
 
 
@@ -880,7 +914,7 @@ def selftest():
                                                              template_case(mut_no_warm, "ref", 6) is False)),
         ("7.1", "clone matches manifest and writes settings", check_clone),
         ("A24", "read root under a Read deny stops", check_read_stop),
-        ("A24", "setup stops on templates/ and skills/ (spec conflict)", check_setup_stop),
+        ("A24", "setup reads own templates/ and skills/, run denies both", check_setup_stop),
         ("A24", "own install readable, other arms denied", check_deny_others),
         ("A33", "account mode writes enabled false", check_account),
         ("3.9", "srt format renames every leaf", check_srt),
@@ -935,6 +969,7 @@ def build_parser():
     p.add_argument("src")
     p.add_argument("--arm", required=True)
     p.add_argument("--out", required=True)
+    p.add_argument("--project", action="store_true", help="src is a project folder (G0): clone it, never a tar")
     p.set_defaults(func=cmd_render_folder)
 
     p = sub.add_parser("env-check")

@@ -252,6 +252,7 @@ def main(argv):
             wrappers[block] = sha_text(prompts[names[0]]["wrapper"]) if names else None
         result = {"files": files, "wrappers": wrappers, "rules": rules,
                   "all_rules_pass": all(r["pass"] for r in rules)}
+        benchlib.supersede(args.out)
         Path(args.out).write_text(json.dumps(result, sort_keys=True, indent=2) + "\n", encoding="utf-8")
         for name in sorted(files):
             print(f"{files[name]}  {name}")
