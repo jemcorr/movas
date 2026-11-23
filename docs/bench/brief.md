@@ -390,7 +390,7 @@ Fields of a card: `element` is the id in `film.md`. `lever` is the one thing the
   "wording": "In the chat, hold the fifth bubble (\"Perfect. Could it be delivered Friday?\") two beats longer before the reply. It comes in two beats (30 frames) earlier. The reply and everything after it stay on their beats, nothing before it moves, and the film keeps its length.",
   "element": "s2.b5", "lever": "the frame the fifth bubble arrives on",
   "locked": ["The fifth bubble's pop sound moves with the bubble.", "Bubbles 1 to 4, the typing indicator and their sounds keep their frames.", "Bubble 6, bubble 7, \"Seen\" and every later event keep their frames.", "The film keeps 1,800 frames."],
-  "window": {"frames": [375, 404], "audio_s": [12.4, 15.0]},
+  "window": {"frames": [375, 412], "audio_s": [12.4, 15.0]},
   "expect": {"b5_frame": 375, "b5_frames_earlier": [29, 31], "b5_pop_ms_earlier": [967, 1033], "unchanged_events_tol_frames": 1, "film_frames": 1800}
 }
 ```
@@ -645,14 +645,16 @@ Framefields is not an arm. The owner dropped it on 2026-11-22 after its audit: i
   "gpu": {"kind": "browser | native | cpu", "probe": "", "report_regex": "", "renderer": "the string recorded at the first gate"},
   "agent_entry": "the two or three sentences of the prompt's 'Your tool' section",
   "asset_copies": [["assets/fonts", "public/fonts"]],
+  "output_globs": ["glob, relative to work/"],
   "wrap": "tool wrap at wrap_width | explicit breaks",
   "render": {
     "master_matched": "x264 medium, crf 16, yuv420p, with no thread flag", "master_matched_h2": "the same, with threads=3 in each encoder process",
     "master_default": "", "preview": "", "lossless": "",
     "scene_alone": "command with {first} and {last}", "nocache_flag": "", "one_worker_flag": "", "default_workers": 0,
     "threads_per_encoder": 0, "encoder_processes": 1, "hardware_default": "", "x264_switch": "",
-    "raw_hash_flag": "", "redraw_count_regex": "", "incremental": false,
-    "cannot_set": ["crf"]
+    "raw_hash_flag": "", "redraw_count_regex": "", "redraw_count_s4_regex": "", "incremental": false,
+    "cannot_set": ["crf"],
+    "preview_output": "", "build": "", "commands": {"master": [], "preview": []}
   },
   "checks": {
     "note_loop": [{"cmd": "", "source": "docs file and line that tells an agent to run it"}],
@@ -664,6 +666,7 @@ Framefields is not an arm. The owner dropped it on 2026-11-22 after its audit: i
   "onion_commands": ["regex of a command that makes an onion or motion-strip view"],
   "boxes": {"<element id>": {"<frame>": [0, 0, 0, 0]}},
   "chat": {"viewport": [60, 420, 1020, 1610], "sent_rgb": [0, 0, 0], "recv_rgb": [0, 0, 0], "sent_hue_deg": 0, "recv_hue_deg": 0},
+  "colours": {"accent": [0, 0, 0], "bar": [0, 0, 0], "paper": [0, 0, 0]},
   "patches": {"N1": "patches/N1.patch", "N3": "patches/N3.patch"},
   "plants": {"P1": {"patch": "plants/P1.patch", "scene": "S2", "element": "s2.b3", "frame": 400, "status": "made | not plantable", "reason": ""}},
   "claim4_rules": {"file": "", "minutes_used": 0}
@@ -671,6 +674,18 @@ Framefields is not an arm. The owner dropped it on 2026-11-22 after its audit: i
 ```
 
 Fields that an amendment asks for: `install_layout`, `docs_commands`, `docs_globs` and `install_globs` (A20); `departures` and `prompt_commands` (A27); `render.master_matched_h2`, `threads_per_encoder` and `encoder_processes` (A14); `render.hardware_default`, which names the hardware encoder of an arm's default master or stays empty, and `x264_switch` (A28); `chat.sent_hue_deg` and `recv_hue_deg` (A1).
+
+Fields that integration added:
+
+- `colours`: `{"accent": [r,g,b], "bar": [r,g,b], "paper": [r,g,b]}`. S13 writes it: the rendered fills. S09 reads `paper` for the S4 plate.
+- `chat` also holds `sent_hue_deg` and `recv_hue_deg`.
+- In `plants.<P>`: optional `partner` (P2), and `text` and `old` (P12). They default from Block I when left out.
+- `render.cannot_set`: a list, which may name `threads`.
+- `render.preview_output`: the file the preview render writes, relative to the project (read by S23).
+- `render.build`: an optional command run before the G0 render (S15 `g0`).
+- `render.commands`: `{"master": [argv, ...], "preview": [argv, ...]}`. Each entry is an executable with its arguments, one argv list per command, with absolute paths under `$BENCH`. Setup fills it. `prepare.py warm`, S08 and S15 read it. Until then `prepare.py warm` stops with exit 2.
+- `render.redraw_count_s4_regex`: a regex over the G3 render log that captures the count of S4 frames redrawn. Empty means claim 7 prints "not measured". S15 reads it.
+- `output_globs`: globs, relative to `work/`, of the files the task asks the agent for. S05 copies them to `outputs/` and `outputs-f1/`.
 
 ## 5. Blocks
 
