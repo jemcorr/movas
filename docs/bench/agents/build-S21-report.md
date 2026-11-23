@@ -33,7 +33,8 @@ Your working directory is `~/git/dev_sandbox/projects/alt-bench/`. Write `script
 - Exit code 0 means the script ran, whatever the rule results are. Exit 2 means bad input. Exit 3 means an internal error. Results go to a JSON file with sorted keys and 2-space indent. Progress goes to stderr.
 - A script takes paths and ids as arguments. It never guesses an arm from a path. Values that differ by arm come only from the `--arm-json` file (rubric 8.3).
 - Frame numbers count from 0. A box is `[x0, y0, x1, y1]` in pixels, with `x1` and `y1` outside the box.
-- No script uses the network, deletes a file, or reads reasoning text from a transcript.
+- No script uses the network, except S25 for the downloads of section 3.4. No script deletes a file or reads reasoning text from a transcript.
+- A script that runs a tool's command builds the environment with `sandbox.env` and the command with `sandbox.wrap` (S00), in a folder that `prepare.py render-folder` made. It never calls a tool any other way (section 3.9).
 - Every script has `--self-test`. It builds small inputs with ffmpeg `lavfi` sources and Pillow, runs the script on them, and checks known answers, one passing case and one failing case per rule. A script is done when its self-test passes and the analyst has run it once on real input.
 - Every rule result is an object `{"rule": "T1", "pass": true, "measured": ..., "expected": ..., "detail": ...}`.
 
@@ -46,7 +47,9 @@ Reads every `run.json`, `metrics.json` and score file and writes the tables of t
 - Difference calls by 2.1 with each metric's tie band. The list of cells that get 3 more runs, by the two triggers of 2.1.
 - Pooled counts for correct, false done, report true (entered by the analyst), misread verdict and scope slips.
 - Each rule of rubric 6.2, 6.3, 6.4 and 6.5 as confirmed, refuted, inconclusive, stands, cleared or not testable, with the numbers it read. Each result outside its cell of 6.1 is marked "surprise".
-- Every table states n, the model, the effort, the dates and the load averages. Void runs and reruns are listed with their reasons.
+- Every table states n, the model, the effort, the dates and the load averages. Void runs and reruns are listed with their reasons, with a count per arm and per reason, and each replicate group that was split over two usage windows is marked.
+- Cost is stated in tokens, in time and in usage windows. The list-price equivalent of `metrics.json` appears in one table, headed "list price, not billed", and in no summary line.
+- Per arm, the share of G-d from `log/gate-gpu.json`: the render's wall time inside the sandbox as a percentage of its wall time outside.
 - The first paragraph states that the analyst and the reviewer both work on movas, and that blocks G and I were not blind.
 
 ## Your report

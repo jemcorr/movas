@@ -33,13 +33,30 @@ Your working directory is `~/git/dev_sandbox/projects/alt-bench/`. Write `script
 - Exit code 0 means the script ran, whatever the rule results are. Exit 2 means bad input. Exit 3 means an internal error. Results go to a JSON file with sorted keys and 2-space indent. Progress goes to stderr.
 - A script takes paths and ids as arguments. It never guesses an arm from a path. Values that differ by arm come only from the `--arm-json` file (rubric 8.3).
 - Frame numbers count from 0. A box is `[x0, y0, x1, y1]` in pixels, with `x1` and `y1` outside the box.
-- No script uses the network, deletes a file, or reads reasoning text from a transcript.
+- No script uses the network, except S25 for the downloads of section 3.4. No script deletes a file or reads reasoning text from a transcript.
+- A script that runs a tool's command builds the environment with `sandbox.env` and the command with `sandbox.wrap` (S00), in a folder that `prepare.py render-folder` made. It never calls a tool any other way (section 3.9).
 - Every script has `--self-test`. It builds small inputs with ffmpeg `lavfi` sources and Pillow, runs the script on them, and checks known answers, one passing case and one failing case per rule. A script is done when its self-test passes and the analyst has run it once on real input.
 - Every rule result is an object `{"rule": "T1", "pass": true, "measured": ..., "expected": ..., "detail": ...}`.
 
 ## Your script
 
 Block I, rubric 2.6. `plants.py make <arm> <plant>` clones `ref/`, applies the patch and renders with no cache. `plants.py confirm` tests the render against the plant's definition: P1 by `ocr.text` in the bubble being at least one word short; P2 by the overlap of the two label boxes; P3 by the contrast ratio of the tagline's text pixels to its background, 1.8 to 2.2; P4 by 70% or fewer characters read; P5 by `audio.onset` 128 to 138 ms late; P6 by a level 8.5 to 9.5 dB over the clean one and 100 or more samples at full scale; P7 by a tile shift of 18 to 22 px beyond its column's speed on exactly one frame; P8 by 30 or more frames under 50 dB PSNR between S5 alone and S5 after S4; P9 by 10 frames in a row at luma 17 or under; P10 by the sub-line's box being visible for 14 to 16 frames; P11 by edge and hue; P12 by OCR of the planted label while the source still holds the old value; V1 by 0 differing decoded frames. `plants.py check` runs every command of both sets twice on the planted cut and on the clean cut, with the 10-minute cap, and stores stdout, stderr, exit code, wall and output bytes. `plants.py score` applies the catch rule of the brief with the arm's flag class map and writes caught, missed, false flags (absolute and delta), wrong flags and the V1 verdict.
+
+## Sections of the driver's spec that your script implements
+
+### 3.9 Scripted renders, `srt` and fixtures
+
+The Bash sandbox of 3.3 covers what an agent session runs. The scorer's scripts render too, with no session: S08 and S13 to S18. The owner's ruling of 2026-11-22: every render has loopback as its only network, and a scripted render runs in a sandbox whenever it renders code that an agent wrote. It may run without one only on a fixture.
+
+- The rule. Every scripted render runs through `srt`, unless the three conditions of the exception below all hold.
+- A fixture is a source tree that is frozen and that the analyst has read. `fixtures.json` lists each one by tree hash, with the arm, the date, the reviewer and four checks: no remote URL, no shell-out, no file access outside the project, and browser and package hashes equal to the recorded ones. A tool's own sample project is a fixture once the analyst has read it. A reference cut becomes one when the analyst has reviewed it after its acceptance. A reference cut with one of the analyst's own patches or plants is one when the patch is listed too.
+- Not a fixture: any tree out of an agent run, and a reference cut before its review. So S08 always renders sandboxed.
+- The exception. A render may run without `srt` only when its tree is a fixture, the arm's JSON names the tool's own switch that holds it to loopback (`loopback_switch`: a browser host rule or an offline flag), and the analyst has written the reason in the row. Kinetograph has no exception, because its audit could not review its native addon.
+- Timed renders of block G use one mode for every arm in a round, and the round's rows say which. The default is `srt`.
+
+A scripted render works in a folder with the same three parts as a run: `work/`, `home/` and `tmp/`. `prepare.py render-folder` makes it and writes `srt-settings.json` with the policy of 3.3: writes to those three folders only, the owner's home closed for reads with the same folders, the assets, the arm's install and `tools/_bin` opened again, loopback as the only network, and local binding allowed. The environment is the one of 3.1: `env -i`, `HOME` and `TMPDIR` in the render's folder, the arm's `env`, and no `CLAUDE_` name. `benchlib.sandbox.env` and `benchlib.sandbox.wrap` (S00) build the environment and the command, and no script calls a tool any other way.
+
+`srt` is the command of Anthropic's sandbox-runtime, the sandbox that Claude Code uses, run by itself. To verify at setup, none of it confirmed here: its package name and version (expected `@anthropic-ai/sandbox-runtime`), its install from a pinned lockfile under the rule of 3.4, the flag that takes a settings file, the names of its settings keys, whether it has keys like `allowRead` and `allowLocalBinding`, and whether its Seatbelt profile equals the one Claude Code applies. The GPU gate runs every arm's render through `srt` as well (section 3.5), so a difference between the two sandboxes shows there before any render counts.
 
 ## Your report
 

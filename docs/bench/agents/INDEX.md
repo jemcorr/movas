@@ -13,6 +13,6 @@ Within one block type the prompt is the same on every arm once the section "Your
 | `j-flex-<arm>.md` | Block J, 3 runs per task per arm | Sonnet, low |
 | `build-S<nn>-<name>.md` | One script of `harness.md` section 7 | Haiku-class |
 
-Arms: remotion, movas, hyperframes, givemotion, fframes, framefields. Kinetograph has no agent.
+Arms: remotion, movas, hyperframes, givemotion, fframes. Kinetograph has no agent.
 
 `docs/bench/steal-rerun.md` holds the one remaining prompt.

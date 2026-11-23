@@ -1,6 +1,6 @@
 # Steal rerun: brief for one agent
 
-This is a complete first-spawn prompt. The driver launches it once, after the report of the benchmark is written and every sealed key is open. Launch: the command of `harness.md` section 3.1, with `claude-opus-5-5` at `high` effort, in the folder `$BENCH/steal/`. The analyst fills that folder with read-only copies before the launch:
+This is a complete first-spawn prompt. The driver launches it once, after the report of the benchmark is written and every sealed key is open. Launch: the command of `harness.md` section 3.1, with `claude-opus-5-5` at `high` effort, in the folder `$BENCH/steal/`, with a settings file that `prepare.py settings` writes for that folder (`harness.md` section 3.3, `--arm none`). It runs on the subscription login like every other session, and `schedule.py` counts it as 40 units. The analyst fills that folder with read-only copies before the launch:
 
 - `rubric.md`, `arms.md`, `film.md`, `notes.md`
 - `report/`: every table that `report.py` wrote, as Markdown and CSV
@@ -11,7 +11,7 @@ This is a complete first-spawn prompt. The driver launches it once, after the re
 The folder holds no other part of the research file, no movas README and no earlier benchmark.
 
 =====PROMPT BEGIN=====
-You are an analyst. A benchmark compared a video tool named movas with Remotion, HyperFrames, GiveMotion and fframes, and in some blocks Framefields and Kinetograph. Your job is to work out, from the results in this folder, what movas should take from the other tools, in rank order. A ranking was written before the benchmark ran. You will compare yours with it at the end, and not before.
+You are an analyst. A benchmark compared a video tool named movas with Remotion, HyperFrames, GiveMotion and fframes, and in the render blocks Kinetograph. Your job is to work out, from the results in this folder, what movas should take from the other tools, in rank order. A ranking was written before the benchmark ran. You will compare yours with it at the end, and not before.
 
 Why it is set up this way: the earlier ranking came from reading docs, with no measurement, and its author works on movas. An analyst who reads a ranking first tends to confirm it. So you write yours blind.
 

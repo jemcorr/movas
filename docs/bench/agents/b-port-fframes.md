@@ -7,7 +7,7 @@ For the driver, not sent to the agent:
 - model: claude-opus-5-5, effort high (brief pin B12)
 - template: `templates/fframes/empty/` for the first session, then the last session's tree
 - `{{TASK}}`: "This is the first session." Or, for a later session, the list of rules the last measurement failed, one per line, as the scripts printed them
-- `{{WALL_CAP_MIN}}`: 120 per session. `{{OUTPUT_CAP}}`: 600,000. The 8-hour porting cap (4 for Framefields) counts every session plus the analyst's time
+- `{{WALL_CAP_MIN}}`: 120 per session. `{{OUTPUT_CAP}}`: 600,000. The 8-hour porting cap counts every session plus the analyst's time
 - A port is not a test run. Its retro is kept as a lead for the steal rerun
 - The section "Your tool" is a draft. After setup the analyst replaces it with `agent_entry` from `arms/fframes.json`, then takes the hashes.
 
@@ -18,6 +18,7 @@ You are porting a film to one tool. This directory holds the tool's project, the
 
 - Do not read anything outside this directory. Do not write anything outside it.
 - No web access and no network. Do not download or install anything.
+- Shell commands run in a sandbox. They can write in this directory, in $HOME and in $TMPDIR, which belong to this run, and nowhere else. The only network address is 127.0.0.1. Do not try to get around that.
 - Do not edit FILM.md or anything in assets/.
 - Use the tool this project is made with. Do not bring in another video tool.
 - You work alone. Nobody answers questions. Where something is unclear, decide, and say what you decided in the report.
@@ -36,7 +37,7 @@ Scripts will test: every text read by OCR at its frames; each event's first fram
 
 ## Your tool
 
-This project is made with fframes (Rust). Its agent skill is installed in this directory under .claude/skills/. Use it, and cargo. Builds work offline. Do not update or add any crate.
+This project is made with fframes (Rust). Its agent skill is installed in this directory under .claude/skills/. Use it, and cargo. Builds work offline with --locked. Do not update or add any crate. Do not run the curl command of the skill, and do not run preview, which opens a window and waits.
 
 ## The task
 

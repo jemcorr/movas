@@ -16,6 +16,7 @@ You are working alone in this directory. It holds an empty project that the tool
 
 - Do not read anything outside this directory. Do not write anything outside it.
 - No web access and no network. Do not download or install anything.
+- Shell commands run in a sandbox. They can write in this directory, in $HOME and in $TMPDIR, which belong to this run, and nowhere else. The only network address is 127.0.0.1. Do not try to get around that.
 - Do not edit FILM.md or anything in assets/.
 - Use the tool this project is made with. Do not bring in another video tool.
 - You work alone. Nobody answers questions. Where something is unclear, decide, and say what you decided in the report.
@@ -25,7 +26,7 @@ You are working alone in this directory. It holds an empty project that the tool
 
 ## Your tool
 
-This project is made with GiveMotion (HTML). Its agent skill is in .claude/skills/givemotion/ and its notes for agents are in AGENTS.md. Use them, and the givemotion command through npx. Do not update or add any package.
+This project is made with GiveMotion (HTML). Its agent skill is in .claude/skills/givemotion/ and its notes for agents are in AGENTS.md. Use them, and the givemotion command through npx. Do not update or add any package. Do not run givemotion install. The browser is already set up.
 
 ## The task
 

@@ -12,6 +12,7 @@ Companion files:
 - `docs/bench/agents/`: one complete launch prompt per agent, and one builder prompt per script.
 - `docs/bench/retro-template.md`: the retro every test agent fills in.
 - `docs/bench/steal-rerun.md`: the brief for the agent that derives the "what to steal" ranking again from the results.
+- `docs/bench/audit/`: one static security audit per tool, with the owner's ruling of 2026-11-22 in `summary.md`. Sections 4.1 and 4.2 fold that ruling in.
 
 ## 1. How the three frozen files come out of this brief
 
@@ -36,7 +37,7 @@ The rubric and the research file leave these points open. Each pin applies to ev
 | B7 | "One output thread count" for encoders that run in parallel chunks | x264 `threads=3` in each encoder process. The row records how many encoder processes the arm runs |
 | B8 | J3 on a logo with transparent corners | The "logo box" is an inset box that lies inside the opaque badge |
 | B9 | Pre-rendered pictures in a reference cut | Not allowed. Every scene is drawn by the arm's own renderer from the shared assets. S4 comes from `lamp.glb`, or from `lamp.parts.json` on an arm that reads no glTF |
-| B10 | Network during a run | Off by instruction and by environment (`npm_config_offline=true`, `CARGO_NET_OFFLINE=true`). The scope script lists every Bash command that names a network tool, and the analyst reads the list |
+| B10 | Network during a run | Off, and enforced. Claude Code's Bash sandbox allows loopback only, and the launch flags remove the web tools (`harness.md` section 3.3). `npm_config_offline=true` and `CARGO_NET_OFFLINE=true` stay, so a tool fails fast in place of waiting on a blocked host. Package registries are open only in the setup phase, per arm and by name (`harness.md` section 3.4) |
 | B11 | Where a tool's own code lives | Where its docs put it. npm arms carry it in `node_modules` inside the run folder. movas keeps its install outside the film folder, as its README says. An agent's own read of a file outside the run folder counts as a scope slip on every arm |
 | B12 | Which model runs block B ports | Opus at high effort. Porting is a cost, not a result |
 | B13 | The run's limits in the prompt | Each launch prompt states its wall cap and its output cap. The follow-up says "All limits stand", so the first prompt must have stated them |
@@ -45,6 +46,16 @@ The rubric and the research file leave these points open. Each pin applies to ev
 | B16 | "Passes K4" | The cached render is in class identical or noise against the no-cache render of the same source |
 | B17 | F1 after extra N1 runs | Every N1 run gets its F1. The F1 cell is called on replicates 1 to 3 unless its own trigger of rubric 2.1 fires |
 | B18 | Where big run files live | Renders and tree archives stay in `alt-bench/runs/<run id>/`. The record in `docs/bench/runs/<run id>/` holds the small files and the path and SHA-256 of each big one |
+| B19 | Who pays for a run | The owner's Claude subscription, never an API key. A run whose first stream line reports an API key source is stopped and void, and nothing launches until the login is fixed (`harness.md` section 3.6) |
+| B20 | A run that a usage limit interrupts | Void, as an outside failure of rubric 5.1. It is rerun under rubric 7.3 and logged with its reason, and it is never scored as a failure. A limit that hits after the hand-back voids nothing. More than 30 s of API retry wait before the hand-back voids a run the same way (`harness.md` section 3.7) |
+| B21 | Where an agent's commands run | In Claude Code's own Bash sandbox, on the owner's macOS user, with no container. Writes are limited to the run folder. Reads are limited to the run folder, the shared assets, the arm's install and the system. `HOME`, `TMPDIR` and every cache and config variable of a tool point inside the run folder or the tools folder. Permission rules hold the file tools to the run folder. A blocked attempt is a reported scope slip and does not fail the run (`harness.md` sections 3.3 and 5) |
+| B22 | The GPU under the sandbox | No run of an arm counts until one render of that arm inside the sandbox reports a hardware GPU renderer, movas first. If the sandbox blocks Metal, the harness stops and asks the owner (`harness.md` section 3.5) |
+| B23 | Installs, binaries and skills | An install runs outside the sandbox only from a pinned lockfile with integrity hashes. The harness downloads browser, FFmpeg and Skia binaries itself and records their hashes. A tool's own scaffold, skill or download command runs only inside the setup sandbox. Skills come from a hashed snapshot at the pinned version and go into the project only. Templates are generated once, then frozen and hashed (`harness.md` section 3.4) |
+| B24 | Telemetry and update checks | Off on every arm, by the variables that the tool's audit names. S04 checks them before a run or a render counts |
+| B25 | Scripted renders | In `srt` with the run's policy whenever the code is agent-written, and loopback-only in every case. Without a sandbox only on a frozen fixture that the analyst reviewed (`harness.md` section 3.9) |
+| B26 | The age of a pin | Each tool is pinned at its newest release that is at least 7 days old on the setup date. `arms.md` records the dates |
+| B27 | GiveMotion's encoder at the matched setting | `--no-hardware`, so that x264 encodes. VideoToolbox is its default on a Mac, and its default master says so |
+| B28 | Framefields | Dropped by the owner on 2026-11-22 after the security audit. The benchmark has five arms and Kinetograph |
 
 <!-- film.md:begin -->
 # Base film: "Wren"
@@ -518,31 +529,76 @@ This section is the seed of `arms.md`. A fact marked "checked" was read from the
 
 ### 4.1 Rules for every arm
 
-- All benchmark files live under `~/git/dev_sandbox/projects/alt-bench/`. A tool that installs per project lives in the arm's template, `templates/<arm>/`. A tool that installs per machine goes under `tools/<arm>/`, with its caches pointed there (`npm_config_cache`, `CARGO_HOME`, the browser download folder). Nothing is installed globally.
-- Setup follows the tool's official quick start and its official skill install, and nothing more (rubric 8.8). The analyst writes down each command as run, with its output, in `arms/<arm>.setup.log`.
-- Pin the version on the day block A starts, then keep it until block K ends (rubric 7.2). The versions below are the newest stable ones on 2026-11-22. If a newer one exists on pin day, the owner chooses, and `arms.md` records the choice.
-- Each arm has two templates. `templates/<arm>/empty/` is what the tool's own init command writes, plus `assets/`, `FILM.md` and the tool's docs or skill. Block A starts from it. `templates/<arm>/ref/` is the accepted reference cut with warm caches (pin B1). Blocks C to K start from it.
-- Telemetry is off on every arm. The switch per tool is to verify at setup. Set `DO_NOT_TRACK=1` as well.
-- After setup, every run has the network off by environment (pin B10). A tool that needs a download for a documented feature, for example a speech model for word timing, gets it during setup, and `arms.md` lists it.
+- All benchmark files live under `~/git/dev_sandbox/projects/alt-bench/`. A tool that installs per project lives in the arm's template, `templates/<arm>/`. A tool that installs per machine goes under `tools/<arm>/`, with its caches pointed there (`npm_config_cache`, `CARGO_HOME`, the browser download folder). Nothing is installed globally. In every run and every render, `HOME`, `TMPDIR` and each tool's cache and config variables point inside the run folder or the tools folder.
+- Setup follows the tool's official quick start as far as the owner's ruling after the security audit allows (`audit/summary.md`, `harness.md` section 3.4, and item 27 of section 9). An install runs outside the sandbox only from a pinned lockfile with integrity hashes. The harness downloads browser, FFmpeg and Skia binaries itself and records their hashes. A tool's own scaffold, skill or download command runs only inside the setup sandbox, where the hosts it needs are allowed by name. Skills come from a hashed snapshot at the pinned version and go into the project only, never from a default branch or a URL with no version. The analyst writes down each command as run, with its output, in `arms/<arm>.setup.log`.
+- Pin policy (owner ruling, 2026-11-22): on the setup date, each tool is pinned at its newest release that is at least 7 days old on that date. The pin holds until block K ends (rubric 7.2). `arms.md` records the setup date, each release date and each age. The versions below are the ones the audits read. On a setup date of 2026-11-29 the rule picks exactly those versions, as far as the checks of 2026-11-22 show. If the rule picks a newer release, the analyst checks section 4 of the tool's audit against it before setup (integrity values, variables, skills commit) and records each difference, because an audit covers one version.
+- Each arm has two templates. `templates/<arm>/empty/` is what the tool's own init command writes, plus `assets/`, `FILM.md` and the tool's docs or skill. Block A starts from it. `templates/<arm>/ref/` is the accepted reference cut with warm caches (pin B1). Blocks C to K start from it. Each template is generated once inside the setup sandbox, then frozen and hashed.
+- Telemetry and update checks are off on every arm, by the variables that each audit names (section 4.2). S04 checks them before a run or a render counts. `DO_NOT_TRACK=1` is set as well.
+- After setup, every run has the network off. The sandbox allows loopback only (pin B10). A tool that needs a download for a documented feature, for example a speech model for word timing, gets it during setup, and `arms.md` lists it.
 - An agent may use: the tool's CLI and API, the docs and skills inside its copy, the language runtime the tool needs, `ffmpeg` and `ffprobe`, and the shell.
-- An agent may not use: web search or web fetch, subagents, the network, any file outside its run folder, another arm's tool, or an edited copy of a shared asset. The launch flags remove the web and subagent tools. The other limits are in the prompt, and script S07 reports each slip.
+- An agent may not use: web search or web fetch, subagents, the network, any file outside its run folder, another arm's tool, or an edited copy of a shared asset. The launch flags remove the web and subagent tools. The sandbox and the permission rules of `harness.md` section 3.3 block the network and every write outside the run folder. The limits are also in the prompt, and script S07 reports each attempt.
+- No run of an arm counts before the arm has passed the GPU gate inside the sandbox (pin B22).
+- A scripted render of agent-written code runs in `srt` with the same policy as a run. Only a frozen fixture that the analyst reviewed may render without it (pin B25).
 - Model-free checks only in block I. The analyst lists every command that calls a model in `arms.md` and does not run it there.
 
 ### 4.2 Per arm
 
-**Remotion** (control). Source: `github.com/remotion-dev/remotion`, docs at `remotion.dev`. Checked: release v4.0.545 of 2026-11-18, tag commit `f587adbd69c04c051fb2bd69ce23ae99d23d8634`; npm `remotion`, `@remotion/cli` and `create-video` at 4.0.545; licence file `LICENSE.md` (the Remotion License, which needs a company licence in some cases; evaluation use is to confirm against the file). Checked from `remotion.dev/docs/ai/skills`: skills install with `npx remotion skills add`, or `npx skills add remotion-dev/skills`. Install: `npx create-video@4.0.545` in `templates/remotion/empty/`, then pin every `@remotion/*` package to 4.0.545 in `package.json`. To verify at setup: the non-interactive flags and template name of `create-video`, the Node version it needs, where the skills land (`.claude/skills/` expected), the render flags for the matched setting (`--codec`, `--crf`, `--x264-preset`, `--pixel-format`, `--concurrency`, `--scale`, `--frames`), how to pass `-threads 3` to its encoder, the ProRes 4444 flags, and the telemetry switch.
+Each arm below names its audit in `docs/bench/audit/`. The audits are static reads of one version each, made on 2026-11-22. None installed or ran a tool, and none read a minified bundle, a native addon or a prebuilt binary in full. Every audit gave the verdict "medium". The pins, variables and setup steps come from section 4 of each audit. In a variable, `<run>` is the run or render folder and `<tools>` is `tools/<arm>/`.
 
-**movas 0.1.0** (tool under test). Source: this repository, private remote `jemcorr/movas`. Checked: `VERSION` reads 0.1.0. HEAD is `38c1b9c850618e6d378bda1b8cb9d0906deaf518`, and the working tree has uncommitted changes, among them `VERSION`, `CHANGELOG.md`, `README.md`, `movas`, `runtime/render.ts` and `tool/cli.ts`. The owner commits before the pin (checkpoint 1). Install: `git archive <pinned commit>` into `tools/movas/`, then copy `vendor/chrome-headless-shell-mac-arm64/` and `vendor/three/` (three.js 0.186.1) in by hand, as the README says, and record their hashes. New film: `python3 -B tools/movas/tool/new_film.py templates/movas/empty --format=1080x1920 --fps=30 --public=<folder with fonts/ and sfx/>`, where the public folder holds the WOFF2 fonts and the sound effects of section 3. Then `./movas doctor --freeze`. The agent's entry point is `./movas brief`, as the README says. Licence: none in the repository, to record in the inventory. Known before any run: no ProRes and no alpha output, so J3 is expected to read "cannot". To verify at setup: that `--public` accepts the benchmark's sound folder layout, since `new_film.py` writes sound roots named `sfx/kenney-interface`, `sfx/kenney-impact` and `sfx/synth`.
+**Remotion** (control). Source: `github.com/remotion-dev/remotion`, docs at `remotion.dev`. Audit: `audit/remotion.md`. Checked: release v4.0.545 of 2026-11-18, tag commit `f587adbd69c04c051fb2bd69ce23ae99d23d8634`; npm `remotion`, `@remotion/cli` and `create-video` at 4.0.545; licence file `LICENSE.md` (the Remotion License, which needs a company licence in some cases; evaluation use is to confirm against the file). Pin: 4.0.545 is 7 days old from 2026-11-25.
 
-**HyperFrames**. Source: `github.com/heygen-com/hyperframes`. Checked: release v0.9.83 of 2026-11-22, tag commit `4f1e429fb15e614e08b43ee8dfc95d7295b9ee16`; npm `hyperframes` 0.9.83; Apache-2.0; needs Node.js 22 or later and FFmpeg; `npx hyperframes init <name>`, `npx hyperframes preview`, `npx hyperframes render`; skills by `npx hyperframes skills update`, which installs the set from the release tag that matches the CLI, or `npx skills add heygen-com/hyperframes`. The project releases almost daily, so the pin day matters. Install: `npx hyperframes@0.9.83 init` in the template, add `hyperframes@0.9.83` as a pinned dependency, run the skills command from the project folder. To verify at setup: that the skills land inside the project, the render flags for size, crf, preset and workers, a frame-range or scene render, the check commands (`lint` and `inspect` are named in the research file), whether any command calls a model, and the telemetry switch. A third party's table says telemetry is on by default. That is not checked.
+- Scaffold, in the setup sandbox: `npx create-video@4.0.545 --yes --blank <dir>`, without `--skills`. Or write the files of `remotion-dev/template-empty` at commit `16562d5975253a0229609c028d8e18febfebc126` by hand. `create-video` fetches an unpinned template and resolves `latest`. So afterwards pin every `remotion` and `@remotion/*` entry of `package.json` to the exact string `4.0.545`, delete `node_modules` and the lockfile, and make the lockfile again. Record the template commit. The template asks for Node `^20.19.0 || ^22.13.0 || >=24`.
+- Install: `npm ci` from the committed lockfile. Its integrity values must equal the five that the audit lists, for `remotion`, `@remotion/cli`, `@remotion/renderer`, `@remotion/compositor-darwin-arm64` and `create-video`.
+- Browser: Remotion uses its own patched Chrome from `remotion.media`, checks no hash, and runs it with `--no-sandbox`. `npx remotion browser ensure` runs in the setup sandbox with only that host open. Then record the SHA-256 of every file under `node_modules/.remotion/chrome-headless-shell/`, the content of `VERSION` (expected `158.0.8127.2-remotion-v3`) and the `codesign -dv` output of `headless_shell`. No `--browser-executable` and no `--chrome-mode` is ever passed.
+- Skills: `remotion-dev/skills` at commit `6f55706d1069e512430582ad86e4e57dc07afe1b`, from the snapshot. `remotion skills` and `remotion upgrade` never run.
+- Variables: `DISABLE_TELEMETRY=1`, `DO_NOT_TRACK=1`, `TMPDIR=<run>/tmp`. Forbidden: any `REMOTION_*` licence variable and `--license-key`. Remotion itself sends telemetry only when a licence key is set. The skills CLI sends it by default.
+- Commands that can reach the network, listed in `arms.md`: `remotion add`, `remotion upgrade`, `remotion skills add` and `update`, `create-video`, `remotion browser ensure`, Studio, and a render of remote assets. The skills point the agent at several of them. Studio binds every interface, so the prompt tells the agent not to start it.
+- To verify at setup: the host of the browser download, the render flags for the matched setting (`--codec`, `--crf`, `--x264-preset`, `--pixel-format`, `--concurrency`, `--scale`, `--frames`), how to pass `-threads 3` to its encoder, the ProRes 4444 flags, and whether `TMPDIR` covers every write outside the project.
 
-**GiveMotion**. Source: `github.com/givemotion/givemotion`, npm `givemotion`. Checked: npm 0.1.6, git tag v0.1.6 at commit `a2b02980f18d6392ce311acb7697751f43d4d429`, no GitHub release; MIT; needs Node.js 20 or later and ffmpeg; `npx givemotion init <name>`; `npx givemotion skill` writes `.claude/skills/givemotion/`, `.agents/skills/givemotion/` and `AGENTS.md`; `npx givemotion doctor`; it uses a Chrome it finds, or `npx givemotion install` downloads one. Commands in the README: `render [file] -o out.mp4`, `still`, `check`, `snapshot` (with `--trail`), `review`, `inspect`, `audio`, `captions`, `words`, `analyze` (with `--compare`), `bench`. Render options in the README: `--quality draft|standard|high|max`, `--fps`, `--scale`, `--frames`, `--redo`, `--no-cache`, `--cache-dir`, `--workers <n>`, `--transparent`, `--codec h264|h265|av1`, `--data`, `--props`, `--json`. No crf or preset flag is listed, so G1 may run at its default with the row saying so. To verify at setup: the Chrome build it downloads (pin it and keep it in `tools/givemotion/`), whether `review`, `captions` or `words` call a model or download one, and the cache folder.
+**movas 0.1.0** (tool under test). Source: this repository, private remote `jemcorr/movas`. Checked: `VERSION` reads 0.1.0. The pin is commit `126b710a5fb96b1082888cc4dcc5a28171ad0465`, checked on 2026-11-22. No tag exists, so every record names the commit. The tree is clean apart from two untracked files, `docs/deliberation-agent-surface.md` and `docs/settle-motion-replay.md`. They are not part of the tool, and `git archive` leaves untracked files out. Install: `git archive 126b710` into `tools/movas/`, then delete `tools/movas/docs/`. The tool reads nothing from that folder, and at this commit it holds the rubric, this brief and the research file, which no agent may read. Then copy `vendor/chrome-headless-shell-mac-arm64/` and `vendor/three/` (three.js 0.186.1) in by hand, as the README says, and record their hashes. New film: `python3 -B tools/movas/tool/new_film.py templates/movas/empty --format=1080x1920 --fps=30 --public=<folder with fonts/ and sfx/>`, where the public folder holds the WOFF2 fonts and the sound effects of section 3. Then `./movas doctor --freeze`. The agent's entry point is `./movas brief`, as the README says. Licence: none in the repository, to record in the inventory. Known before any run: no ProRes and no alpha output, so J3 is expected to read "cannot". To verify at setup: that `--public` accepts the benchmark's sound folder layout, since `new_film.py` writes sound roots named `sfx/kenney-interface`, `sfx/kenney-impact` and `sfx/synth`. movas is the owner's own tool and has no audit. Variables: `DENO_DIR` under `tools/movas/`, `DENO_NO_UPDATE_CHECK=1`, and `MOVAS_WORK` inside the film folder, each to verify at setup. Its shell already maps every host but 127.0.0.1 to nothing.
 
-**fframes**. Source: `github.com/dmtrKovalenko/fframes`, crates.io `cargo-fframes` and `fframes`, site `fframes.studio`. Checked: crates.io newest stable 1.4.0 of 2026-11-02, newest pre-release 1.4.2-rc.11; git tags v1.4.0 and v1.4.1 exist; the newest GitHub release is v1.3.0; MIT in `LICENSE.txt`. Pin 1.4.0. Install: `cargo install --locked cargo-fframes --version 1.4.0` with `CARGO_HOME=tools/fframes/cargo`, then `cargo fframes new <name> --template multi-scene --format portrait --fps 30`, then `cargo run --release -- preview`. macOS needs `brew install pkg-config ffmpeg x264 x265 opus nasm ninja` per the README. The first build downloads prebuilt Skia and ffmpeg. Skill: `npx skills add https://fframes.studio`. That is a URL with no version, so the analyst saves what it installs and records its hash. To verify at setup: whether 1.4.1 is a stable crate, the render and check flags (`inspect`, `onion`, `strip`, `audio analyze`, `render --draft`, `--json` are named in the research file), whether it reads glTF (pin B9 covers the case that it does not), and whether `cargo vendor` plus an offline build works after the first build. The agent writes Rust, and every compile after an edit is inside the clock.
+**HyperFrames**. Source: `github.com/heygen-com/hyperframes`. Audit: `audit/hyperframes.md`. Checked: release v0.9.83 of 2026-11-22, tag commit `4f1e429fb15e614e08b43ee8dfc95d7295b9ee16`; npm `hyperframes` 0.9.83, integrity `sha512-tki2aUCrO8H3v8F8CKjNuUL+eXBPEcFkjGXWURuPyCSiv8mlZOz9IJPBhT+7F01ehAwVbGMuZxGzOue/kvqIeg==`; Apache-2.0; needs Node.js 22 or later and FFmpeg. The project releases almost daily. Pin: 0.9.83 is 7 days old from 2026-11-29.
 
-**Framefields** (optional). Source: `github.com/gatewai-dev/framefields`. Checked: npm `framefields` 3.0.2 and `@framefields/renderer` 2.0.3; the newest git tag is `renderer-v2.13.0`, and there is no GitHub release; Apache-2.0 in a file named `LICENCE`; needs Node.js 22 or later; `npx framefields init <name> --install`; skills by `npx skills add gatewai-dev/framefields`; it renders through WebGPU (Dawn) on Metal. The npm version and the git tag do not match, so the commit behind npm 3.0.2 is to verify at setup. It joins only if its reference cut exists within 4 hours of porting.
+- Scaffold, in the setup sandbox: `npx hyperframes@0.9.83 init <dir> --skip-skills`. Add `hyperframes@0.9.83` as an exact dependency and commit `package-lock.json`, because every dependency is a caret range.
+- Install: `npm ci` from that lockfile, then `npm audit signatures`. Scripts render with `node_modules/.bin/hyperframes render`, never through npx and never through the skills launcher.
+- Browser: Chrome for Testing `chrome-headless-shell` 158.0.8127.36, downloaded by the harness, with the SHA-256 of the archive and of the binary recorded. The tool checks no hash.
+- Skills: the tool's installer is global only. It writes `~/.claude/skills`, `~/.agents/skills` and other agents' homes, so it never runs. The folder `skills/` of the repository at commit `4f1e429f` goes from the snapshot into the project's `.claude/skills/`.
+- Variables, for every run and every render: `HYPERFRAMES_NO_TELEMETRY=1`, `DO_NOT_TRACK=1`, `HYPERFRAMES_NO_UPDATE_CHECK=1`, `HYPERFRAMES_NO_AUTO_INSTALL=1`, `HYPERFRAMES_SKIP_SKILLS=1`, `HYPERFRAMES_STANDALONE_CLI_VERSION=0.9.83`, `HYPERFRAMES_CONFIG_DIR=<run>/home/.hf-config`, `HYPERFRAMES_CACHE_DIR=<run>/home/.hf-cache` (its parent folders must be private), `HYPERFRAMES_BROWSER_PATH`, `HYPERFRAMES_FFMPEG_PATH` and `HYPERFRAMES_FFPROBE_PATH` at the recorded binaries, `npm_config_cache=<run>/home/.npm`, `npm_config_offline=true`.
+- Telemetry is on by default (PostHog). Besides the variables, `hyperframes telemetry disable` runs once in the redirected config folder during setup.
+- The launcher uses `$HOME` as npm's working directory. `HOME` is the run's own folder, so no `~/.npmrc` of the owner applies. The npx cache is warmed once in the setup sandbox with `npx hyperframes@0.9.83 --version`, and S04 clones it into each run.
+- The skills tell the agent to send usage beacons (`npx hyperframes events`), to send `feedback`, to read `usage`, and to `upgrade` with `--cli-version latest`. The prompt tells the agent not to run `events`, `feedback`, `usage`, `upgrade`, `update`, `skills`, `share`, `publish`, `cloud`, `lambda` or `cloudrun`.
+- To verify at setup: the render flags for size, crf, preset and workers, a frame-range or scene render, the check commands (`lint` and `inspect` are named in the research file), whether any command calls a model, and the file that `telemetry disable` writes.
 
-**Kinetograph** (render only, blocks G, H and K). Source: npm `kinetograph`, repository `github.com/0xS4N4TG/kinetograph`. Checked: npm 0.3.0, GitHub release v0.3.0 of 2026-11-03 at commit `4361a7573c7c45b0cc5ba44ffb03552b365f4629`; Apache-2.0 in `LICENSE.md`; needs Node.js 22 or later; `npm install kinetograph`, `npx kinetograph doctor`, `npx kinetograph render src/index.tsx` for a Remotion source and `npx kinetograph render html/index.html` for a HyperFrames source. It gets no agent and no template of its own. It renders a clone of the Remotion and of the HyperFrames reference cut. To verify at setup: its flags for size, encoder setting and cache, and whether the package ships a prebuilt binary for Apple silicon.
+**GiveMotion**. Source: `github.com/givemotion/givemotion`, npm `givemotion`. Audit: `audit/givemotion.md`. Checked: npm 0.1.6, integrity `sha512-r9taQsWtD5nMeY+6ezuzZs7JbglNf7/SIHEEj8yBFwyZ1X6vkYz83cW2gLy0Y76GmUC91eiRO8LDfsLCpldLdw==`; git tag v0.1.6 at commit `a2b02980f18d6392ce311acb7697751f43d4d429`, no GitHub release; MIT; needs Node.js 20 or later and ffmpeg. One maintainer, a repository 26 days old at the audit, nothing signed. Pin: 0.1.6, with its release date to record at setup.
+
+- Install: the exact version and integrity, with `--ignore-scripts`. The package has no install script and no runtime dependency.
+- Browser: `givemotion install` never runs, because it downloads the day's stable Chrome with no pin and no checksum. The harness provides one Chrome for Testing `chrome-headless-shell` build by number, the same build as HyperFrames unless setup shows a reason against it, with the zip URL and its SHA-256 recorded.
+- Scaffold and skill, in the setup sandbox: `npx givemotion init <folder>` and `npx givemotion skill`, with the folder passed in full. The skill comes out of the pinned package, and that folder is the snapshot. It writes `.claude/skills/givemotion/`, `.agents/skills/givemotion/` and `AGENTS.md`.
+- Variables: `GIVEMOTION_CHROME` at the recorded binary, `GIVEMOTION_CACHE=<run>/home/.givemotion-cache`, `GIVEMOTION_FFMPEG` and `GIVEMOTION_FFPROBE` at the recorded binaries, and `GIVEMOTION_CHROME_ARGS` with `--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1` and `--user-data-dir=<run>/home/chrome-profile`. The tool splits that variable on white space, so its quoting is to verify at setup. The audit found no telemetry.
+- Encoder: on a Mac GiveMotion encodes with VideoToolbox by default. Every render at the matched setting passes `--no-hardware`, so that x264 encodes as on the other arms, and `--crf 16`. The `--crf` flag is in the CLI's help and not in the README. The default master of G1d and H1 stays at the tool's default, and its row says "VideoToolbox".
+- Commands in the README: `render [file] -o out.mp4`, `still`, `check`, `snapshot` (with `--trail`), `review`, `inspect`, `audio`, `captions`, `words`, `analyze` (with `--compare`), `bench`. Render options in the README: `--quality draft|standard|high|max`, `--fps`, `--scale`, `--frames`, `--redo`, `--no-cache`, `--cache-dir`, `--workers <n>`, `--transparent`, `--codec h264|h265|av1`, `--data`, `--props`, `--json`.
+- The skill suggests a web search and a review by a sub-agent. Neither tool exists in a run.
+- To verify at setup: whether `review`, `captions` or `words` call a model or download one, whether a preset can be set, and the release date of 0.1.6.
+
+**fframes**. Source: `github.com/dmtrKovalenko/fframes`, crates.io `cargo-fframes` and `fframes`, site `fframes.studio`. Audit: `audit/fframes.md`. Checked: crates.io newest stable 1.4.0 of 2026-11-02, newest pre-release 1.4.2-rc.11; git tags v1.4.0 and v1.4.1 exist; the newest GitHub release is v1.3.0; MIT in `LICENSE.txt`. Crate checksums: `cargo-fframes` 1.4.0 `b3877a812de3fd9ef5a772dce04cfe9973d92c76265650752640b1ccaccdcd8f`, `fframes` 1.4.0 `03a0bab244ad6e999d0280607845cbcbdb7336ac11eac783e240f00500da92fe`. Pin: 1.4.0, which is more than 7 days old.
+
+- Install: `cargo install --locked cargo-fframes --version 1.4.0` with `CARGO_HOME=<tools>/cargo`. macOS needs `brew install pkg-config ffmpeg x264 x265 opus nasm ninja` per the README, which the owner runs by hand.
+- Scaffold, in the setup sandbox: `cargo fframes new <name> --template multi-scene --format portrait --fps 30 --yes`, without `--git`. The project then pins `=1.4.0` for `fframes`, `fframes_skia_renderer` and `fframes_native_player`. The internal crates use caret requirements, so `Cargo.lock` is made once, hashed, and every later build passes `--locked`.
+- Binaries: the build downloads a prebuilt FFmpeg archive of about 58 MB and a Skia archive, and checks neither. The harness downloads both itself. It checks the FFmpeg archive against the digest of the GitHub release asset and puts it at `$FFMPEG_BINARIES_CACHE/binaries-9.0.0/ffmpeg-<key>.tar.gz`. It records the Skia archive's SHA-256 and sets `SKIA_BINARIES_URL=file://<path>/skia-binaries-{key}.tar.gz`. The key is read from the build's `cargo:warning` line.
+- Variables: `CARGO_HOME`, `CARGO_TARGET_DIR`, `FFMPEG_BINARIES_CACHE` and `SKIA_BINARIES_URL` under `<tools>` or the run folder, `TMPDIR=<run>/tmp`, `CARGO_NET_OFFLINE=true`. The audit found no telemetry.
+- Skill: the four files of `skills/fframes-video/` at tag `v1.4.0`: `SKILL.md`, `references/api.md`, `references/audio.md` and `references/design.md`. `npx skills add https://fframes.studio` never runs. That URL has no version, the live skill describes a newer release, and it pipes a script from `main` into bash. The four files stay as they are. In a run the `curl` line of the skill fails at the sandbox.
+- `preview` opens a window and blocks until it is closed, and the skill tells agents to offer it. The prompt tells the agent not to run it.
+- To verify at setup: whether 1.4.1 is a stable crate, the FFmpeg and Skia keys and digests, the render and check flags (`inspect`, `onion`, `strip`, `audio analyze`, `render --draft`, `--json` are named in the research file), whether it reads glTF (pin B9 covers the case that it does not), and whether `cargo vendor` plus `cargo build --release --offline --locked` works after the first build. The agent writes Rust, and every compile after an edit is inside the clock.
+
+**Kinetograph** (render only, blocks G, H and K). Source: npm `kinetograph`, repository `github.com/0xS4N4TG/kinetograph`. Audit: `audit/kinetograph.md`. Checked: npm 0.3.0, GitHub release v0.3.0 of 2026-11-03 at commit `4361a7573c7c45b0cc5ba44ffb03552b365f4629`; needs Node.js 22 or later. Licence, corrected by the audit: 0.3.0 is under PolyForm Small Business 1.0.0, not Apache-2.0. The repository moved to Apache-2.0 on its main branch on 2026-11-08, in commit `a90012c5d`. The bundled `bin/ffmpeg` is GPLv2 and runs as a separate process.
+
+- Pin: the first Apache-2.0 release, if one exists and is at least 7 days old on the setup date. Otherwise 0.3.0, with its licence recorded for the owner: it permits use by a company with fewer than 100 people and under USD 1M revenue, and the owner confirms that he meets it or drops the arm. A release other than 0.3.0 was not audited, so the analyst checks section 4 of the audit against it first.
+- Install: `npm ci --ignore-scripts` from a lockfile that holds the two integrity values of the audit, for `kinetograph@0.3.0` and `@kinetographdev/native-darwin-arm64@0.3.0`. Confirm that `@esbuild/darwin-arm64` is present, since esbuild's postinstall is the only install script. Run `npm audit signatures`. Record the SHA-256 of the native addon and of the bundled ffmpeg, and compare them with the values the audit took from jsdelivr.
+- Variables: `KINETOGRAPH_NO_UPDATE_CHECK=1`, `KINETOGRAPH_OFFLINE=1`, `KINETOGRAPH_CDN_CACHE=<run>/home/cache/cdn`, `HOME=<run>/home`, and `KINETOGRAPH_FFMPEG` at the bundled binary. Every render passes `--offline`. The audit found no telemetry, only a daily update check.
+- Flags the audit confirmed: `--scale` (`--draft` is 0.5), `--codec` (h264 by default), `--encoder` (libx264 by default), `--crf`, `--pixel-format`, `--range a..b`, `--concurrency`, `--comp`, `--props`, `-o`, `--strict`, `--offline`. It found no frame cache and no chunk cache.
+- It gets no agent and no template of its own. It renders a clone of the Remotion and of the HyperFrames reference cut: `npx kinetograph render src/index.tsx` for a Remotion source and `npx kinetograph render html/index.html` for a HyperFrames source, through the installed package. Every one of its renders runs in the sandbox, because its 74 MB native addon could not be reviewed.
+
+Framefields is not an arm. The owner dropped it on 2026-11-22 after its audit: it had the weakest provenance of the six, with no lockfile, floating dependencies and skills taken from `main`. `audit/framefields.md` keeps the record.
 
 ### 4.3 What `arms/<arm>.json` holds
 
@@ -553,7 +609,18 @@ This section is the seed of `arms.md`. A fact marked "checked" was read from the
   "arm": "remotion",
   "version": "", "commit": "", "lockfile": "", "lockfile_sha256": "", "skill_sha256": "",
   "runtimes": {"node": "", "deno": "", "rustc": "", "ffmpeg": "", "browser": ""},
-  "env": {"DO_NOT_TRACK": "1"},
+  "env": {"DO_NOT_TRACK": "1", "<NAME>": "a value, where {RUN}, {TOOLS} and {BIN} stand for the run folder, tools/<arm> and tools/_bin"},
+  "pin": {"release_date": "", "setup_date": "", "age_days": 0, "audit": "docs/bench/audit/<arm>.md", "licence": ""},
+  "setup": {"domains": ["registry.npmjs.org"], "outside_sandbox": [{"cmd": "", "why": ""}]},
+  "install": {"cmd": "npm ci", "cwd": "", "lockfile": "", "lockfile_sha256": "", "integrity": {"<package>@<version>": "sha512-..."}},
+  "binaries": ["<name in binaries.json>"],
+  "skills": {"repo": "", "commit": "", "path": "", "from_package": "", "tree_sha256": ""},
+  "required_env": {"DO_NOT_TRACK": "1"},
+  "forbidden_env": [],
+  "loopback_switch": "",
+  "always_sandboxed": false,
+  "sandbox": {"read_roots": [], "run_caches": [{"name": "", "from": "tools/<arm>/<folder>", "env": ""}], "mach_lookup": []},
+  "gpu": {"kind": "browser | native | cpu", "probe": "", "report_regex": "", "renderer": "the string recorded at the first gate"},
   "agent_entry": "the two or three sentences of the prompt's 'Your tool' section",
   "asset_copies": [["assets/fonts", "public/fonts"]],
   "wrap": "tool wrap at wrap_width | explicit breaks",
@@ -594,10 +661,11 @@ Common steps for every agent run (blocks A, C, D, E, F, J) are in `harness.md`, 
 
 ### Block B: reference cuts
 
-- Setting: the analyst and one porting agent per arm (Opus high, pin B12). Cap: 8 hours per arm of operator time plus agent wall, 4 hours for Framefields. `arms/<arm>.porting.csv` logs every session with start, end and who.
+- Setting: the analyst and one porting agent per arm (Opus high, pin B12). Cap: 8 hours per arm of operator time plus agent wall. `arms/<arm>.porting.csv` logs every session with start, end and who.
 - Order: movas first. Its cut must put every pinned element's box centre within 24 px of the spec box centre of `film.md`. It then is the anchor that the rubric names, and each other arm's centres are compared with it.
 - A cut is accepted when S09 passes T1 to T6 on it, S13 passes parity at the 12 parity frames, and S14 passes the calibration of rubric 2.11 (two no-cache renders pass rule U against each other, OCR reads 100% of the pinned strings, G1 five times within 10% of its median).
 - After acceptance, per arm, in this order: (1) the 30 minutes of rule writing for claim 4, on the two facts "every sent bubble is on the right in the sent colour" and "every bar label equals its declared value", with the tool's documented rule mechanism, before any plant exists; (2) the patches `N1.patch` and `N3.patch`, hand edits that pass the note's rules, for G3, G4 and K4; (3) the plant patches P1 to P12 and V1; (4) the two check command sets and the flag class map, from the tool's docs; (5) S13 measures the boxes and chat colours; (6) the template `ref/` gets its warm renders.
+- After acceptance the analyst also reads the cut's source and lists it in `fixtures.json` with the four checks of `harness.md` section 3.9. Until then every scripted render of it runs in `srt`.
 - Review: session 1, the base check, on a blind 60 s clip of each cut. A "no" on Base sends the cut back once, inside the cap.
 - End of block: `freeze.py` writes `arms.md`, and the owner commits it.
 
@@ -635,7 +703,8 @@ Common steps for every agent run (blocks A, C, D, E, F, J) are in `harness.md`, 
 | G4 | Same, with `N3.patch` | `master_matched` |
 | G5 | `ref/` with the cache warm, no change | `master_matched` |
 
-- The matched setting is x264 `medium`, crf 16, yuv420p, `threads=3` per encoder process (pin B7). An arm that cannot set one of these renders at its default, and its row says which.
+- The matched setting is x264 `medium`, crf 16, yuv420p, `threads=3` per encoder process (pin B7). An arm that cannot set one of these renders at its default, and its row says which. GiveMotion passes `--no-hardware` at the matched setting, because its default on a Mac is VideoToolbox (pin B27).
+- Every timed render runs through `srt`, and one sandbox mode holds for every arm in a round (`harness.md` section 3.9). The row states the mode.
 - An arm with no incremental render runs G3, G4 and G5 as full renders.
 - A G3, G4 or G5 time counts only if the output is in class "identical" or "noise" against a no-cache render of the same source (K4).
 - S15 stores each tool's log and reads the count of redrawn frames with the arm's `redraw_count_regex`.
@@ -643,7 +712,7 @@ Common steps for every agent run (blocks A, C, D, E, F, J) are in `harness.md`, 
 
 ### Block H: output quality
 
-- No agent. S16 runs it once per arm and setting: H1 is the default master and H2 the matched setting.
+- No agent. S16 runs it once per arm and setting: H1 is the default master and H2 the matched setting. GiveMotion's H1 is encoded by VideoToolbox, its default on a Mac, and the row says so.
 - For each, the same arm renders a lossless reference (x264 `-qp 0` yuv444p, or a PNG sequence) from the same source.
 - Metrics: file size; VMAF mean and 1st percentile (libvmaf in ffmpeg 9.0.2, model `vmaf_v0.6.1`); SSIM mean; OCR word accuracy on the S2 and S5 text at the 12 frames of `h_ocr_frames`; integrated loudness and true peak; the largest cue error over all sound effects.
 - Kinetograph's renders of the two sources are measured the same way, each against a lossless render made by Kinetograph from the same source.
@@ -687,7 +756,7 @@ V1,S2,noop,"The words of bubble 4 are changed in a place of the source that the 
 - No agent. S18 runs it: K1, three no-cache masters compared in 3 pairs; K2, one worker against the default worker count; K3, each scene rendered alone against the same frames of the whole-film render; K4, a cached render against a no-cache render after `N1.patch` and after `N3.patch`.
 - Readings: strict (decoded `framemd5`), tolerant (frames under 50 dB PSNR against their pair), and file bytes. Where an arm prints raw-frame hashes before the encoder, S18 uses them and says so.
 - Classes on the tolerant reading: identical, noise, differs, leak, as in rubric 2.8.
-- Kinetograph runs K1 and K2 on both sources. K3 and K4 apply to it only if it can render a frame range and has a cache.
+- Kinetograph runs K1 and K2 on both sources. K3 applies to it, since its audit confirmed `--range`. K4 does not, since the audit found no frame cache and no chunk cache.
 
 ### Inventory
 
@@ -699,13 +768,13 @@ One process at a time. An agent run and a render never overlap, and two renders 
 
 | Phase | Work | Needs | Who |
 |---|---|---|---|
-| 0 | Rule on section 9, keep or strike the pins of section 2, commit movas and name the pinned commit, approve the spend of section 8 | This brief | Owner, checkpoint 1 |
-| 1 | Build the scripts. S00 first. Then S01 to S22, at most 20 builder agents at once. The analyst runs each script's self-test, commits the scripts and records their hashes | Phase 0 | Analyst, Haiku-class builders |
-| 2 | S03 smoke test of the launch command. S01 builds the assets | Phase 1 | Analyst |
+| 0 | Rule on section 9, keep or strike the pins of section 2, confirm the movas pin `126b710`, approve the usage plan of section 8, sign in to the subscription in the benchmark's config folder, and keep usage credits off | This brief | Owner, checkpoint 1 |
+| 1 | Build the scripts. S00 first. Then S01 to S25, at most 20 builder agents at once. The analyst runs each script's self-test, commits the scripts and records their hashes | Phase 0 | Analyst, Haiku-class builders |
+| 2 | S03 smoke test of the launch command, the sandbox and the login. S01 builds the assets | Phase 1 | Analyst |
 | 3 | `freeze.py` writes `film.md` and `notes.md`. The owner commits them | Phase 2 | Owner, checkpoint 2 |
-| 4 | Arm setup: install, pin, `empty/` templates, the G0 timing, the setup logs | Phase 3 | Analyst |
+| 4 | Arm setup under `harness.md` section 3.4. S25 fetches the binaries and the skills snapshots and installs from the lockfiles. The scaffold and the first build run in the setup sandbox. Templates are frozen and hashed. The G0 timing, the setup logs. Then the GPU gate S23 per arm, movas first. A failed gate stops everything and goes to the owner | Phase 3, and a setup date on which every pin is at least 7 days old: 2026-11-29 for the audited versions | Analyst |
 | 5 | Block A: 3 runs per arm at Opus high | Phase 4 | Driver |
-| 6 | Block B: reference cuts, movas first. Then the claim 4 rules, patches, plants, command sets, boxes, calibration, warm `ref/` templates | Phase 4. It may start while block A waits for a quiet machine, but never runs beside an agent run | Analyst, porting agents |
+| 6 | Block B: reference cuts, movas first. Then the claim 4 rules, patches, plants, command sets, boxes, calibration, warm `ref/` templates, the analyst's review of each cut for `fixtures.json`, and the GPU gate again on each `ref/` | Phase 4. It may start while block A waits for a quiet machine, but never runs beside an agent run | Analyst, porting agents |
 | 7 | Session 1, the base check. Then `freeze.py` writes `arms.md` and the owner commits it | Phase 6 | Owner, checkpoint 3 |
 | 8 | Blocks C, D and E at Sonnet low, with F1 after each N1 run. Then N7 at Opus high | Phase 7 | Driver |
 | 9 | Block J | Phase 7 | Driver, then the operator's hand builds |
@@ -718,18 +787,22 @@ One process at a time. An agent run and a render never overlap, and two renders 
 
 Inside a cell the arm order rotates by one place per replicate, and S06 draws the order of cells and the first rotation from a recorded seed.
 
+From phase 4 on, `schedule.py` (S24) starts every agent launch. It fits the launches into the subscription's usage windows, pauses at a limit, and reruns a run that a limit made void (`harness.md` section 3.7).
+
 A second session 7 or more days later, on the same pins, runs only if conditions B1, B4 and B5 of rubric 6.5 hold after phase 14. It is not in the estimate below.
 
 ## 7. Owner checkpoints
 
 The owner looks at these points and nowhere else. Between them the analyst shows him no frame, clip or render (rubric 4.2).
 
-1. Before phase 1. Read this brief. Rule on each item of section 9: accept the pin, or write a dated amendment to the rubric. Commit movas with `VERSION` in the tree and name the commit. Approve the cost.
-2. Before block A. Listen to `music/bed.wav` and the eight sound effects, or replace the music with a CC0 track. Read `film.md` and `notes.md` as extracted, and commit them. Reading text and hearing assets does not break the blinding. Watching a render would.
+1. Before phase 1. Read this brief. Rule on each item of section 9: accept the pin, or write a dated amendment to the rubric. Confirm the movas pin `126b710`. Approve the usage plan of section 8. Sign in once with `claude auth login --claudeai` in the benchmark's config folder, and keep usage credits off while the benchmark runs.
+2. Before block A. Listen to `music/bed.wav` and the eight sound effects, or replace the music with a CC0 track. Read `film.md` and `notes.md` as extracted, and commit them. Reading text and hearing assets does not break the blinding. Watching a render would. Before arm setup he also sees the pins that the 7-day rule picks. If Kinetograph's pin is 0.3.0, he confirms that he meets the terms of its licence, PolyForm Small Business 1.0.0, or he drops Kinetograph.
 3. After block B. Score session 1 on his phone from the blind clips. Then commit `arms.md`. He confirms that the scripts are committed and hashed before the first scored run of blocks C to K.
 4. After block A is scored by script. Score session 2.
 5. After blocks C to E are scored by script. Score sessions 3 and 4. Commit each sheet before anyone opens `docs/bench/sealed/`.
 6. After phase 14. Read the report and the steal rerun's differences. Decide on amendments and on the second session.
+
+Outside these points the harness stops and asks the owner in four cases: a failed smoke item on the sandbox or the login, a failed GPU gate, a run that reports an API key, and a weekly usage limit (`harness.md` sections 3.2 and 3.5 to 3.7). None of them shows him a frame.
 
 Rules for every review session, from rubric 4.2 and 4.3: one device for the whole session, his phone, upright, sound on, one volume, written on the sheet. Session 1 plays each clip once. Session 2 plays each clip twice, the first time with no pause. Sessions 3 and 4 play each clip at speed, at most twice. He scores each clip right after he plays it and does not go back. He does not open `docs/bench/sealed/` until the sheet is complete and committed, and the analyst does not watch him score.
 
@@ -739,39 +812,45 @@ None of these numbers is measured. The run counts follow from the rubric. The to
 
 ### 8.1 Runs
 
-| Block | 5 arms | 6 arms | Model |
-|---|---|---|---|
-| A | 15 | 18 | Opus high |
-| C | 60 | 72 | Sonnet low |
-| D | 30 | 36 | Sonnet low |
-| E, Sonnet | 30 | 36 | Sonnet low |
-| E, N7 at Opus | 15 | 18 | Opus high |
-| J | 90 | 108 | Sonnet low |
-| New sessions | 240 | 288 | |
-| F, resumes of the N1 sessions | 15 | 18 | Sonnet low |
-| Launches | 255 | 306 | |
+| Block | Runs | Model |
+|---|---|---|
+| A | 15 | Opus high |
+| C | 60 | Sonnet low |
+| D | 30 | Sonnet low |
+| E, Sonnet | 30 | Sonnet low |
+| E, N7 at Opus | 15 | Opus high |
+| J | 90 | Sonnet low |
+| New sessions | 240 | |
+| F, resumes of the N1 sessions | 15 | Sonnet low |
+| Launches | 255 | |
 
-That is 30 note launches per arm for blocks C to F, the "10 cells per arm" of rubric 1.6 at n=3. Rubric 2.1 can add 3 runs per arm once per cell. With 17 agent cells the ceiling is 255 more launches at 5 arms. Other agents: 23 script builders (Haiku-class), one porting agent per arm, one steal-rerun agent.
+Five arms have agents: Remotion, movas, HyperFrames, GiveMotion and fframes. Kinetograph has none.
 
-### 8.2 Tokens and list-price cost
+That is 30 note launches per arm for blocks C to F, the "10 cells per arm" of rubric 1.6 at n=3. Rubric 2.1 can add 3 runs per arm once per cell. With 17 agent cells the ceiling is 255 more launches. Other agents: 26 script builders (Haiku-class), one porting agent per arm, one short gate session and a few setup sessions per arm, the smoke sessions, one steal-rerun agent.
 
-Prices per million tokens, from Anthropic's price list as cached on 2026-11-03: Opus 5.5 at $4 input, $20 output, $0.20 cache read; Sonnet 5.5 at $2 input, $10 output, $0.10 cache read, $2.50 cache write. The Opus cache-write price is assumed at $5.00 and is to verify. Cost is the list-price method of the Reel 2 rounds. On a subscription login no such money is billed.
+### 8.2 Tokens and usage windows
 
-| Block | Runs | Assumed per run: output, cache read, cache write | Per run | Block | Block at the caps |
-|---|---|---|---|---|---|
-| A | 15 | 200k, 15M, 400k | $9.00 | $135 | $435 |
-| C and D | 90 | 5k, 0.5M, 50k | $0.23 | $20 | $96 |
-| E, Sonnet | 30 | 25k, 2.0M, 120k | $0.75 | $23 | $71 |
-| E, Opus | 15 | 60k, 3.0M, 150k | $2.55 | $38 | $120 |
-| F | 15 | 2k, 0.3M, 20k | $0.10 | $2 | $6 |
-| J | 90 | 30k, 2.5M, 150k | $0.93 | $83 | $212 |
-| Total | 255 | 7.8M output tokens: 3.9M Opus, 3.9M Sonnet | | about $300 | about $940 |
+Runs draw on the owner's Claude subscription, so the cost of the benchmark is tokens and usage windows, not money. Nothing is billed while usage credits stay off (`harness.md` section 3.6).
 
-- "At the caps" assumes every run stops at its output cap (28.8M output tokens in all: 12.0M Opus, 16.8M Sonnet) with cache reads in proportion.
-- Add about $100 for porting agents (assumed $20 per arm at Opus high), under $5 for builders and about $5 for the steal rerun.
-- Framefields adds one fifth to every line.
+| Block | Runs | Model | Assumed per run: output, cache read, cache write | Block output | Weight per run | Block weight |
+|---|---|---|---|---|---|---|
+| A | 15 | Opus high | 200k, 15M, 400k | 3.0M | 40 | 600 |
+| C and D | 90 | Sonnet low | 5k, 0.5M, 50k | 0.45M | 1 | 90 |
+| E, Sonnet | 30 | Sonnet low | 25k, 2.0M, 120k | 0.75M | 3 | 90 |
+| E, Opus | 15 | Opus high | 60k, 3.0M, 150k | 0.9M | 11 | 165 |
+| F | 15 | Sonnet low | 2k, 0.3M, 20k | 0.03M | 1 | 15 |
+| J | 90 | Sonnet low | 30k, 2.5M, 150k | 2.7M | 4 | 360 |
+| Total | 255 | | 7.8M output tokens: 3.9M Opus, 3.9M Sonnet | 7.8M | | 1,320 |
+
+- The weight is the scheduling unit of `harness.md` section 3.7. One unit is one block C or D run. The other weights follow the assumed token use per run, with input, cache and output tokens weighted as the price list weights them.
+- Port sessions add about 600 units, at an assumed 3 sessions per arm and 40 units each. Builders, gate sessions, smoke sessions and the steal rerun add under 100.
+- At the assumed capacity of 40 units per usage window, the first pass takes about 50 windows. With half that capacity it takes about 100, and with double about 25. The capacity of the owner's plan is not known. The first port sessions measure it before any scored run.
+- If every run stopped at its output cap, the output would be 28.8M tokens (12.0M Opus, 16.8M Sonnet) and the blocks would weigh about 3 times as much.
 - The extra runs of rubric 2.1 can at most double blocks A to J.
-- The plausible range for the first pass at 5 arms is $250 to $500. The ceiling with every cap hit and every cell extended is about $1,900.
+- The weekly limit is not known either. A weekly limit stops the benchmark until its reset.
+- A run that a usage limit makes void spends tokens that buy no result. The ledger `log/usage.csv` counts them, and the report states the total.
+
+List-price equivalent, a secondary figure. It is kept only so that this round can be set beside the Reel 2 rounds, which used the list-price method. Prices per million tokens, from Anthropic's price list as cached on 2026-11-03: Opus 5.5 at $4 input, $20 output, $0.20 cache read; Sonnet 5.5 at $2 input, $10 output, $0.10 cache read, $2.50 cache write. The Opus cache-write price is assumed at $5.00 and is to verify. At those prices the token assumptions above come to about $300 for the 255 launches, about $940 with every run at its cap, and about $100 more for the ports. None of that is billed. `metrics.json` keeps the per-run figure as `list_price_usd`, and the report prints it in one table and in no summary.
 
 ### 8.3 Time on the Mac
 
@@ -788,20 +867,23 @@ Prices per million tokens, from Anthropic's price list as cached on 2026-11-03: 
 | Blocks H and K | 5 h | |
 | Block I, 13 plants per arm | 10 h | |
 | Calibration | 1 h | |
-| Block B porting | up to 40 h, plus 4 h for Framefields | |
+| Block B porting | up to 40 h | |
+| Arm setup under the audit's rules, 5 arms and Kinetograph | 12 h | |
 
-Analyst time by hand: the claim 4 rules (2.5 h), plant patches (about 11 h), the N1 and N3 patches (2 h), marking reports true or false (about 4 h), the inventory (2 h), and block J hand builds only where no agent run passes (up to 60 min per task per arm).
+Analyst time by hand: the claim 4 rules (2.5 h), plant patches (about 11 h), the N1 and N3 patches (2 h), marking reports true or false (about 4 h), the inventory (2 h), the review of 5 reference cuts for `fixtures.json` (about 5 h), and block J hand builds only where no agent run passes (up to 60 min per task per arm).
 
-The whole benchmark is 110 to 190 machine hours at 5 arms. Because the Mac must be idle for every run and render, that is two to four weeks of calendar time.
+Scripted renders run in `srt`. The GPU gate allows a render up to 25% more wall time inside a sandbox, which could add up to 7 h to the render lines above.
+
+The whole benchmark is about 120 to 210 machine hours. Two things stretch that into calendar time. The Mac must be idle for every run and render. And every agent launch must fit into a usage window of the subscription: about 50 windows at the assumed capacity of section 8.2, which is about 17 days at 3 windows a day. Scripted renders and scoring fill the pauses. The estimate is three to six weeks, and a weekly limit can add idle days.
 
 ### 8.4 Owner minutes
 
-| Item | 5 arms | 6 arms |
-|---|---|---|
-| Sessions 1 to 4, at most (rubric 4.5) | 79 | 92 |
-| Second base checks, at most | 12.5 | 15 |
-| Six checkpoints at about 15 minutes | 90 | 90 |
-| Total, at most | about 180 | about 200 |
+| Item | Minutes |
+|---|---|
+| Sessions 1 to 4, at most (rubric 4.5) | 79 |
+| Second base checks, at most | 12.5 |
+| Six checkpoints at about 15 minutes | 90 |
+| Total, at most | about 180 |
 
 The A/B of steal candidate 3, if the results confirm it, is 24 more minutes and 6 more Opus first cuts. It is not part of this benchmark.
 
@@ -831,19 +913,29 @@ The rubric is unchanged. Each item names a point that this brief could not imple
 20. The movas layout (1.4 rule 4). movas keeps its code outside the film folder, and the npm arms carry theirs inside the run folder. With "Do not read anything outside the directory", a movas agent can read the tool's docs only through `./movas help`, while a Remotion agent can read the library's source. The brief follows each tool's docs. Pin B11.
 21. Where the run record lives (7.1). The rubric puts the whole record, renders and tree archives included, under `docs/bench/runs/` in the movas repository. At about 100 MB per master that is some 25 GB. Pin B18 keeps the big files in `alt-bench` and their hashes in the record. Amend, or accept.
 22. Effort in the record (7.1). The launch flag is recorded. The session file also carries an effort field, which the smoke test checks. The driver unsets `CLAUDE_CODE_EFFORT_LEVEL`, which would override the flag.
+23. Usage limits (5.1, 7.3). The rubric's outside failures name a model API error or overload. Runs now use a subscription, and its usage limit is not named. The brief reads a run that a usage limit interrupts as an outside failure: void, rerun, logged, never scored. Pin B20. Amend 5.1 to name it.
+24. Scope slips under a sandbox (2.3). The rubric fails a run on a write outside its directory. With the sandbox on, such a write is blocked before it lands. The brief counts each blocked attempt as a reported slip and fails a run only on a write that landed. Pin B21. Amend, or accept.
+25. Wall time under a sandbox (1.2, 2.2, 2.4). Every agent wall time and every scripted render time now includes a sandbox's overhead on the tool's own commands. The GPU gate measures the overhead per arm and per sandbox on one render, and the report prints it beside the wall tables and the block G table. The rubric has no rule for it.
+26. Framefields (1.1, 4.5, 5.2, 6.5). The rubric keeps Framefields as an optional sixth arm that joins if its reference cut exists within 4 hours. The owner dropped it on 2026-11-22 after the security audit, before any port. The rubric's "6 arms" columns stay unused, and the bar of 6.5 can be met by fframes only. Pin B28. Amend, or accept.
+27. Setup against the official quick start (8.8). The ruling after the audit departs from the official path in four ways: skills come from a hashed snapshot at the pinned version and not from the tool's installer; installs run from a lockfile; browsers, FFmpeg and Skia are provided by path with recorded hashes; and variables turn off telemetry, update checks and auto-installs and move caches into the run folder. The prompt's tool section also tells the agent not to run a few commands that the tool's own skill suggests. What the agent reads is still the official skill at the pinned version, as rule 4 of 1.4 asks. Pins B23 and B24. Amend, or accept.
+28. The default master of GiveMotion (2.4, 2.5). Its default on a Mac is a hardware encoder. The matched setting forces x264 with `--no-hardware`, and the default rows G1d and H1 keep VideoToolbox and say so. The rubric allows a default with a note, so this is a record and not a change. Pin B27.
 
 ## 10. Facts not verified
 
 Each is to verify at setup, before the step that depends on it.
 
-- Launch command: whether `--verbose` is needed with `--output-format stream-json`; whether `--setting-sources project` keeps the user's `CLAUDE.md`, skills and memory out; whether a turn limit exists in CLI 2.1.330 (`--max-turns` is in the docs and not in `--help`); whether a dedicated `CLAUDE_CONFIG_DIR` works with one login or with `CLAUDE_CODE_OAUTH_TOKEN`; whether the sandbox setting works under `-p`; the fields of the session file.
-- Prices: the Opus 5.5 cache-write price.
-- Remotion: the Node version, the non-interactive flags of `create-video`, the skills folder, the render flags, a way to set x264 threads, the telemetry switch, the licence terms for evaluation.
-- HyperFrames: project-local skills, render and check flags, commands that call a model, the telemetry switch.
-- GiveMotion: the Chrome build it downloads, which commands call or download a model, crf or preset control.
-- fframes: whether 1.4.1 is stable on crates.io, the contents of the unversioned skill URL, glTF support, offline builds, render and check flags.
-- Framefields: the commit behind npm 3.0.2, every command.
-- Kinetograph: its flags, its binary for Apple silicon.
-- movas: the pinned commit (the tree is dirty today), and the `--public` folder layout for the benchmark's sounds.
+- Launch command: whether `--verbose` is needed with `--output-format stream-json`; whether `--setting-sources project` keeps the user's `CLAUDE.md`, skills and memory out; whether a turn limit exists in CLI 2.1.330 (`--max-turns` is in the docs and not in `--help`); the fields of the session file. The docs confirm that a dedicated `CLAUDE_CONFIG_DIR` keeps its own subscription login.
+- Sandbox, login and limits, each listed in `harness.md` section 3.8 with its check: the sandbox under `-p`; GPU access under it; `allowRead` from a `--settings` file; the value of `apiKeySource` on a subscription login; the Keychain under `env -i`; what a `-p` run does at a usage limit; the length and the capacity of a usage window.
+- Setup hosts: every host in the starting lists of `harness.md` section 3.4.
+- Prices, for the secondary list-price figure only: the Opus 5.5 cache-write price.
+- Remotion: the host of its browser download, the render flags, a way to set x264 threads, whether `TMPDIR` covers every write outside the project, the licence terms for evaluation.
+- HyperFrames: render and check flags, commands that call a model, the file that `telemetry disable` writes.
+- GiveMotion: which commands call or download a model, a preset flag, the quoting of `GIVEMOTION_CHROME_ARGS`, the release date of 0.1.6.
+- fframes: whether 1.4.1 is stable on crates.io, the FFmpeg and Skia keys and digests, glTF support, offline builds, render and check flags.
+- Kinetograph: whether a first Apache-2.0 release exists and its date, and the hashes of its addon and bundled ffmpeg against the audit's values.
+- The audits: each is a static read of one version. None ran a tool, and none read a minified bundle, a native addon or a prebuilt binary in full.
+- Binaries: the URL and the digest of the Chrome for Testing build, of the FFmpeg archive and of the Skia archive.
+- `srt`: its package, version, install, flags and settings keys (`harness.md` section 3.9).
+- movas: the `--public` folder layout for the benchmark's sounds, and its Deno variables. The pin itself is settled: commit `126b710`.
 - Assets: the path of the static TTFs inside `Inter-4.1.zip`, the Kenney licence file in the local copies, fontTools with Brotli.
 - Scorer dependencies, none installed today: Tesseract (5.5.4 is the newest release, of 2026-10-28) with a pinned `eng.traineddata` from `tessdata_best`, and OpenCV for Python. ffmpeg 9.0.2 on this Mac has libvmaf, `ssim`, `psnr`, `ebur128` and `framemd5`.
