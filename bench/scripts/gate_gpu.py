@@ -387,6 +387,7 @@ def run_session(bench, arm, folder, settings):
     bad = sandbox.env_check(env, arm, folder)
     if bad:
         raise ValueError("; ".join(bad))
+    env = sandbox.cli_env(env)
     env["CLAUDE_CONFIG_DIR"] = str(bench / "claude-home")
     env["DISABLE_AUTOUPDATER"] = "1"
     work = folder / "work"

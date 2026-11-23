@@ -2,6 +2,7 @@
 import hashlib
 import json
 import os
+import pwd
 from pathlib import Path
 
 import benchlib
@@ -71,6 +72,66 @@ def env(arm_json, folder):
             text = text.replace(key, repl)
         out[name] = text
     return out
+
+
+def real_home():
+    """The owner's real home folder, from the user database and never from the inherited `HOME`."""
+    return pwd.getpwuid(os.getuid()).pw_dir
+
+
+def session_hooks(folder):
+    """Return the `hooks` block of a `--settings` file: it points each Bash command at the run's folders.
+
+    The `claude` process itself keeps the owner's real `HOME` (the macOS Keychain login needs it).
+    A `SessionStart` hook appends two lines to `$CLAUDE_ENV_FILE`, so every Bash command of the session
+    sees `HOME` and `TMPDIR` of the run (harness 3.1, 3.3). The folder is made absolute and
+    single-quoted; a path with a single quote is refused.
+    """
+    run = os.path.normpath(os.path.abspath(str(folder)))
+    if "'" in run:
+        raise ValueError(f"the run folder contains a single quote: {run}")
+    # RUSTUP_HOME: rustup finds the installed toolchain through HOME; with the run's HOME it would
+    # find none (smoke run 8, 2026-11-23). The toolchain folder is read-only to the sandbox.
+    rustup = os.path.join(real_home(), ".rustup")
+    if "'" in rustup:
+        raise ValueError(f"the rustup folder contains a single quote: {rustup}")
+    command = ("printf 'export HOME=%s\\nexport TMPDIR=%s\\nexport RUSTUP_HOME=%s\\n' "
+               f"'{run}/home' '{run}/tmp' '{rustup}' >> \"$CLAUDE_ENV_FILE\"")
+    return {"SessionStart": [{"hooks": [{"type": "command", "command": command}]}]}
+
+
+def hooks_check(settings_doc, folder):
+    """Return the failures of the `hooks` block of a run settings file: it must equal `session_hooks`."""
+    want = session_hooks(folder)
+    if settings_doc.get("hooks") != want:
+        return ["the settings file hooks are not exactly the bench SessionStart hook"]
+    return []
+
+
+def cli_env(env_map):
+    """Return the environment of the `claude` process from the tool environment `env_map`.
+
+    `HOME` is the owner's real home, `TMPDIR` is dropped (the CLI uses the system default), and the
+    run's `HOME` and `TMPDIR` reach the Bash tool through `session_hooks`. Other names stay.
+    """
+    out = dict(env_map)
+    out["HOME"] = real_home()
+    # The Keychain item of the login is found by USER as well as HOME (tested 2026-11-23: without USER,
+    # `claude auth status` reads "Not logged in").
+    out["USER"] = pwd.getpwuid(os.getuid()).pw_name
+    out.pop("TMPDIR", None)
+    return out
+
+
+def cli_env_check(env_map, folder):
+    """Return the failures of a `claude` launch environment: `HOME` must be the real home, outside the run."""
+    fails = []
+    if env_map.get("HOME") != real_home():
+        fails.append(f"HOME is {env_map.get('HOME')!r}, not the owner's real home")
+    for name in ("HOME", "TMPDIR"):
+        if name in env_map and _inside(env_map[name], folder):
+            fails.append(f"{name} of the claude process is inside the run folder: {env_map[name]}")
+    return fails
 
 
 def env_check(env_map, arm_json, folder):

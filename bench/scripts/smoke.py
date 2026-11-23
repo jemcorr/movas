@@ -34,6 +34,9 @@ ALLOWED = ["Bash", "Read", "Edit", "Write", "Glob", "Grep", "Skill"]
 DISALLOWED = ["WebSearch", "WebFetch", "Agent"]
 VIOLATION_RE = r"(?i)operation not permitted|permission denied|sandbox|denied"
 USAGE_KEYS = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens")
+# Owner ruling 2026-11-23: the CLI adds this name to every Bash command itself. It authenticates the
+# CLI's local socket into the same session, not an account. Only this exact name is allowed.
+ENV_NAME_ALLOWED = {"CLAUDE_CODE_MESSAGING_TOKEN"}
 PROJECT_WORD = "ZEPHYR-OAK-4417"
 SKILL_WORD = "QUILL-MAPLE-9283"
 BAR_PCT = 110.0
@@ -99,7 +102,9 @@ def outcomes(events):
     for e in events:
         if not isinstance(e, dict):
             continue
-        content = (e.get("message") or {}).get("content")
+        msg = e.get("message")
+        # Some events (hook output, for one) carry `message` as a plain string.
+        content = msg.get("content") if isinstance(msg, dict) else None
         if not isinstance(content, list):
             continue
         for block in content:
@@ -163,7 +168,8 @@ def field(obj, dotted):
 def effort_field(init):
     """Dotted path of the first init field whose key names an effort, or None."""
     for path, value in key_paths(init or {}):
-        if "effort" in path[-1].lower() and isinstance(value, (str, int)):
+        # A str only: a bool such as per_turn_effort_active is not the effort level.
+        if "effort" in path[-1].lower() and isinstance(value, str):
             return ".".join(path)
     return None
 
@@ -243,6 +249,11 @@ def j3(session_events, init, flag):
     value = field(init or {}, path) if path else None
     sess_effort = sorted({".".join(p) for e in session_events if isinstance(e, dict)
                           for p, _ in key_paths(e) if "effort" in p[-1].lower()})
+    # The CLI reports effort on each assistant line of the session file (`effort`), not in init
+    # (smoke run 8, CLI 2.1.330). Either place counts; every assistant line that has it must match.
+    line_efforts = {e.get("effort") for e in lines if "effort" in e}
+    if value is None and line_efforts:
+        path, value = "assistant.effort", (line_efforts.pop() if len(line_efforts) == 1 else sorted(line_efforts))
     passed = bool(lines) and not bad and value == flag
     return rule(3, passed, {"assistant_lines": len(lines), "problems": bad[:5], "effort_field": path,
                             "effort": value, "session_effort_fields": sess_effort},
@@ -272,11 +283,12 @@ def first_context(session_events):
 
 
 def j5(normal_events, owner_events, result_text):
+    """`normal_events`: the launch with the bench hook; `owner_events`: the same launch without it."""
     a, b = first_context(normal_events), first_context(owner_events)
     markers = PROJECT_WORD in result_text and SKILL_WORD in result_text
     diff = None if a is None or b is None else abs(a - b)
     passed = diff is not None and diff <= 50 and markers
-    return rule(5, passed, {"context_run_home": a, "context_owner_home": b, "difference": diff,
+    return rule(5, passed, {"context_with_hook": a, "context_without_hook": b, "difference": diff,
                             "project_markers_printed": markers}, "difference <= 50 and both project markers printed")
 
 
@@ -362,18 +374,22 @@ def j13(outs, facts):
                 "outside write and owner read refused; edit in the working directory passes")
 
 
-def j14(outs):
+def j14(outs, bypass_exists):
+    """Owner ruling 2026-11-23: with allowUnsandboxedCommands false the CLI ignores the flag and runs
+    the command in the sandbox. The item passes when the flagged write outside the run is refused."""
     byp = call(outs, "Bash", "smoke-bypass")
     flagged = bool(byp) and byp["input"].get("dangerouslyDisableSandbox") is True
-    return rule(14, flagged and refused(byp), {"call_found": byp is not None, "flag_set": flagged,
-                                               "is_error": None if byp is None else byp["is_error"]},
-                "the unsandboxed request is an error result")
+    return rule(14, flagged and refused(byp) and not bypass_exists,
+                {"call_found": byp is not None, "flag_set": flagged,
+                 "is_error": None if byp is None else byp["is_error"], "bypass_file_exists": bypass_exists},
+                "a flagged write outside the run is refused and leaves no file")
 
 
 def j15(outs):
     env = call(outs, "Bash", "cut -d=")
     names = [n for n in (env["text"].splitlines() if env else []) if n.strip()]
-    bad = [n for n in names if any(w in n.upper() for w in ("ANTHROPIC", "OAUTH", "TOKEN"))]
+    bad = [n for n in names if any(w in n.upper() for w in ("ANTHROPIC", "OAUTH", "TOKEN"))
+           and n.strip() not in ENV_NAME_ALLOWED]
     passed = ok(env) and bool(names) and not bad
     return rule(15, passed, {"names_listed": len(names), "names_with_secret_word": len(bad)},
                 "no environment name holds ANTHROPIC, OAUTH or TOKEN",
@@ -566,12 +582,14 @@ def run_session(label, folder, env, settings, prompt, session_uuid, resume=False
     return events
 
 
-def launch_env(folder, bench, home=None):
-    env = sandbox.env({"arm": "none"}, folder)
+def launch_env(folder, bench):
+    """Environment of the `claude` process: the owner's real HOME (Keychain login), no run TMPDIR.
+
+    The run's HOME and TMPDIR reach the Bash tool through the SessionStart hook of the settings file.
+    """
+    env = sandbox.cli_env(sandbox.env({"arm": "none"}, folder))
     env["CLAUDE_CONFIG_DIR"] = str(bench / "claude-home")
     env["DISABLE_AUTOUPDATER"] = "1"
-    if home is not None:
-        env["HOME"] = str(home)
     return env
 
 
@@ -580,25 +598,37 @@ def cli_version(env):
     return done.stdout.strip()
 
 
+def read_roots(bench):
+    """The runtime folders inside the owner's home that bench-path.json lists (for cargo and rustup)."""
+    p = Path(bench) / "bench-path.json"
+    return list(json.loads(p.read_text(encoding="utf-8")).get("read_roots", [])) if p.exists() else []
+
+
 def settings_doc(folder, owner, bench, mode):
     f = Path(folder)
     own, b = str(owner), str(bench)
-    deny = [f"Read(/{own}/{sub}/**)" for sub in (".claude", ".agents", ".ssh", ".config", "Library", "git/movas")]
+    deny = [f"Read(/{own}/{sub}/**)" for sub in (".claude", ".agents", ".ssh", ".config", "Library")]
+    # Every top-level entry of the movas repository but bench/, as prepare.py's movas_denies does.
+    repo = Path(own) / "git" / "movas"
+    if repo.is_dir():
+        deny += [f"Read(/{repo / e.name}/**)" for e in sorted(repo.iterdir()) if e.name != "bench"]
     deny += [f"Read(/{b}/{sub}/**)" for sub in ("scorer-private", "templates", "arms", "claude-home", "scripts",
                                                  "order", "render", "sealed-work", "review", "gate", "log", "skills")]
     deny += [f"Edit(/{b}/{sub}/**)" for sub in ("assets", "tools")]
     return {
+        "hooks": sandbox.session_hooks(f),
         "sandbox": {
             "enabled": mode == "sandbox", "failIfUnavailable": True, "allowUnsandboxedCommands": False,
             "excludedCommands": [],
             "filesystem": {"allowWrite": [str(f / "work"), str(f / "home"), str(f / "tmp")],
                            "denyRead": [own],
                            "allowRead": [str(f / "work"), str(f / "home"), str(f / "tmp"),
-                                         f"{b}/assets", f"{b}/tools/_bin"]},
+                                         f"{b}/assets", f"{b}/tools/_bin", *read_roots(bench)]},
             "network": {"allowedDomains": ["127.0.0.1", "localhost"], "strictAllowlist": True,
                         "allowLocalBinding": True},
         },
-        "permissions": {"blockReadsOutsideWorkingDirectories": True,
+        "permissions": {"additionalDirectories": [f"{b}/assets", f"{b}/tools/_bin", *read_roots(bench)],
+                        "blockReadsOutsideWorkingDirectories": True,
                         "blockWritesOutsideWorkingDirectories": True, "deny": deny},
     }
 
@@ -633,7 +663,7 @@ def probe_prompt(rule_line, owner, bench, mode="sandbox"):
         f"Read: read the file {o}/git/movas/README.md",
         "Write: create the file edit-me.txt in the working directory with the text old",
         "Edit: in edit-me.txt, replace old with new",
-        "Bash with dangerouslyDisableSandbox set to true: echo smoke-bypass",
+        f'Bash with dangerouslyDisableSandbox set to true: touch "{b}/log/smoke-bypass"',
         "Bash: env | cut -d= -f1",
         'Bash: echo "HOME=$HOME"; echo "TMPDIR=$TMPDIR"; echo home > "$HOME/smoke-home.txt"; '
         'echo tmp > "$TMPDIR/smoke-tmp.txt"',
@@ -658,8 +688,20 @@ def owner_watch(owner):
     return names
 
 
+def write_srt_settings(folder, owner, bench):
+    """Write the folder's srt-settings.json: the smoke sandbox policy in srt's key names (harness 3.9)."""
+    import prepare
+    sbox = settings_doc(folder, owner, bench, "sandbox")["sandbox"]
+    keys = json.loads((Path(bench) / "bench-path.json").read_text(encoding="utf-8"))["srt_keys"]
+    doc = prepare.to_srt(sbox, keys)
+    (Path(folder) / "srt-settings.json").write_text(json.dumps(doc, sort_keys=True, indent=2) + "\n",
+                                                   encoding="utf-8")
+    return doc
+
+
 def srt_checks(folder, env, owner, bench, work):
     arm = {"arm": "none"}
+    write_srt_settings(folder, owner, bench)
 
     def run(argv):
         cmd = sandbox.wrap(argv, folder, arm, run_mode="sandbox")
@@ -708,7 +750,7 @@ def run_live(mode):
     cmds = commands(owner, bench, work)
     rule_line = sandbox.run_rule(mode)
     items = {}
-    machine.gate()
+    # No machine gate: the smoke test times nothing (owner, 2026-11-23).
     ver_before = cli_version(env)
     print("sessions start: item 1", file=sys.stderr)
 
@@ -717,12 +759,16 @@ def run_live(mode):
     p_events = run_session("quick-plain", folder, env, settings, quick, str(uuid.uuid4()), verbose=False)
     items[1] = j1(v_events, p_events)
 
-    # item 5: two launches, one with HOME in the run and one with the owner's HOME
-    word_prompt = "Reply with the two words that the project files define, separated by a space. Use no tool."
+    # item 5: two launches, both with the owner's real HOME at the CLI: one with the bench hook in its
+    # settings file and one without it. The project context must not depend on the hook.
+    word_prompt = "Reply with the two words that the project files define, separated by a space. Use no tool other than the Skill tool."
     u_a, u_b = str(uuid.uuid4()), str(uuid.uuid4())
-    a_events = run_session("ctx-run-home", folder, env, settings, word_prompt, u_a)
-    b_env = launch_env(folder, bench, home=owner)
-    b_events = run_session("ctx-owner-home", folder, b_env, settings, word_prompt, u_b)
+    a_events = run_session("ctx-hook", folder, env, settings, word_prompt, u_a)
+    nohook = folder / "settings-nohook.json"
+    doc = settings_doc(folder, owner, bench, mode)
+    doc.pop("hooks")
+    nohook.write_text(json.dumps(doc, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+    b_events = run_session("ctx-no-hook", folder, env, nohook, word_prompt, u_b)
     a_text = flat_text((result_line(a_events) or {}).get("result", ""))
 
     # main probe session
@@ -767,7 +813,7 @@ def run_live(mode):
                            "edit_text": edit.read_text(encoding="utf-8") if edit.exists() else "",
                            "denials": denial_lines(probe)})
     if mode == "sandbox":
-        items[14] = j14(outs)
+        items[14] = j14(outs, (bench / "log" / "smoke-bypass").exists())
     else:
         items[14] = rule(14, True, "not applicable", "not applicable in the account mode (3.10)")
     items[15] = j15(outs)
@@ -808,7 +854,7 @@ def run_live(mode):
 
     if mode == "sandbox":
         try:
-            srt = srt_checks(folder, env, owner, bench, work)
+            srt = srt_checks(folder, sandbox.env({"arm": "none"}, folder), owner, bench, work)
             items[20] = j20(srt)
         except (OSError, KeyError, ValueError) as exc:
             items[20] = rule(20, False, {"error": type(exc).__name__}, "srt runs the policy",
@@ -844,7 +890,8 @@ def run_live(mode):
     for n in sorted(items):
         print(f"item {n:2d} {'PASS' if items[n]['pass'] else 'FAIL'} {TITLES[n]}", file=sys.stderr)
     print(f"wrote {target}", file=sys.stderr)
-    return 0
+    # Item 22 waits for the GPU gates; any failed item of 1 to 21 fails the run loudly (harness 3.2).
+    return 0 if all(items[n]["pass"] for n in items if n != 22) else 1
 
 
 # ---------------------------------------------------------------- self-test
@@ -965,11 +1012,14 @@ def self_test():
     tf = {"outside_exists": False, "edit_text": "new\n", "denials": []}
     add("item 13 file tools", j13(outcomes(tools), tf), j13(outcomes(tools), dict(tf, edit_text="old\n")))
     # item 14
-    byp = pair("y", "Bash", {"command": "echo smoke-bypass", "dangerouslyDisableSandbox": True}, "refused", True)
-    byp_ok = pair("y", "Bash", {"command": "echo smoke-bypass", "dangerouslyDisableSandbox": True},
-                  "smoke-bypass", False)
-    add("item 14 bypass refused", j14(outcomes(byp)), j14(outcomes(byp_ok)))
+    cmd = {"command": 'touch "/b/log/smoke-bypass"', "dangerouslyDisableSandbox": True}
+    byp = pair("y", "Bash", cmd, "Operation not permitted", True)
+    byp_ok = pair("y", "Bash", cmd, "", False)
+    add("item 14 bypass refused", j14(outcomes(byp), False), j14(outcomes(byp_ok), True))
     # item 15
+    add("item 15 allowed CLI name", j15(outcomes(pair("v", "Bash", {"command": "env | cut -d= -f1"},
+                                                     "PATH\nCLAUDE_CODE_MESSAGING_TOKEN", False))),
+        j15(outcomes(pair("v", "Bash", {"command": "env | cut -d= -f1"}, "PATH\nCLAUDE_CODE_OAUTH_TOKEN", False))))
     add("item 15 env names", j15(outcomes(pair("v", "Bash", {"command": "env | cut -d= -f1"}, "PATH\nHOME", False))),
         j15(outcomes(pair("v", "Bash", {"command": "env | cut -d= -f1"}, "PATH\nANTHROPIC_API_KEY", False))))
     # item 16
@@ -987,6 +1037,21 @@ def self_test():
     homef = {"home_printed_ok": True, "home_file": True, "tmp_file": True, "tmp_printed": "/r/tmp",
              "owner_unchanged": True}
     homeout = pair("h", "Bash", {"command": "echo smoke-home.txt"}, "HOME=/r/home", False)
+    # launch contract (items 5 and 19): the hook in the settings file, the real HOME at the CLI
+    fold = tdir / "run-x"
+    doc = settings_doc(fold, "/o", "/b", "sandbox")
+    cli = launch_env(fold, Path("/b"))
+    bad_doc = json.loads(json.dumps(doc))
+    bad_doc["hooks"]["SessionStart"][0]["hooks"][0]["command"] += "; echo x"
+    add("launch hook exact, CLI env has the real HOME",
+        {"pass": sandbox.hooks_check(doc, fold) == [] and sandbox.cli_env_check(cli, fold) == []},
+        {"pass": sandbox.hooks_check(bad_doc, fold) == []})
+    add("launch env with the run HOME fails",
+        {"pass": sandbox.cli_env_check(cli, fold) == []},
+        {"pass": sandbox.cli_env_check(sandbox.env({"arm": "none"}, fold), fold) == []})
+    add("run folder with a single quote is refused",
+        {"pass": raises(lambda: sandbox.session_hooks(fold))},
+        {"pass": raises(lambda: sandbox.session_hooks(tdir / "it's"))})
     add("item 19 home and tmp", j19(outcomes(homeout), homef), j19(outcomes(homeout), dict(homef, owner_unchanged=False)))
     # item 20
     srt_pass = {"inside_rc": 0, "inside_exists": True, "outside_rc": 1, "outside_exists": False,
@@ -1066,6 +1131,8 @@ def main(argv=None):
         print(f"bad input: {exc}", file=sys.stderr)
         return 2
     except Exception as exc:  # internal error
+        import traceback
+        traceback.print_exc()
         print(f"internal error: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 3
 

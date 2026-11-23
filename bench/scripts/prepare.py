@@ -318,11 +318,27 @@ def to_srt(sbox, keys):
     for dotted, value in leaves(sbox):
         if dotted not in keys:
             raise Stop(f"bench-path.json srt_keys has no srt name for {dotted}")
+        if keys[dotted] is None:
+            # srt has no such setting (harness 3.9): srt always enforces, never runs a command
+            # unsandboxed, and has no excluded commands. Only these four may be dropped.
+            if dotted not in SRT_NO_EQUIVALENT:
+                raise Stop(f"bench-path.json srt_keys drops {dotted}, which srt must enforce")
+            if dotted == "enabled" and value is not True:
+                raise Stop("an srt policy with the sandbox disabled is refused")
+            if dotted == "excludedCommands" and value:
+                raise Stop("srt has no excluded commands, and the policy lists some")
+            if dotted == "allowUnsandboxedCommands" and value is not False:
+                raise Stop("srt cannot allow unsandboxed commands, and the policy asks for it")
+            continue
         node = out
         parts = keys[dotted].split(".")
         for part in parts[:-1]:
             node = node.setdefault(part, {})
         node[parts[-1]] = value
+    # srt 0.0.83 refuses a settings file without these two lists; empty adds no permission.
+    if keys.get("network.allowedDomains") == "network.allowedDomains":
+        out.setdefault("network", {}).setdefault("deniedDomains", [])
+        out.setdefault("filesystem", {}).setdefault("denyWrite", [])
     return out
 
 
@@ -335,7 +351,10 @@ def settings_for(folder, arm, phase, mode, srt):
             raise Stop("bench-path.json has no srt_keys: setup has not recorded the key names of srt")
         return to_srt(sbox, keys)
     check_reads(sbox["filesystem"]["allowRead"], deny)
-    return {"permissions": {"blockReadsOutsideWorkingDirectories": True,
+    return {"hooks": sandbox.session_hooks(normal(folder)),
+            "permissions": {"additionalDirectories": [p for p in sbox["filesystem"]["allowRead"]
+                                                      if not p.startswith(normal(folder) + "/")],
+                            "blockReadsOutsideWorkingDirectories": True,
                             "blockWritesOutsideWorkingDirectories": True,
                             "deny": deny},
             "sandbox": sbox}
@@ -381,7 +400,7 @@ def template_rules(arm, kind, arm_json, tpl):
         for env_name in env:
             if env_name.startswith(("ANTHROPIC_", "CLAUDE_")):
                 bad.append(f"{name}: env {env_name}")
-    rules.append(rule("1.4-4", not bad, bad, [], "no hooks, apiKeyHelper or ANTHROPIC_/CLAUDE_ env in project settings"))
+    rules.append(rule("1.4-4", not bad, bad, [], "no hooks, apiKeyHelper or ANTHROPIC_/CLAUDE_ env in project settings (the bench hook lives in the --settings file only)"))
     commit = arm_json.get("skills", {}).get("commit", "")
     snap = bench() / "skills" / arm / commit if commit else None
     got_skills = tree_hash(walk_entries(tpl / ".claude" / "skills")[0])
@@ -560,6 +579,24 @@ def cmd_warm(args):
 
 FILM_TEXT = (TESTDATA / "film.md").read_text(encoding="utf-8")
 SKILL_TEXT = "# skill one\n"
+SRT_NO_EQUIVALENT = {"enabled", "excludedCommands", "failIfUnavailable", "allowUnsandboxedCommands"}
+
+
+# The key names of srt 0.0.83 (its README, "Configuration"). None: srt has no such setting.
+SRT_KEYS_REAL = {
+    "allowUnsandboxedCommands": None,
+    "enabled": None,
+    "excludedCommands": None,
+    "failIfUnavailable": None,
+    "filesystem.allowRead": "filesystem.allowRead",
+    "filesystem.allowWrite": "filesystem.allowWrite",
+    "filesystem.denyRead": "filesystem.denyRead",
+    "network.allowLocalBinding": "network.allowLocalBinding",
+    "network.allowedDomains": "network.allowedDomains",
+    "network.strictAllowlist": "network.strictAllowlist",
+}
+
+
 SRT_KEYS = {
     "allowUnsandboxedCommands": "allow_unsandboxed",
     "enabled": "enabled",
@@ -804,6 +841,29 @@ def check_srt():
     return good, bad
 
 
+def check_srt_drop():
+    """Good: the real srt names drop the four Claude-only keys. Bad: dropping a filesystem key stops."""
+    real = dict(SRT_KEYS_REAL)
+    with fresh_bench() as root:
+        bp = json.loads((root / "bench-path.json").read_text(encoding="utf-8"))
+        bp["srt_keys"] = real
+        write_json(root / "bench-path.json", bp)
+        data = settings_for(root / "runs" / "x", "movas", "run", "sandbox", True)
+        good = ("enabled" not in data and "filesystem" in data
+                and data["filesystem"]["denyRead"] == [normal(owner_home())]
+                and data["network"]["strictAllowlist"] is True)
+    with fresh_bench() as root:
+        bp = json.loads((root / "bench-path.json").read_text(encoding="utf-8"))
+        bp["srt_keys"] = dict(real, **{"filesystem.allowRead": None})
+        write_json(root / "bench-path.json", bp)
+        try:
+            settings_for(root / "runs" / "x", "movas", "run", "sandbox", True)
+            bad = False
+        except Stop:
+            bad = True
+    return good, bad
+
+
 def check_render_folder():
     """Good: a tar input gives work/, home/, tmp/ (0700) and srt-settings.json. Bad: an existing folder stops."""
     with fresh_bench() as root:
@@ -845,6 +905,29 @@ def check_env():
         good = sandbox.env_check(env_map, arm, folder) == []
         env_map["REMOTION_LICENSE"] = "x"
         bad = sandbox.env_check(env_map, arm, folder) != []
+    return good, bad
+
+
+def check_hook():
+    """Good: a run settings file holds exactly the bench hook. Bad: a changed hook, a run HOME in the CLI env, a quoted path."""
+    with fresh_bench() as root:
+        folder = root / "runs" / "x"
+        data = settings_for(folder, "movas", "run", "sandbox", False)
+        good = (sandbox.hooks_check(data, normal(folder)) == []
+                and data["hooks"]["SessionStart"][0]["hooks"][0]["command"].endswith(">> \"$CLAUDE_ENV_FILE\"")
+                and "hooks" not in settings_for(folder, "movas", "run", "sandbox", True))
+        arm = json.loads((root / "arms" / "movas.json").read_text(encoding="utf-8"))
+        cli = sandbox.cli_env(sandbox.env(arm, folder))
+        good = good and sandbox.cli_env_check(cli, folder) == []
+        data["hooks"]["SessionStart"][0]["hooks"][0]["command"] += "; echo x"
+        bad_hook = sandbox.hooks_check(data, normal(folder)) != []
+        bad_env = sandbox.cli_env_check(sandbox.env(arm, folder), folder) != []
+        try:
+            sandbox.session_hooks(root / "it's")
+            quote = False
+        except ValueError:
+            quote = True
+        bad = bad_hook and bad_env and quote
     return good, bad
 
 
@@ -918,8 +1001,10 @@ def selftest():
         ("A24", "own install readable, other arms denied", check_deny_others),
         ("A33", "account mode writes enabled false", check_account),
         ("3.9", "srt format renames every leaf", check_srt),
+        ("3.9", "srt drops only the Claude-only keys", check_srt_drop),
         ("3.9", "render-folder makes work, home, tmp and srt file", check_render_folder),
         ("7.1", "launch environment check", check_env),
+        ("3.3", "run settings hold the exact bench hook; CLI env keeps the real HOME", check_hook),
         ("1.4-4", "settings file has absolute paths, no ~", check_tilde),
         ("A33", "lock-tree and unlock-tree", check_lock),
         ("A12", "warm is not implemented, template needs ref.warm.json", check_warm),

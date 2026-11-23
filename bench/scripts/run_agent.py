@@ -770,7 +770,16 @@ def _run_locked(bench, run_id, ids, row, arm, smoke, mode, run_dir, gate, gate_c
     names = bad_env_names(arm)
     if names:
         raise Stop(EXIT_BAD_INPUT, "arm env holds " + ", ".join(names))
-    launch_env = {**env, "CLAUDE_CONFIG_DIR": str(bench / "claude-home"), "DISABLE_AUTOUPDATER": "1"}
+    # The claude process keeps the owner's real HOME (Keychain login); the settings hook gives the
+    # session's Bash commands the run's HOME and TMPDIR (harness 3.1, 3.3).
+    launch_env = {**sandbox.cli_env(env), "CLAUDE_CONFIG_DIR": str(bench / "claude-home"), "DISABLE_AUTOUPDATER": "1"}
+    fails = sandbox.cli_env_check(launch_env, run_dir)
+    try:
+        fails += sandbox.hooks_check(json.loads((run_dir / "settings.json").read_text(encoding="utf-8")), run_dir)
+    except (OSError, ValueError) as exc:
+        fails.append(f"settings.json: {exc}")
+    if fails:
+        raise Stop(EXIT_BAD_INPUT, "launch check: " + "; ".join(fails))
 
     # Step 3: the prompt.
     body = agent_body(read_text(frozen / "agents" / f"{btype}-{arm['arm']}.md"))
@@ -1041,7 +1050,7 @@ def _world(root, scenarios_rows):
         (bench / "templates" / "fake" / kind / "FILM.md").write_text("film\n", encoding="utf-8")
         write_json(bench / "templates" / "fake" / f"{kind}.manifest.json", {"entries": []})
     (bench / "scripts" / "prepare.py").write_text(
-        "import shutil, sys\n"
+        "import json, shutil, sys\n"
         "from pathlib import Path\n"
         "BENCH = Path(__file__).resolve().parents[1]\n"
         "if sys.argv[1] != 'clone':\n    sys.exit(2)\n"
@@ -1052,7 +1061,10 @@ def _world(root, scenarios_rows):
         "run.mkdir(parents=True, exist_ok=True)\n"
         "shutil.copytree(BENCH / 'templates' / arm / state, run / 'work')\n"
         "for name in ('home', 'tmp'):\n    (run / name).mkdir(exist_ok=True)\n"
-        "(run / 'settings.json').write_text('{}\\n', encoding='utf-8')\n", encoding="utf-8")
+        f"sys.path.insert(0, {str(Path(__file__).resolve().parent)!r})\n"
+        "from benchlib import sandbox\n"
+        "(run / 'settings.json').write_text(json.dumps({'hooks': sandbox.session_hooks(run)}) + '\\n', encoding='utf-8')\n",
+        encoding="utf-8")
     arm = {"arm": "fake", "version": "0.1", "commit": "abc", "lockfile_sha256": "00",
            "runtimes": {"node": "22"}, "env": {"DO_NOT_TRACK": "1", "FAKE_CACHE": "{RUN}/home/cache"},
            "required_env": {"DO_NOT_TRACK": "1"}, "forbidden_env": ["ANTHROPIC_API_KEY"],
