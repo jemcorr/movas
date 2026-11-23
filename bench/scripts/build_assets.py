@@ -37,7 +37,7 @@ FILM_SAMPLES = 2_880_000
 SAMPLES_PER_FRAME = 1600
 INT_FS = 32767.0
 MUSIC_LEVEL = 0.50
-GATE_LUFS = -16.0
+GATE_LUFS = -23.0
 GATE_TOL_LU = 1.0
 GATE_TP_DBTP = -1.0
 GAIN_STEPS = 6
@@ -159,6 +159,17 @@ def find_one(root, name):
     if len(hits) != 1:
         raise BadInput(f"expected one file named {name} under {root}, found {len(hits)}")
     return hits[0]
+
+
+def inter_licence(root):
+    """Inter's OFL text: `OFL.txt` in older zips, `LICENSE.txt` in Inter 4.1. Must name the SIL OFL 1.1."""
+    for name in ("OFL.txt", "LICENSE.txt"):
+        hits = sorted(Path(root).rglob(name))
+        if len(hits) == 1:
+            if "SIL Open Font License, Version 1.1" not in hits[0].read_text(encoding="utf-8"):
+                raise BadInput(f"{hits[0]} is not the SIL Open Font License 1.1")
+            return hits[0]
+    raise BadInput(f"expected one OFL.txt or LICENSE.txt under {root}")
 
 
 def licence_text(root):
@@ -925,7 +936,7 @@ def build(args):
             woff_results.append(check_woff2(len(TTFont(font_src[w]).getGlyphOrder()),
                                             len(woff.getGlyphOrder()),
                                             (fonts / WOFF2_NAMES[w]).read_bytes()[:4]))
-        shutil.copyfile(find_one(inter, "OFL.txt"), fonts / "OFL.txt")
+        shutil.copyfile(inter_licence(inter), fonts / "OFL.txt")
         rules.extend(woff_results)
         (assets / "text-metrics.json").write_text(
             json.dumps(metrics, indent=2, sort_keys=True) + "\n", encoding="utf-8")
@@ -958,7 +969,7 @@ def build(args):
         (assets / "data" / "variants.csv").write_text(variants_csv(variants), encoding="utf-8")
         rules.append(check_variants(variants))
 
-        ofl = find_one(inter, "OFL.txt").read_text(encoding="utf-8")
+        ofl = inter_licence(inter).read_text(encoding="utf-8")
         kenney = [("Kenney Interface Sounds 1.0 (sfx/pop, tick, click_a, click_b)", licence_text(kint)),
                   ("Kenney Impact Sounds 1.0 (sfx/impact, end_hit)", licence_text(kimp))]
         (assets / "LICENSES.md").write_text(licences_md(ofl, kenney), encoding="utf-8")
@@ -1054,14 +1065,15 @@ def self_test():
     line("bed", p, f, "2,880,000 samples, equal channels, peak 0.8; a short bed is rejected")
 
     # gate
-    p = check_gate(-16.9, -1.0)
-    f = check_gate(-16.2, -0.9)
-    line("loudness-gate", p, f, "-16.9 LUFS and -1.0 dBTP pass (1.0 LU, -1.0 dBTP); -0.9 dBTP is rejected")
-    f = check_gate(-17.1, -1.5)
-    line("loudness-tolerance", p, f, "-17.1 LUFS is 1.1 LU off and is rejected")
+    p = check_gate(GATE_LUFS - 0.9, -1.0)
+    f = check_gate(GATE_LUFS - 0.2, -0.9)
+    line("loudness-gate", p, f, "target -0.9 LU and -1.0 dBTP pass (1.0 LU, -1.0 dBTP); -0.9 dBTP is rejected")
+    f = check_gate(GATE_LUFS - 1.1, -1.5)
+    line("loudness-tolerance", p, f, "1.1 LU under the target is rejected")
 
-    # gain with headroom: mix loudness = -20 + 20 log10(g), true peak = -4.5 + 20 log10(g)
-    lin = lambda g: (-20 + 20 * math.log10(g), -4.5 + 20 * math.log10(g))
+    # gain with headroom: mix loudness = -20 + 20 log10(g), true peak = -20.5 - GATE_LUFS + 20 log10(g),
+    # so the gain that meets the target puts the peak at -0.5 dBTP and must be lowered to -1.0
+    lin = lambda g: (-20 + 20 * math.log10(g), -20.5 - GATE_LUFS + 20 * math.log10(g))
     g, trials = solve_gain(lin, -20.0, 0.1)
     ok_tp = trials[-1]["dbtp"] <= GATE_TP_DBTP and any(t["reason"] == "true peak headroom" for t in trials)
     p = rule("gain-headroom", ok_tp and gate_passes(trials[-1]["lufs"], trials[-1]["dbtp"]), g, "dbtp <= -1.0", "")

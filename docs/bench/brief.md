@@ -80,7 +80,7 @@ A 60 s vertical promo for a fictional lamp maker. All content is invented. The d
   "bpm": 120, "frames_per_beat": 15, "frames_per_bar": 60,
   "audio_rate": 48000, "samples_per_frame": 1600,
   "video": "H.264, yuv420p", "audio": "AAC, 48 kHz, stereo",
-  "loudness_target_lufs": -16.0, "loudness_tolerance_lu": 1.0, "true_peak_max_dbtp": -1.0,
+  "loudness_target_lufs": -23.0, "loudness_tolerance_lu": 1.0, "true_peak_max_dbtp": -1.0,
   "scenes": {"S1": [0, 179], "S2": [180, 599], "S3": [600, 899], "S4": [900, 1259], "S5": [1260, 1559], "S6": [1560, 1799]},
   "parity_frames": [90, 150, 290, 440, 590, 700, 880, 1000, 1230, 1330, 1500, 1790],
   "h_ocr_frames": {"S2": [290, 330, 390, 440, 500, 590], "S5": [1290, 1340, 1390, 1440, 1490, 1540]}
@@ -146,7 +146,7 @@ whoosh,sfx/whoosh.wav,0.600,built by the asset script
 riser,sfx/riser.wav,2.000,built by the asset script
 ```
 
-Loudness target of the finished mix: -16.0 LUFS integrated, within 1.0 LU, with the true peak at or under -1.0 dBTP. The asset script scales all assets by one common factor so that the mix of this section meets the target with the levels as written. No arm adds a gain stage.
+Loudness target of the finished mix: -23.0 LUFS integrated, within 1.0 LU, with the true peak at or under -1.0 dBTP. The asset script scales all assets by one common factor so that the mix of this section meets the target with the levels as written. No arm adds a gain stage.
 
 ## F5. Events
 
