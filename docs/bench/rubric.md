@@ -872,3 +872,43 @@ Reason: 2.4 and 2.5 allow a default with a note. This text records which of Give
 Condition B8 is removed. The browser ruling is reopened only if one arm with no browser meets B1 to B7 at the standing n=3 per arm. No second session and no n=6 runs are scheduled. Before any reversal the owner may ask for a repeat.
 
 Reason: with every version pinned, a second session later in time guards only against model-serving and machine drift, which time-paired runs already control. n=6 doubles the note runs of the arms it reads for a check that n=3 with time pairing already approximates. The cost exceeded the decision value. Brief section 9, point 1, is closed by this amendment.
+
+### A30. 2026-11-23. Which cells and pairs can get 3 more runs (2.1, A17)
+
+The 3 more runs of 2.1 go only where a rule of section 6 reads the comparison. The trigger of 2.1 is read on these pairs and on no other:
+
+| Cells | Pair | Read by |
+|---|---|---|
+| Block A | movas and Remotion | 6.4, first cuts |
+| Each note of block C | movas and Remotion | 6.2, claim 9 |
+| Block A, and each note of blocks C, D and E | movas and fframes, only when fframes meets B4 and B6 | 6.5, B1, B2 and B5 |
+| F1 | movas and each other arm | 6.2, claim 9. 6.3, candidate 9. 6.5, B1 and B5 |
+
+Block J gets no extra runs. When a pair's trigger fires in a cell, the 3 more runs go to the two arms of that pair and to no other arm. The triggers are read once, after the first pass is scored and after B4 and B6 are known. An arm gets 3 more runs in a cell at most once, and they serve every pair of that arm that fired there. The trigger keeps its two conditions and its two metrics, peak and wall. Its second condition reads the thresholds of the rules in the pair's row.
+
+A comparison of two arms reads the same replicates on both: 1 to 6 in a cell where that pair got the 3 more runs, and 1 to 3 in every other cell. A value of one arm alone, and a count or a median that a rule takes over more than two arms, reads replicates 1 to 3 on every arm. A17 holds per arm: an arm that gets 3 more F1 runs and no more N1 runs gets 3 N1 carriers. The runs of this amendment are the only runs past n=3. A29 adds none.
+
+Reason: the old trigger gave 3 more runs to every arm of a cell when movas and any one arm met it, in block J too. Its ceiling was about as large as the whole first pass. No rule of section 6 reads a block J cost. The cost rules read movas against Remotion (claim 9 and the first-cut row of 6.4), movas against fframes (B1, B2 and B5), and every arm on F1 (candidate 9). B1, B2 and B5 matter only when fframes also meets B4 and B6. A run for any other pair changes no outcome.
+
+### A31. 2026-11-23. N7 runs at Sonnet low only (1.3, 1.6, 4.2, 4.5, 5.2, 6.3)
+
+The second setting of N7, Opus at high effort, is dropped. Block E is N7 and N8 at Sonnet low, at n=3 per note per arm. The count of 1.6 is 9 cells per arm: N1 to N8 and F1. The second-setting row of 1.3, the 1.6 pin for "one cell at Opus high" and the cap row "E creative, Opus high" of 5.2 are unused. Candidate 6 counts misread verdicts over 24 runs per arm, and its thresholds stand. Session 3 counts 6 runs per arm. At five arms it holds at most 36 clips and takes at most 25 minutes, and the four sessions total at most 57 clips and 69 minutes. In rule 8 of 4.2 no Opus runs are left to mix.
+
+Reason: no rule of section 6 reads the Opus cell. Candidate 7 reads N7 and N8 at Sonnet low, and 6.1 has no row for it. The cell cost 15 Opus runs and up to 15 more clips in session 3.
+
+### A32. 2026-11-23. Block J runs twice, and a third time only on a split (1.3, 1.4 rule 2, 2.7)
+
+Each task of block J gets 2 Sonnet low runs per arm. A third run is launched only on a split: exactly one of the two passed with only the tool and its documented features. A task scores 2 when both runs pass that way, or when 2 of the 3 do. Scores 1 and 0, the hand build and the "cannot" of 5.1 stand as written. Rule 2 of 1.4 does not apply to block J. The agent cost of a task is the median and the range of the runs made, printed with their count for the arms that score 2. No difference is called on it.
+
+Reason: score 2 is a majority of 3. When the first two runs agree, a third cannot change whether the task scores 2. At a fixed n=3 the third runs were 30 launches, and no rule of section 6 reads the cost medians that they fed.
+
+### A33. 2026-11-23. Sandbox or bench account, decided at the smoke test (2.3, A24, A25, A27)
+
+At the smoke test the gate of A25 measures its share on movas and on at least one other arm: one render's wall inside the sandbox as a share of its wall outside, per sandbox.
+
+- If every measured share is 110% or under, the sandbox stays as A24, A25 and A27 describe it.
+- If any measured share is over 110%, no arm runs in the Seatbelt sandbox. Every run and every render then runs under a separate macOS user account, which the owner creates for the benchmark. Items 1 to 4 of A27 stand: installs from pinned lockfiles with hashes, binaries and skill snapshots by hash, the variables that turn telemetry off, and `HOME` and `TMPDIR` inside the run's folders. The setup sandbox of item 1 stays, because setup is neither a run nor a render. Of item 5, only the list of commands that a prompt tells the agent not to run stands: the network stays open. The shares, the 125% gate and the "sandbox-sensitive" note of A25 no longer apply. In A24 a blocked attempt is then one that a permission rule or the account's file permissions denied. A write that landed outside the run's folders still fails the run. A file that a tool's own documented command writes outside them, and that the arm's gate showed, is listed per arm and fails no run.
+
+The choice holds for every arm alike, and it is recorded with the measured shares before the first counted run. In both cases everything that the benchmark installs lives under the benchmark's folder or in a run's own `HOME`, and it is moved to the Trash at teardown.
+
+Reason: owner ruling of 2026-11-23. A25 allowed a sandbox cost of up to 125% in every wall and render time. Over 110% on a measured arm, the account replaces the sandbox. The account keeps the tools out of the owner's files through file permissions. It does not block the network, and it does not hold a run's writes to that run's folders.
