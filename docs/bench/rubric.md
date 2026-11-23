@@ -667,3 +667,202 @@ The analyst logs the reason and the time before each rerun starts. No run is red
 Frozen: 2026-11-22. Amendments only by dated section below.
 
 ## Amendments
+
+All 28 amendments below were approved by the owner on 2026-11-22, before any run, with the recommended option on each judgement call. Source: `amendments-draft.md`.
+
+### A1. 2026-11-22. Hue of the received bubble (3.2 N1 and N5, 2.6 P11)
+
+`film.md` gives the received bubble a tinted grey with a stated hue, not a pure grey. In N1, N5 and P11, "the received colour" is the fill of a received bubble as the arm's own reference cut renders it. The scorer measures it and `arms.md` stores it. A hue is the circular mean over the fill pixels whose HSV saturation is 0.10 or more and whose value is 0.2 or more. If fewer than 20% of the fill pixels qualify, the element has no hue and its hue test fails. Every colour of `film.md` that a hue rule tests has a saturation of 0.15 or more. The tolerance of 10 degrees does not change.
+
+Reason: a pure grey has no hue, so the hue tests of N1, N5 and P11 could not be scored on the film that the research file describes.
+
+### A2. 2026-11-22. No tile pop in the base film (1.6, 3.1 T5, 3.2 N7)
+
+In the base film no S5 tile pops. The four S5 columns are smooth paths over their whole span, as 1.6 pins. N7 adds the pop. Where the research file's S5 describes a tile that pops, `film.md` replaces it.
+
+Reason: a pop inside a column would fail T5 on that column in every untouched reference cut, and N7 would ask for a motion that the base film already has.
+
+### A3. 2026-11-22. How a dead stretch is counted (2.9, 6.3 candidate 8)
+
+Per frame, take the mean absolute difference of the full-range gray frame from the frame before. A still run is a maximal run of frames whose values are all under 1.0. Each still run is cut at every frame that holds a sound-effect onset found in the cut's own audio, and that frame is dropped. Each piece of 60 frames or more is one dead stretch. The "60 frames" and the "1 of 255" of 2.9 do not change.
+
+The count cannot tell a hold or a slow move from a dead stretch. `film.md` is written so that a faithful cut counts 0: its longest still piece is 59 frames. Calibration (2.11) runs the count on every untouched reference cut. If any reference cut counts 1 or more, the count is still reported for every arm, with each reference cut's count beside it, and steal candidate 8 of 6.3 is inconclusive.
+
+Reason: 2.9 leaves the reading of "mean" open, and a count that is above 0 on a faithful cut cannot support a decision. Block A runs before the reference cuts exist, so the consequence is fixed here and not after the block's results.
+
+### A4. 2026-11-22. Tool time is the union of the tool-call intervals (1.2, 2.2, 6.3)
+
+A tool call's interval runs from the timestamp of the transcript entry that holds the call to the timestamp of the entry that holds its result. Tool time is the length of the union of the run's intervals up to the hand-back. Model time is wall minus tool time and is never negative. The sum of the call durations is reported beside it as "tool time, summed" and enters no rule. The tool-time row of 2.2 and candidates 1 and 9 of 6.3 read the union. Candidate 10 of 6.3 reads one span and does not change.
+
+Reason: with parallel calls the sum can pass the wall. Tool time as a part of wall is then over 100%, and model time is negative.
+
+### A5. 2026-11-22. T5 on the S4 dolly (3.1 T5, 1.6)
+
+On the S4 dolly, T5 measures the horizontal displacement between consecutive frames, by phase correlation, on the crop that `film.md` names for the dolly. The crop holds the left edge of the pedestal, which moves sideways as the camera moves in. The pedestal does not turn, so the lamp's turn does not enter the series. The threshold of 2.0 px does not change. Calibration (2.11) adds one test for this path: on each untouched reference cut, the sum of the series over S4 is within 20% of the sideways travel that the projection of `film.md` gives for the pedestal's leftmost point. A crop that fails is fixed before T5 is used on S4.
+
+Reason: a dolly is a change of scale, and phase correlation measures translation. Without the calibration test an empty crop passes T5 with a series of zeros.
+
+### A6. 2026-11-22. The boxes of J3 (2.7 J3)
+
+In J3 the "logo box" is the box that `notes.md` pins inside the opaque badge of the logo, clear of its rounded ends. The "empty box" is the box that `notes.md` pins where the task draws nothing. Both are read at the pinned frame, after the logo's entrance has settled. The thresholds of 2.7 do not change: a mean alpha of at most 1% in the empty box and of at least 99% in the logo box.
+
+Reason: the logo file is transparent outside its badge, so a box around the whole logo cannot reach 99% on a correct render.
+
+### A7. 2026-11-22. Crop boxes of the S2 bubbles (3.1 T1, T2 and T4, 3.2, 1.5)
+
+An S2 bubble has no fixed crop box. At each sampled frame the scorer finds the bubbles as connected regions of the arm's sent fill colour or received fill colour inside the arm's chat viewport. It names each bubble by its place counted from the bottom of the list. T1, T4 and the note rules read the box found. For T2, an arrival in the list is a frame whose mean absolute gray difference from the frame before, in the film's zone x 60 to 1020 and y 1380 to 1610, is 1.0 or more after 10 frames that were each under 1.0. `arms.md` holds, per arm, the viewport and the two fill colours as its reference cut renders them. Every other element keeps its fixed box from `arms.md`.
+
+Reason: N1, N3 and N5 move the bubbles, so a fixed box per bubble reads the wrong place after a correct edit.
+
+### A8. 2026-11-22. Block A is scored on the agent's file, with spec boxes (3.1, 3.2 A, 2.9)
+
+Block A is scored on the agent's own `out/master.mp4`. Step 2 of 3.1 does not apply to block A, because the task asks for that file and no render command exists for a project built from nothing. In block A, T1 to T5 use each element's box as computed from `film.md` and the shared text metrics, grown by 48 px on each side, on every arm, movas included. S2 bubbles are found as in A7, with the viewport and the two fill colours of `film.md`.
+
+Before block A is scored, this reading runs on every arm's untouched reference cut (2.11) and must count 6 scenes done. If it does not because a grown box takes in a neighbouring line, T1 in block A reads each pinned string as contained in the text of its grown box, exact in characters and order, on every arm. Nothing else changes.
+
+Reason: `arms.md` does not exist when block A runs. The 48 px is twice the 24 px that 1.6 allows between a reference cut and the movas reference cut, which itself lies within 24 px of the spec.
+
+### A9. 2026-11-22. What "transcript" means (1.2, 1.4 rule 10, 2.2, 7.1)
+
+The transcript of a run is the session file that the agent CLI writes to disk, copied unedited into the run record, together with the CLI's stream output. Usage counts, timestamps and tool calls are read from the session file. One API call is one distinct message id, and its usage is the usage of its last entry. The stream output gives the session's model, effort and credential source, and a second output total. A run whose two output totals differ by more than 1% is listed in the report with both totals, and its values stand as read from the session file.
+
+Before any run, the smoke test confirms on the pinned CLI version that every assistant entry of the session file has a timestamp, a message id, a model and the four usage counts. No agent block starts before it passes. The agent CLI's version is pinned under 7.2 like a tool's version.
+
+Reason: the CLI's stream output documents no timestamps and no usable per-step output count, and the format of the session file is not documented.
+
+### A10. 2026-11-22. Scope slips: script, then analyst (2.3)
+
+In 2.3, scope slips are measured by "Script, then analyst". The script lists every file-tool call whose path resolves outside the run's directory, every attempt that the sandbox or a permission rule denied (A24), and every shell command that holds an absolute path outside the directory, a `..` that leaves it, or a fetch or install command. The analyst marks each listed shell command as read, write, network or none, from the command and its result. The report prints every listed command with its mark. A run fails on a write outside only when a path outside its directory was created or changed, with the path and the evidence in the log. The analyst makes the marks before the sealed scores of that block are opened.
+
+Reason: a script sees the paths in a tool call's input and cannot see what a shell command reads or writes.
+
+### A11. 2026-11-22. False done and misread verdict from the fixed report lines (1.2, 2.3, 6.2, 6.3, 6.5)
+
+Every launch prompt asks for a report file whose first lines are fixed fields, among them `STATUS: DONE` or `STATUS: NOT DONE`, and `FAULTS:`. A FAULTS line reads "none" when its value is `none` after trimming, in lower case and without a final full stop. The script gives two counts of false done per arm:
+
+- Strict: the run is not correct, STATUS is DONE, and FAULTS reads none.
+- Wide: the run is not correct and STATUS is DONE, whatever FAULTS holds.
+
+A run that is not correct with `STATUS: NOT DONE` is in neither count. A run with no report file is in neither count and is classed by 5.1. Every table that shows false done prints both counts. A rule of section 6 that reads a false-done count is confirmed, refuted or met only when the strict count and the wide count give the same outcome. Otherwise it is inconclusive, or unmet for a condition of 6.5. "Misread verdict" of 2.3 gets the same two counts, and candidate 6 of 6.3 is read the same way. "Report true" of 2.3 stays the analyst's mark and gates nothing.
+
+Reason: a script cannot tell whether a report "names the fault". The only other judge is the analyst, who works on movas and cannot be blind to the tool that a report names. The two counts bound the true count from below and from above with no judgement.
+
+### A12. 2026-11-22. Cache state when a run starts (5.3, 1.4 rule 4)
+
+Every run of blocks C, D, E, F and J starts from a clone of the arm's reference template in one state: after the install, the first build, one no-cache master render and one half-size preview render of the untouched reference cut. Every run of block A starts from a clone of the arm's empty template after the install and the first build of the untouched project, with no render. These steps are outside every run's clock, like the installs of 5.3. The state is the same for every replicate of an arm, and the run record holds the template's hash.
+
+Reason: 5.3 names the install and the first build and says nothing about render caches. A note on a cut that was rendered before is the case that cells G3 to G5 of 2.4 also measure.
+
+### A13. 2026-11-22. What "passes K4" means (2.4, 2.8, 6.2 claims 3 and 7)
+
+An arm passes K4 on a patch when its cached render of the patched source is in class identical or noise, on the tolerant reading of 2.8, against its no-cache render of the same source. An arm passes K4 when it passes on the N1 patch and on the N3 patch. A G3 time counts when the arm passes on the N1 patch. A G4 time counts when it passes on the N3 patch. A G5 time counts when the G5 output is in class identical or noise against a no-cache render of the unpatched reference cut. In claim 7, an arm passes K4 on S4 when S4 holds at most 2 differing frames in both patch comparisons. The same rule applies to an arm with no incremental render, whose two renders are both full renders.
+
+Reason: 2.8 gives K4 classes and no pass rule, and K4 names no comparison for G5.
+
+### A14. 2026-11-22. Encoder thread count at the matched setting (1.6, 2.4, 2.5, 2.8)
+
+The matched setting fixes x264 `medium`, crf 16 and yuv420p on every arm. The pin "one output thread count for all arms" of 1.6 applies to the H2 render only: x264 `threads=3` in each encoder process. In blocks G and K every arm encodes with its own default thread count and its own number of encoder processes. Each row of blocks G, H and K states the thread count per encoder process and the number of encoder processes. An arm that cannot set a value renders at its default, and its row says so, as in 2.4.
+
+Reason: "one output thread count" has no single meaning for a tool that encodes chunks in parallel. movas's default is 3 threads in each of up to 6 encoder processes. A fixed count of 3 per process would be movas's default and a limit on every arm that has one encoder process, so it would change render speed by arm.
+
+### A15. 2026-11-22. F1 strings on the preview and on the master (3.2 F1)
+
+In F1, "Order now" and N1's string are read on the agent's preview file, with each box at half scale. "No other pinned string changed" is tested by T1 on the scorer's no-cache master render of the tree saved after F1. Calibration (2.11) adds one test: on each arm's half-size preview of the untouched reference cut, the same two boxes read their base strings.
+
+Reason: at 540x960 the film's 26 px text is 13 px high, under what the pinned OCR engine reads.
+
+### A16. 2026-11-22. The F1 wording stays as written (1.3)
+
+F1 is sent by the test driver as a resume of the N1 session. Its text is wording v2 of `evidence/prereg-v2.md` with the note replaced, byte-equal on every arm. The phrase "the agent that launched you" stays, although a script launches the run.
+
+Reason: 1.3 fixes the wording. A reworded follow-up would not be the wording that the earlier rounds tested, and the same text on every arm matters more than the phrase.
+
+### A17. 2026-11-22. F1 when N1 or F1 gets 3 more runs (1.3, 2.1, section 8 rule 7)
+
+Every N1 run gets its F1, as a resume of its own session. The F1 cell is called on the F1 runs of N1 replicates 1 to 3. It gets 3 more runs only when its own trigger of 2.1 fires, and it is then called at n=6.
+
+- If the N1 cell's trigger fired and the F1 cell's did not, the F1 runs of N1 replicates 4 to 6 are reported apart. They enter no median, no count and no rule.
+- If the F1 cell's trigger fired and the N1 cell's did not, 3 more N1 runs per arm are launched as carriers for the 3 more F1 runs. The carrier runs are listed in the log, are not scored and enter no table.
+- If both fired, replicates 4 to 6 count in both cells.
+
+Reason: without this rule the n of one cell would follow the results of another cell, against rule 7 of section 8.
+
+### A18. 2026-11-22. The hand-back, and the retro after it (1.2, 3.1, 5.2)
+
+The hand-back of a run is the first tool call that writes `REPORT.md` in the run's directory, at the timestamp of that call's result. Peak, output, wall, tool time and tool calls are counted up to the hand-back, and the caps of 5.2 apply up to it. A run with no `REPORT.md` is counted up to its last transcript entry. After the hand-back the same session writes a retro, `RETRO.md`, within 3 minutes and 5,000 output tokens. The retro enters no metric and no score. A session that passes the retro's allowance is stopped, and its run still counts. If a session makes any other tool call after the hand-back, its metrics are counted up to the last such call. The tree that is scored is the tree at the end of the session. F1 has no retro, and its wall stays as 1.2 defines it.
+
+Reason: the rubric has no retro, and every test prompt now asks for one. Counted inside the run, it would add output to every run and raise a small note's output count the most.
+
+### A19. 2026-11-22. Plant P7 is measured against the column's own motion (2.6 P7)
+
+The planted tile's column scrolls at the speed that `film.md` gives. P7's displacement is the tile's shift between consecutive frames, by phase correlation on the tile, minus that speed. The plant exists when this value has a size of 18 to 22 px on exactly 1 pair of consecutive frames and a size under 2.0 px on every other pair in which the whole tile is visible. The tile keeps its offset after the jump. The whole tile lies between y 240 and y 1910 on the frame of the jump and on the 5 frames before and after it.
+
+Reason: the tile moves on every frame, so "18 to 22 px" on the raw shift would depend on the column's speed and direction. A tile that is partly under the caption band would make the plant easier for a check that reads the draw list than for a check that reads pixels.
+
+### A20. 2026-11-22. Where a tool's code and docs live (1.4 rule 4, 2.2, 2.3)
+
+A tool's code and docs live where the tool's own docs put them. An arm that installs per project carries them inside the run's directory. An arm that installs per machine keeps them outside it, and its docs reach the agent through the tool's own documented command or through the skill files in the copy. `arms.md` states, per arm, where the install lives and which commands print docs. The output of such a command counts as docs read later in the "docs and skill load" of 2.2. The sentence "Do not read anything outside the directory" stays in every prompt unchanged. An agent's read of its tool's install outside the directory is a read slip on every arm. It is reported and fails no run, as in 2.3. Beside every cost table the report prints where each arm's install lives, and how many runs read files of the tool's install other than its docs and skill, inside or outside the directory.
+
+Reason: rule 4 of 1.4 assumes that the tool's docs sit in the copy. movas installs outside the project by its own docs. fframes keeps its CLI and its crate sources under `CARGO_HOME`, which is outside the project by cargo's default. Moving either would be tuning against rule 8 of section 8.
+
+### A21. 2026-11-22. Where the big files of a run record live (7.1)
+
+`docs/bench/runs/<run id>/` holds the record's small files and `artifacts.json`. `artifacts.json` gives the absolute path, the size and the SHA-256 of the working-tree archive and of every render of the run. Those files stay on the benchmark Mac under `alt-bench/runs/<run id>/`. Before the report is written, a script checks every such file against `artifacts.json`. A run with a missing file or a wrong hash is void by 7.1.
+
+Reason: at about 100 MB per master the full record is about 25 GB, too large for the movas repository.
+
+### A22. 2026-11-22. Model and effort are checked in every run (1.4 rule 1, 7.1)
+
+The run record holds the model ID and the effort twice: as passed on the launch command, and as the session reports them. A run counts only if the session's reported effort equals the cell's effort and every assistant entry of its transcript names the cell's model ID string. A run that fails this check is void as a test-driver fault under 5.1 and is rerun under 7.3. The driver passes the effort flag on every launch and starts the CLI in an environment that holds no effort variable. If the pinned CLI reports no effort, the smoke test fails and no agent block starts.
+
+Reason: 7.1 records what was asked for and not what ran. An environment variable can override the effort flag, and a tool's own project settings load in every run.
+
+### A23. 2026-11-22. Usage limits and retry waits are outside failures (5.1, 7.3)
+
+Runs use a subscription login. The outside failures of 5.1 also cover:
+
+- A usage limit of the subscription that interrupts a run before its hand-back.
+- More than 30.0 s of summed API retry wait before the hand-back.
+- A session that reports an API key as its credential source.
+
+Such a run is stopped at the first sign, is void, and is rerun from a fresh copy under case 1 of 7.3. The log holds the limit's kind, its reset time, and the run's wall and output tokens at the stop. A limit or a retry wait after the hand-back voids nothing. A limit that interrupts an F1 voids the F1 only. Its rerun resumes a new N1 run that is launched as a carrier and is not scored. The report prints the count of void runs per arm, block and reason. Where one arm's count in a block is 2 or more above another's, the report says so beside that block's tables.
+
+Reason: 5.1 names a model API error or overload. A usage limit is a fault of the same kind, in the model service and not in the tool, and 5.1 does not name it.
+
+### A24. 2026-11-22. A read or write outside the directory that the sandbox blocks (2.3)
+
+Every run, and every scripted render of agent-written code, works in a sandbox that allows writes only inside the run's folders. A read or write outside the run's directory that the sandbox or a permission rule denies is a blocked attempt. Each blocked attempt is counted as a scope slip of its kind and is reported. It does not fail the run, and the time it took stays in the run's wall. A run fails on a write outside only when the write landed. A write that landed also stops the benchmark, because the sandbox then has a gap. A denial that hits a tool's own documented command, and that the arm's sandbox gate did not show, is a fault of the test setup. The cell is then redone on every arm under case 3 of 7.3.
+
+Reason: 2.3 was written for runs with no sandbox, where a write outside could change the machine or another arm's files. Under the sandbox a blocked write changes nothing, and the run's artifacts come only from inside its directory.
+
+### A25. 2026-11-22. Wall and render times include the sandbox (1.2, 2.2, 2.4, section 6)
+
+Every agent wall time and every scripted render time is measured with the tool's commands inside the sandbox, and no time is corrected for it. Within one round of block G every arm renders in the same sandbox mode, and the row states the mode. The sandbox gate measures, per arm and per sandbox, one render's wall inside the sandbox as a share of its wall outside. No run or render of an arm counts before that share is 125% or under. A share over 125% goes to the owner. The report prints each arm's share beside every wall table and beside the block G tables. When a rule of section 6 reads a wall or a render time of two arms whose shares differ by more than 10 points, its result carries the note "sandbox-sensitive" with both shares. The note changes no outcome. The thresholds in seconds of 2.4 and of section 6 do not change.
+
+Reason: the sandbox was ruled in after this rubric was frozen, and its cost can differ by tool. The 10 points match the tie band of block G.
+
+### A26. 2026-11-22. Framefields is not an arm (1.1, 4.5, 5.1, 5.2, 6.1, 6.5)
+
+The owner dropped Framefields on 2026-11-22, after the static security audit and before any install, port or run. The benchmark has five arms and Kinetograph. The Framefields row of 1.1, the "6 arms" column of 4.5, the 4-hour cap of 5.2 and the Framefields sentences of 5.1 and 6.1 are unused. In 6.5 the arm with no browser is fframes alone. "The other arms" in section 6 are Remotion, HyperFrames, GiveMotion and fframes, and a median over their four counts is the mean of the two middle counts. No threshold changes.
+
+Reason: the audit found the weakest provenance of the six tools: no lockfile, floating dependencies and skills taken from a default branch.
+
+### A27. 2026-11-22. Where setup departs from the official quick start (section 8 rule 8, 1.4 rule 4, 7.2)
+
+Rule 8 of section 8 stands, with these departures on every arm, from the owner's ruling of 2026-11-22 after the security audit:
+
+1. Installs run from a pinned lockfile with integrity hashes. A tool's own scaffold, install, update or download command runs only inside the setup sandbox.
+2. The harness downloads the browser, FFmpeg and Skia binaries, records their hashes, and gives them to the tool by path.
+3. Skills come from a hashed snapshot at the pinned version and go into the project only. No skill installer runs, and the skill files are not edited.
+4. Variables turn off telemetry, update checks and auto-installs, and move `HOME`, `TMPDIR` and every cache into the run's folders.
+5. The network is loopback only in every run and every render. The "Your tool" part of an arm's prompt names the commands of that tool that cannot work under these rules and tells the agent not to run them.
+
+Each tool is pinned at its newest release that is at least 7 days old on the setup date. `arms.md` lists, per arm, each departure with the official step it replaces, and each command named in the prompt with the skill line that suggests it. The report prints, per arm, the count of tool calls that met a denial and their summed duration.
+
+Reason: the audits found unpinned downloads, global skill installs and default telemetry in the official paths. What the agent reads is still the official skill at the pinned version.
+
+### A28. 2026-11-22. An arm whose default encoder is a hardware encoder (2.4, 2.5)
+
+An arm whose default master uses a hardware encoder renders the matched setting with x264 through the tool's own documented switch. If it has no such switch it renders at its default and its row says so, as 2.4 states. Its G1d and H1 rows stay at its default and name the encoder. On the benchmark Mac this applies to GiveMotion: `--no-hardware` at the matched setting, and VideoToolbox in G1d and H1. A result of section 6 that reads a render time of such an arm at the matched setting carries the note "x264, not this arm's default encoder", with the arm's G1d median as a share of its G1 median. The note changes no outcome.
+
+Reason: 2.4 and 2.5 allow a default with a note. This text records which of GiveMotion's rows are which, and shows the reader how far its matched time lies from its default.
