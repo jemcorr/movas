@@ -918,3 +918,15 @@ Reason: owner ruling of 2026-11-23. A25 allowed a sandbox cost of up to 125% in 
 For the decision of A33 only, each measured arm's share is the median of three time-paired rounds. A round is one preview render inside the sandbox and one outside, back to back, in alternating order (inside first in rounds 1 and 3, outside first in round 2), one render at a time under the render lock. Every round is recorded. The 110% bar of A33 applies to the median. A25's per-arm gate share of 125% is unchanged and may still use one pair.
 
 Reason: owner ruling of 2026-11-23. Earlier movas work saw wall times drift by about 7% within one session, so one pair can put a true share near 110% on either side of the bar. Brief section 9, point 10, is closed by this amendment.
+
+### A35. 2026-11-23. The load limit is 4.0 (2.2 rule on load, section 8 rule on the machine)
+
+Where this rubric says a load average under 2.0, it reads under 4.0: the 1-minute load average stays under 4.0 for the minute before each agent run and each render. Mains power and the rule of no other agent or render on the machine are unchanged. Every run and render keeps its load trace and its load averages at the start and the end, and the report prints them.
+
+Reason: owner ruling of 2026-11-23. The benchmark Mac (11 cores) idles at a load of 2.5 to 2.9 with nothing of the benchmark running, so a limit of 2.0 never opens. The load is recorded per run, and runs are time-paired, so a difference in load between paired runs shows in the data.
+
+### A36. 2026-11-23. Remotion may be set up before its pin is 7 days old (A27)
+
+Remotion is pinned at 4.0.545, the version its audit read, and may be set up from 2026-11-23, when that release is 5 days old. The 7-day rule of A27 stays for every other arm. `arms.md` records Remotion's setup date and the age of its pin, as for any arm.
+
+Reason: owner ruling of 2026-11-23. Remotion is an established project with a steady release record, and the 7 days guard mostly against a new or thinly maintained package. Setting Remotion up now lets the GPU gates of movas and Remotion, and with them the run mode of A33, go ahead.
