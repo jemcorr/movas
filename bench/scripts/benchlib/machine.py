@@ -18,7 +18,7 @@ from pathlib import Path
 
 import benchlib
 
-LOAD_LIMIT = 2.0
+LOAD_LIMIT = 4.0
 QUIET_SECONDS = 60
 SAMPLE_SECONDS = 5
 DISK_FREE_MIN_GB = 30
@@ -151,7 +151,7 @@ def gate():
 
     First the disk gate: under `DISK_FREE_MIN_GB` free, it raises `DiskLow`
     at once (space does not come back by waiting). Quiet means: the 1-minute
-    load average stayed under 2.0 for 60 s (sampled every 5 s), the power
+    load average stayed under LOAD_LIMIT (4.0, rubric A35) for 60 s (sampled every 5 s), the power
     source is AC, and no busy process runs outside this one. The wait has no
     timeout. Progress goes to stderr. Every sample is returned in
     `gate_samples` as `{t, load1, ac, busy, ok}`.

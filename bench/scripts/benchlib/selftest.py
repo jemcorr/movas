@@ -841,7 +841,7 @@ def check_sandbox():
             machine.QUIET_SECONDS, machine.SAMPLE_SECONDS = 0, 0
             machine._on_ac = lambda: True
             machine._busy_outside = lambda: []
-            os.getloadavg = lambda: (3.0, 3.0, 3.0)
+            os.getloadavg = lambda: (5.0, 5.0, 5.0)
             time.sleep = stop
             try:
                 machine.gate()
