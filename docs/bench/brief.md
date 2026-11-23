@@ -607,7 +607,7 @@ Each arm below names its audit in `docs/bench/audit/`. The audits are static rea
 
 **Kinetograph** (render only, blocks G, H and K). Source: npm `kinetograph`, repository `github.com/0xS4N4TG/kinetograph`. Audit: `audit/kinetograph.md`. Checked: npm 0.3.0, GitHub release v0.3.0 of 2026-11-03 at commit `4361a7573c7c45b0cc5ba44ffb03552b365f4629`; needs Node.js 22 or later. Licence, corrected by the audit: 0.3.0 is under PolyForm Small Business 1.0.0, not Apache-2.0. The repository moved to Apache-2.0 on its main branch on 2026-11-08, in commit `a90012c5d`. The bundled `bin/ffmpeg` is GPLv2 and runs as a separate process.
 
-- Pin: the first Apache-2.0 release, if one exists and is at least 7 days old on the setup date. Otherwise 0.3.0, with its licence recorded for the owner: it permits use by a company with fewer than 100 people and under USD 1M revenue, and the owner confirms that he meets it or drops the arm. A release other than 0.3.0 was not audited, so the analyst checks section 4 of the audit against it first.
+- Pin: the first Apache-2.0 release, if one exists and is at least 7 days old on the setup date. Otherwise 0.3.0, with its licence recorded for the owner: it permits use by a company with fewer than 100 people and under USD 1M revenue, and the owner confirms that they meet it or drops the arm. A release other than 0.3.0 was not audited, so the analyst checks section 4 of the audit against it first.
 - Install: `npm ci --ignore-scripts` from a lockfile that holds the two integrity values of the audit, for `kinetograph@0.3.0` and `@kinetographdev/native-darwin-arm64@0.3.0`. Confirm that `@esbuild/darwin-arm64` is present, since esbuild's postinstall is the only install script. Run `npm audit signatures`. Record the SHA-256 of the native addon and of the bundled ffmpeg, and compare them with the values the audit took from jsdelivr.
 - Variables: `KINETOGRAPH_NO_UPDATE_CHECK=1`, `KINETOGRAPH_OFFLINE=1`, `KINETOGRAPH_CDN_CACHE=<run>/home/cache/cdn`, `HOME=<run>/home`, and `KINETOGRAPH_FFMPEG` at the bundled binary. Every render passes `--offline`. The audit found no telemetry, only a daily update check.
 - Flags the audit confirmed: `--scale` (`--draft` is 0.5), `--codec` (h264 by default), `--encoder` (libx264 by default), `--crf`, `--pixel-format`, `--range a..b`, `--concurrency`, `--comp`, `--props`, `-o`, `--strict`, `--offline`. It found no frame cache and no chunk cache.
@@ -846,18 +846,18 @@ No second session is scheduled. A29 removed condition B8, so the browser ruling 
 
 ## 7. Owner checkpoints
 
-The owner looks at these points and nowhere else. Between them the analyst shows him no frame, clip or render (rubric 4.2).
+The owner looks at these points and nowhere else. Between them the analyst shows the owner no frame, clip or render (rubric 4.2).
 
-1. Before phase 1. Read this brief. The 28 issues of the first draft are closed: he approved amendments A1 to A28 on 2026-11-22, and A29 to A33 follow his rulings of 2026-11-23. Rule on the open points of section 9. Confirm the movas pin `126b710`. Approve the usage plan of section 8. Sign in once with `claude auth login --claudeai` in the benchmark's config folder, and keep usage credits off while the benchmark runs.
-2. Before block A. Listen to `music/bed.wav` and the eight sound effects, or replace the music with a CC0 track. Read `film.md` and `notes.md` as extracted, and commit them. Reading text and hearing assets does not break the blinding. Watching a render would. Before arm setup he also sees the pins that the 7-day rule picks. If Kinetograph's pin is 0.3.0, he confirms that he meets the terms of its licence, PolyForm Small Business 1.0.0, or he drops Kinetograph. After the first GPU gates of movas and Remotion he commits `docs/bench/run-mode.json` (A33). If it reads `account`, he creates the bench account, closes his home folder to it and signs in to the subscription there (`harness.md` section 3.10).
-3. After block B. Score session 1 on his phone from the blind clips. Then commit `arms.md`. He confirms that the scripts are committed and hashed before the first scored run of blocks C to K.
+1. Before phase 1. Read this brief. The 28 issues of the first draft are closed: the owner approved amendments A1 to A28 on 2026-11-22, and A29 to A33 follow the owner's rulings of 2026-11-23. Rule on the open points of section 9. Confirm the movas pin `126b710`. Approve the usage plan of section 8. Sign in once with `claude auth login --claudeai` in the benchmark's config folder, and keep usage credits off while the benchmark runs.
+2. Before block A. Listen to `music/bed.wav` and the eight sound effects, or replace the music with a CC0 track. Read `film.md` and `notes.md` as extracted, and commit them. Reading text and hearing assets does not break the blinding. Watching a render would. Before arm setup the owner also sees the pins that the 7-day rule picks. If Kinetograph's pin is 0.3.0, the owner confirms that they meet the terms of its licence, PolyForm Small Business 1.0.0, or drops Kinetograph. After the first GPU gates of movas and Remotion the owner commits `docs/bench/run-mode.json` (A33). If it reads `account`, the owner creates the bench account, closes the owner's home folder to it and signs in to the subscription there (`harness.md` section 3.10).
+3. After block B. Score session 1 on the owner's phone from the blind clips. Then commit `arms.md`. The owner confirms that the scripts are committed and hashed before the first scored run of blocks C to K.
 4. After block A is scored by script. Score session 2.
 5. After blocks C to E are scored by script. Score sessions 3 and 4. Commit each sheet before anyone opens `docs/bench/sealed/`.
-6. After phase 14. Read the report and the steal rerun's differences. Decide on amendments. No second session is scheduled (A29), and he may ask for a repeat before any reversal of the browser ruling. When he closes the round, the installs move to the Trash (A33), and he empties it.
+6. After phase 14. Read the report and the steal rerun's differences. Decide on amendments. No second session is scheduled (A29), and the owner may ask for a repeat before any reversal of the browser ruling. When the owner closes the round, the installs move to the Trash (A33), and the owner empties it.
 
-Outside these points the harness stops and asks the owner in seven cases: a failed smoke item on the sandbox or the login, a measured sandbox share over 110% at the smoke test, which makes the account mode (A33), a failed GPU gate, which includes a sandbox share over 125% (A25), a run that reports an API key, a weekly usage limit, a write that landed outside a run's folders (A24), and a CLI version other than the pinned one (A9) (`harness.md` sections 3.2, 3.5 to 3.7, 3.10, 4 and 5). None of them shows him a frame.
+Outside these points the harness stops and asks the owner in seven cases: a failed smoke item on the sandbox or the login, a measured sandbox share over 110% at the smoke test, which makes the account mode (A33), a failed GPU gate, which includes a sandbox share over 125% (A25), a run that reports an API key, a weekly usage limit, a write that landed outside a run's folders (A24), and a CLI version other than the pinned one (A9) (`harness.md` sections 3.2, 3.5 to 3.7, 3.10, 4 and 5). None of them shows the owner a frame.
 
-Rules for every review session, from rubric 4.2 and 4.3: one device for the whole session, his phone, upright, sound on, one volume, written on the sheet. Session 1 plays each clip once. Session 2 plays each clip twice, the first time with no pause. Sessions 3 and 4 play each clip at speed, at most twice. He scores each clip right after he plays it and does not go back. He does not open `docs/bench/sealed/` until the sheet is complete and committed, and the analyst does not watch him score.
+Rules for every review session, from rubric 4.2 and 4.3: one device for the whole session, the owner's phone, upright, sound on, one volume, written on the sheet. Session 1 plays each clip once. Session 2 plays each clip twice, the first time with no pause. Sessions 3 and 4 play each clip at speed, at most twice. The owner scores each clip right after the owner plays it and does not go back. The owner does not open `docs/bench/sealed/` until the sheet is complete and committed, and the analyst does not watch the owner score.
 
 ## 8. Cost estimate
 
@@ -945,7 +945,7 @@ The whole benchmark is about 115 to 210 machine hours. Two things stretch that i
 | Six checkpoints at about 15 minutes | 90 |
 | Total, at most | about 170 |
 
-If A33 picks the account mode, the owner also creates the bench account, closes his home folder to it and signs in there. That is assumed at 20 to 30 minutes, once.
+If A33 picks the account mode, the owner also creates the bench account, closes the owner's home folder to it and signs in there. That is assumed at 20 to 30 minutes, once.
 
 The A/B of steal candidate 3, if the results confirm it, is 24 more minutes and 6 more Opus first cuts. It is not part of this benchmark.
 
@@ -953,7 +953,7 @@ The A/B of steal candidate 3, if the results confirm it, is 24 more minutes and 
 
 Issues 1 to 28 of this brief's first draft are closed. The owner approved amendments A1 to A28 on 2026-11-22, before any run, with the recommended option on each judgement call. Amendment An closes issue n. The amendments stand at the end of `rubric.md`, and `amendments-draft.md` keeps the reason and the effect of each. This brief and `harness.md` now cite an amendment where they cited an issue.
 
-Amendments A29 to A33 follow the owner's rulings of 2026-11-23, also before any run. A29 removed condition B8 of rubric 6.5. A30 to A32 take three cuts of `overengineering-review.md`. A33 is his ruling on the sandbox. His rulings on the review:
+Amendments A29 to A33 follow the owner's rulings of 2026-11-23, also before any run. A29 removed condition B8 of rubric 6.5. A30 to A32 take three cuts of `overengineering-review.md`. A33 is the owner's ruling on the sandbox. The owner's rulings on the review:
 
 | Review finding | Ruling | Where |
 |---|---|---|

@@ -49,6 +49,6 @@ Reply in under 250 words: your top five with one number each, how many items mov
 
 ## What the analyst does with the output
 
-- He checks that `steal-rerun-ranking.md` hashes to the value in the first line of `steal-rerun-diff.md`, and that the transcript shows no read of `after/` before that hash was taken. A read before it voids the rerun, and it is launched again in a fresh folder.
-- He spot-checks five cited cells against `report/`.
+- The analyst checks that `steal-rerun-ranking.md` hashes to the value in the first line of `steal-rerun-diff.md`, and that the transcript shows no read of `after/` before that hash was taken. A read before it voids the rerun, and it is launched again in a fresh folder.
+- The analyst spot-checks five cited cells against `report/`.
 - Both files go into the report as an appendix, unedited. The owner reads the differences at checkpoint 6.
