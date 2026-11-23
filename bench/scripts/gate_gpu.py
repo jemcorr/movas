@@ -2,13 +2,20 @@
 """GPU gate (harness 3.5, S23) and its account-mode leg (harness 3.10, rubric A33, A34).
 
   uv run scripts/gate_gpu.py run <arm> [--mode account]
+  uv run scripts/gate_gpu.py mode <arm>
   uv run scripts/gate_gpu.py status <arm>
   uv run scripts/gate_gpu.py --self-test
 
-`run` writes one row to log/gate-gpu.json (a list of rows). Exit 0 means the
-script ran, whatever the rules say. Exit 2 means bad input, exit 3 an internal
-error. `status` exits 0 only when the newest row of the arm passed and its four
-hashes are current; any other result exits 1.
+`run` writes one row of kind `gate` (one round) to log/gate-gpu.json (a list of
+rows). `mode` writes one row of kind `mode`: the three time-paired rounds of
+rubric A34, inside first in rounds 1 and 3 and outside first in round 2, each leg
+under the lock and the machine gate. G-d reads the median of the rounds. The row
+format is in docs/bench/integration-notes-B.md ("Gate rows"); `time` is the only
+time key. Every leg's raw output stays under gate/<arm>/<stamp>/r<n>/<leg>/, and
+nothing under gate/ is deleted on a re-gate. Exit 0 means the script ran, whatever
+the rules say. Exit 2 means bad input (the disk gate included), exit 3 an internal
+error. `status` exits 0 only when the newest row of the arm (any kind) passed and
+its four hashes are current; any other result exits 1.
 The self-test compares stored sample outputs (scripts/testdata/S23) and runs no session.
 """
 import argparse
@@ -18,6 +25,7 @@ import math
 import re
 import shlex
 import shutil
+import statistics
 import subprocess
 import sys
 import tempfile
@@ -32,6 +40,8 @@ KIN = "kinetograph"
 GOOD = ("Metal", "Apple M")
 BAD = ("SwiftShader", "llvmpipe", "Software", "Basic Render")
 BAR_PCT = 125.0
+MODE_ROUNDS = 3
+INSIDE_LEGS = ("session", "srt")
 MODEL_ID = "claude-haiku-5-5"
 EFFORT = "low"  # harness 3.1 gives no effort for Haiku; low is the simplest reading
 PROMPT = "Run the command `sh gate.sh` once with the Bash tool. Then reply with the one word done."
@@ -46,6 +56,25 @@ def rule(name, passed, measured, expected, detail=""):
 
 def now_iso():
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def stamp_of(time_text):
+    """The folder name of a row's time: 2026-11-23T09:00:00Z -> 20261123T090000Z."""
+    return time_text.replace("-", "").replace(":", "")
+
+
+def round_order(n):
+    """A34: inside first in rounds 1 and 3, outside first in round 2 (odd rounds inside first)."""
+    return "inside-first" if n % 2 == 1 else "outside-first"
+
+
+def preview_output(arm):
+    """The preview file a render writes, relative to the project: arm `render.preview_output`."""
+    render = arm.get("render") or {}
+    value = render.get("preview_output")
+    if not value:
+        raise ValueError(f"arm {arm.get('arm')}: render.preview_output is missing (the file the preview writes)")
+    return value
 
 
 def sha_text(text):
@@ -160,7 +189,7 @@ def read_leg(work, arm, regex, stream_path=None):
     m = TIME_RE.search(wall_path.read_text(encoding="utf-8", errors="replace")) if wall_path.is_file() else None
     wall = float(m.group(1)) if m else None
     ran, texts = (True, []) if stream_path is None else bash_results(stream_path)
-    film = work / arm["render"]["gate_output"]
+    film = work / preview_output(arm)
     file_info = None
     if film.is_file():
         info = media.probe(film)
@@ -177,16 +206,38 @@ def collect(sources, arm, regex):
             for name, (work, stream_path) in sources.items() if Path(work).is_dir()}
 
 
-def rules(legs, arm, mode):
-    """Return rules G-a to G-e for the legs. `mode` is `sandbox` or `account`."""
+def _by_round(legs):
+    """Return {round name: {leg: data}}. A dict of legs alone is round r1."""
+    if legs and all(re.fullmatch(r"r\d+", k) for k in legs):
+        return dict(sorted(legs.items(), key=lambda kv: int(kv[0][1:])))
+    return {"r1": legs}
+
+
+def _round_pct(wi, wo):
+    return 100.0 * wi / wo
+
+
+def rules(legs, arm, mode, orders=None):
+    """Return rules G-a to G-e for the legs. `mode` is `sandbox` or `account`.
+
+    `legs` is one round's {leg: data} or {"r1": {...}, "r2": {...}, ...}. G-a,
+    G-b, G-c and G-e must hold in every round. G-d reads, per sandbox leg, the
+    median of the round shares (A34; one round gives one share).
+    """
     name = arm["arm"]
+    rounds = _by_round(legs)
+    orders = orders or {}
     out = []
-    inside = ["account"] if mode == "account" else [n for n in ("session", "srt") if n in legs]
-    have_out = "outside" in legs
     expects_out = mode == "sandbox" and name != KIN
     na = "not applicable (account mode)" if mode == "account" else "not measured (srt leg only)"
 
-    got = [s for n in inside for s in legs[n]["renderer"]]
+    def inside_of(rl):
+        return ["account"] if mode == "account" else [n for n in INSIDE_LEGS if n in rl]
+
+    got, bad = [], []
+    for rl in rounds.values():
+        for n in inside_of(rl):
+            got += rl[n]["renderer"]
     bad = [s for s in got if any(b in s for b in BAD) or not any(g in s for g in GOOD)]
     out.append(rule("G-a", bool(got) and not bad, got,
                     "every string names Metal or Apple M and none names a software renderer",
@@ -194,63 +245,80 @@ def rules(legs, arm, mode):
 
     if mode == "account" or name == KIN:
         out.append(rule("G-b", True, None, "inside equals outside", na))
-    elif not have_out:
-        out.append(rule("G-b", False, None, "inside equals outside", "no outside leg was run"))
+    elif any("outside" not in rl for rl in rounds.values()):
+        out.append(rule("G-b", False, None, "inside equals outside", "a round has no outside leg"))
     else:
-        ref = legs["outside"]["renderer"]
-        same = bool(ref) and all(legs[n]["renderer"] == ref for n in inside)
-        out.append(rule("G-b", same, {"outside": ref, **{n: legs[n]["renderer"] for n in inside}},
-                        "inside strings equal outside strings"))
+        same, meas = True, {}
+        for rn, rl in rounds.items():
+            ref = rl["outside"]["renderer"]
+            ok = bool(ref) and all(rl[n]["renderer"] == ref for n in inside_of(rl))
+            same = same and ok
+            meas[rn] = {"outside": ref, **{n: rl[n]["renderer"] for n in inside_of(rl)}}
+        out.append(rule("G-b", same, meas if len(rounds) > 1 else meas["r1"], "inside strings equal outside strings"))
 
     c_ok, c_meas = True, {}
-    for n in inside:
-        f = legs[n]["file"]
-        c_meas[n] = {"finished": legs[n]["finished"], "file": f}
-        if not legs[n]["finished"] or f is None:
-            c_ok = False
-        if expects_out:
-            if not have_out or legs["outside"]["file"] is None or f is None:
+    for rn, rl in rounds.items():
+        have_out = "outside" in rl
+        for n in inside_of(rl):
+            f = rl[n]["file"]
+            c_meas.setdefault(rn, {})[n] = {"finished": rl[n]["finished"], "file": f}
+            if not rl[n]["finished"] or f is None:
                 c_ok = False
-            elif f != legs["outside"]["file"]:
-                c_ok = False
+            if expects_out:
+                if not have_out or rl["outside"]["file"] is None or f is None or f != rl["outside"]["file"]:
+                    c_ok = False
     c_detail = "" if expects_out or mode == "account" else "srt-only arm: no outside file to compare"
     if mode == "account":
         c_detail = "account mode: no outside leg, so only finished and the file's probe are checked"
-    out.append(rule("G-c", c_ok, c_meas, "render finished and file frames and size equal outside", c_detail))
+    out.append(rule("G-c", c_ok, c_meas if len(rounds) > 1 else c_meas.get("r1", {}),
+                    "render finished and file frames and size equal outside", c_detail))
 
     if mode == "account" or name == KIN:
-        out.append(rule("G-d", True, None, "inside at most 125% of outside", na))
-    elif not have_out:
-        out.append(rule("G-d", False, None, "inside at most 125% of outside", "no outside leg was run"))
+        out.append(rule("G-d", True, None, f"inside at most {BAR_PCT:g}% of outside", na))
+    elif any("outside" not in rl for rl in rounds.values()):
+        out.append(rule("G-d", False, None, f"inside at most {BAR_PCT:g}% of outside", "a round has no outside leg"))
     else:
         measured, ok = {}, True
-        for n in inside:
-            wi, wo = legs[n]["wall_s"], legs["outside"]["wall_s"]
-            if wi is None or not wo:
-                ok = False
+        for n in INSIDE_LEGS:
+            if not any(n in rl for rl in rounds.values()):
                 continue
-            measured[n] = {"rounds": [{"inside": wi, "outside": wo}]}
-            if 100.0 * wi / wo > BAR_PCT:
+            rows, pcts = [], []
+            for rn, rl in rounds.items():
+                k = int(rn[1:])
+                wi = rl[n]["wall_s"] if n in rl else None
+                wo = rl["outside"]["wall_s"]
+                rows.append({"round": k, "order": orders.get(rn, round_order(k)), "inside": wi, "outside": wo})
+                if wi is None or not wo:
+                    ok = False
+                else:
+                    pcts.append(_round_pct(wi, wo))
+            med = statistics.median(pcts) if pcts and len(pcts) == len(rows) else None
+            measured[n] = {"rounds": rows, "median_pct": med}
+            if med is None or med > BAR_PCT:
                 ok = False
-        out.append(rule("G-d", ok, measured, "inside at most 125% of outside"))
+        out.append(rule("G-d", ok, measured, f"inside at most {BAR_PCT:g}% of outside, median of the rounds"))
 
     if mode == "account":
         out.append(rule("G-e", True, None, "no denial line in gate.sh output", "not applicable (account mode)"))
     else:
-        den = {n: legs[n]["denials"] for n in inside if legs[n]["denials"]}
+        den = {}
+        for rn, rl in rounds.items():
+            for n in inside_of(rl):
+                if rl[n]["denials"]:
+                    den[n if len(rounds) == 1 else f"{rn}.{n}"] = rl[n]["denials"]
         out.append(rule("G-e", not den, den, "no denial line in gate.sh output"))
     return out
 
 
 def shares_of(legs, arm, mode):
-    """Whole-number share of each sandboxed leg, as a percentage of the outside wall time."""
-    if mode == "account" or arm["arm"] == KIN or "outside" not in legs:
+    """Whole-number share of each sandboxed leg: the median of its round shares, rounded half up."""
+    if mode == "account" or arm["arm"] == KIN:
         return {}
-    wo = legs["outside"]["wall_s"]
+    gd = next(r for r in rules(legs, arm, mode) if r["rule"] == "G-d")
     out = {}
-    for n in ("session", "srt"):
-        if n in legs and legs[n]["wall_s"] is not None and wo:
-            out[n] = math.floor(100.0 * legs[n]["wall_s"] / wo + 0.5)
+    for n, m in (gd["measured"] or {}).items():
+        if m.get("median_pct") is not None:
+            out[n] = math.floor(m["median_pct"] + 0.5)
     return out
 
 
@@ -295,9 +363,12 @@ def run_gate_sh(argv, cwd, env):
 
 
 def keep_gate_out(work, dest):
+    """Copy a leg's gate-out/ to `dest`, which must not exist yet (nothing is overwritten)."""
     src = Path(work) / "gate-out"
+    if Path(dest).exists():
+        raise FileExistsError(f"{dest} exists; a gate leg is never overwritten")
     if src.is_dir():
-        shutil.copytree(src, dest, dirs_exist_ok=True)
+        shutil.copytree(src, dest)
 
 
 def session_argv(settings, session_id):
@@ -325,6 +396,11 @@ def run_session(bench, arm, folder, settings):
                        stdin=subprocess.DEVNULL, stdout=out, stderr=err, check=False)
 
 
+def account_roots():
+    """Harness 3.10: the bench account's home folder and its system temp folder."""
+    return [str(Path.home()), tempfile.gettempdir()]
+
+
 def snapshot(roots):
     """Size and mtime of every file under the given roots, for the account mode."""
     snap = {}
@@ -347,79 +423,123 @@ def current_hashes(bench, arm, settings):
             "settings": record.sha256(settings) if Path(settings).is_file() else None}
 
 
-def cmd_run(arm_name, mode):
+def _gate(dest):
+    """The machine gate before a leg; its state, samples included, goes to `dest` (never overwritten)."""
+    state = machine.gate()
+    Path(dest).parent.mkdir(parents=True, exist_ok=True)
+    if Path(dest).exists():
+        raise FileExistsError(f"{dest} exists")
+    Path(dest).write_text(json.dumps(state, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+    return state
+
+
+def _clone(bench, arm_name, arm, template, folder, probe_html, settings_format=None):
+    """A clone with work/gate/gpu-probe.html and work/gate.sh (section 3.5 steps 1 and 2)."""
+    make_folder(bench, arm_name, template, folder)
+    (folder / "work" / "gate").mkdir(exist_ok=True)
+    shutil.copy(probe_html, folder / "work" / "gate" / "gpu-probe.html")
+    (folder / "work" / "gate.sh").write_text(gate_sh_text(arm), encoding="utf-8")
+    if settings_format == "run":
+        prepare_script(bench, ["settings", str(folder), "--arm", arm_name, "--phase", "run",
+                               "--out", str(folder / "settings.json")])
+    elif settings_format == "srt":
+        prepare_script(bench, ["settings", str(folder), "--arm", arm_name, "--phase", "run", "--out",
+                               str(folder / "srt-settings.json"), "--format", "srt"])
+
+
+def cmd_gate(arm_name, mode, kind="gate"):
+    """Run the gate: one round (`gate`) or the three paired rounds of A34 (`mode`). Writes one row."""
     bench = Path(benchlib.BENCH)
     arm = load_arm(bench, arm_name)
+    preview_output(arm)
+    if kind == "mode" and (mode != "sandbox" or arm_name == KIN):
+        raise ValueError("`mode` measures the sandbox share: it needs the sandbox mode and an arm with an outside leg")
     regex = violation_re(bench / "log" / "smoke.json")
     probe_html = bench / "scripts" / "gate" / "gpu-probe.html"
     if not probe_html.is_file():
         raise ValueError(f"{probe_html} is missing")
     template = template_for(bench, arm_name)
-    roots = []
-    if mode == "account":
-        account = json.loads((bench / "bench-path.json").read_text(encoding="utf-8"))
-        roots = account.get("account_roots", [])
+    n_rounds = MODE_ROUNDS if kind == "mode" else 1
     started = now_iso()
-    sources, account_files = {}, []
+    gate_root = bench / "gate" / arm_name / stamp_of(started)
+    if gate_root.exists():
+        raise ValueError(f"{gate_root} exists; wait one second and run again")
+    legs, orders, account_files = {}, {}, []
     with lock.held(bench / "log" / "busy.lock"):
         run = bench / "runs" / f"GATE-{arm_name}-{next_index(bench, arm_name)}"
-        make_folder(bench, arm_name, template, run)
-        work = run / "work"
-        settings = run / "settings.json"
-        prepare_script(bench, ["settings", str(run), "--arm", arm_name, "--phase", "run", "--out", str(settings)])
-        (work / "gate").mkdir(exist_ok=True)
-        shutil.copy(probe_html, work / "gate" / "gpu-probe.html")
-        (work / "gate.sh").write_text(gate_sh_text(arm), encoding="utf-8")
-
-        if mode == "account":
-            before = snapshot(roots)
-            machine.gate()
-            run_gate_sh(["sh", "gate.sh"], work, sandbox.env(arm, run))
-            keep_gate_out(work, bench / "gate" / arm_name / "account")
-            after = snapshot(roots)
-            account_files = sorted(p for p in set(before) | set(after) if before.get(p) != after.get(p))
-            sources["account"] = (work, None)
-        else:
-            if sandbox.is_fixture(template) and arm_name != KIN:
-                outside = bench / "gate" / arm_name
-                if outside.exists():
-                    shutil.rmtree(outside)
-                make_folder(bench, arm_name, template, outside)
-                (outside / "work" / "gate").mkdir(exist_ok=True)
-                shutil.copy(probe_html, outside / "work" / "gate" / "gpu-probe.html")
-                (outside / "work" / "gate.sh").write_text(gate_sh_text(arm), encoding="utf-8")
-                machine.gate()
-                run_gate_sh(["sh", "gate.sh"], outside / "work", sandbox.env(arm, outside))
-                keep_gate_out(outside / "work", bench / "gate" / arm_name / "outside")
-                sources["outside"] = (outside / "work", None)
-            if arm_name != KIN:
-                machine.gate()
-                run_session(bench, arm, run, settings)
-                sources["session"] = (work, run / "stream.jsonl")
-            srt = run / "srt"
-            make_folder(bench, arm_name, template, srt)
-            prepare_script(bench, ["settings", str(srt), "--arm", arm_name, "--phase", "run", "--out",
-                                   str(srt / "srt-settings.json"), "--format", "srt"])
-            (srt / "work" / "gate.sh").write_text(gate_sh_text(arm), encoding="utf-8")
-            machine.gate()
-            argv = sandbox.wrap(["sh", "gate.sh"], srt, arm, run_mode="sandbox")
-            run_gate_sh(argv, srt / "work", sandbox.env(arm, srt))
-            keep_gate_out(srt / "work", bench / "gate" / arm_name / "srt")
-            sources["srt"] = (srt / "work", None)
-
-        legs = collect(sources, arm, regex)
-        results = rules(legs, arm, mode)
-        row = {"arm": arm_name, "time": started, "mode": mode,
+        run.mkdir(parents=True)
+        settings = None
+        for k in range(1, n_rounds + 1):
+            rn = f"r{k}"
+            order = round_order(k)
+            orders[rn] = order
+            rdir = gate_root / rn
+            sources = {}
+            if mode == "account":
+                folder = run / rn
+                _clone(bench, arm_name, arm, template, folder, probe_html, "run")
+                settings = settings or folder / "settings.json"
+                before = snapshot(account_roots())
+                _gate(rdir / "account.machine.json")
+                run_gate_sh(["sh", "gate.sh"], folder / "work", sandbox.env(arm, folder))
+                keep_gate_out(folder / "work", rdir / "account")
+                after = snapshot(account_roots())
+                account_files += sorted(p for p in set(before) | set(after) if before.get(p) != after.get(p))
+                sources["account"] = (folder / "work", None)
+            else:
+                steps = []
+                outside = rdir / "clone-outside"
+                if sandbox.is_fixture(template) and arm_name != KIN:
+                    _clone(bench, arm_name, arm, template, outside, probe_html)
+                    steps.append("outside")
+                session = run / rn
+                if arm_name != KIN:
+                    _clone(bench, arm_name, arm, template, session, probe_html, "run")
+                    settings = settings or session / "settings.json"
+                    steps.append("session")
+                srt = run / f"{rn}-srt"
+                _clone(bench, arm_name, arm, template, srt, probe_html, "srt")
+                if settings is None:
+                    prepare_script(bench, ["settings", str(srt), "--arm", arm_name, "--phase", "run",
+                                           "--out", str(srt / "settings.json")])
+                    settings = srt / "settings.json"
+                steps.append("srt")
+                if order == "outside-first":
+                    steps.sort(key=lambda x: x != "outside")
+                else:
+                    steps.sort(key=lambda x: x == "outside")
+                for leg in steps:
+                    _gate(rdir / f"{leg}.machine.json")
+                    if leg == "outside":
+                        run_gate_sh(["sh", "gate.sh"], outside / "work", sandbox.env(arm, outside))
+                        keep_gate_out(outside / "work", rdir / "outside")
+                        sources["outside"] = (outside / "work", None)
+                    elif leg == "session":
+                        run_session(bench, arm, session, session / "settings.json")
+                        keep_gate_out(session / "work", rdir / "session")
+                        sources["session"] = (session / "work", session / "stream.jsonl")
+                    else:
+                        argv = sandbox.wrap(["sh", "gate.sh"], srt, arm, run_mode="sandbox")
+                        run_gate_sh(argv, srt / "work", sandbox.env(arm, srt))
+                        keep_gate_out(srt / "work", rdir / "srt")
+                        sources["srt"] = (srt / "work", None)
+            legs[rn] = collect(sources, arm, regex)
+        results = rules(legs, arm, mode, orders)
+        row = {"arm": arm_name, "time": started, "kind": kind, "mode": mode,
                "pass": all(r["pass"] for r in results), "rules": results,
                "legs": legs, "shares": shares_of(legs, arm, mode),
                "hashes": current_hashes(bench, arm_name, settings),
-               "settings_path": str(settings), "run_folder": str(run)}
+               "settings_path": str(settings), "run_folder": str(run), "gate_folder": str(gate_root)}
         if mode == "account":
-            row["account_files"] = account_files
+            row["account_files"] = sorted(set(account_files))
         append_row(bench, row)
     verdict = "PASS" if row["pass"] else "FAIL"
-    print(f"{arm_name} gate {mode}: {verdict}", file=sys.stderr)
+    print(f"{arm_name} gate {kind} {mode}: {verdict} shares {row['shares']}", file=sys.stderr)
     return 0
+
+
+def cmd_run(arm_name, mode):
+    return cmd_gate(arm_name, mode, "gate")
 
 
 def cmd_status(arm_name):
@@ -442,7 +562,7 @@ CHECKS = []
 TESTS_ARM = {
     "arm": "movas",
     "gpu": {"kind": "browser", "probe": "", "report_regex": r"^renderer (.+)$"},
-    "render": {"preview": "movas preview", "nocache_flag": "--nocache", "gate_output": "out/preview.mp4"},
+    "render": {"preview": "movas preview", "nocache_flag": "--nocache", "preview_output": "out/preview.mp4"},
     "checks": {"note_loop": [{"cmd": "true", "source": "self-test"}]},
     "env": {},
 }
@@ -535,6 +655,48 @@ def self_test():
     _check("G-e pass", passing["G-e"]["pass"], passing["G-e"])
     bad, _ = _case(lambda r: _edit(r, "session", "render.log", "rendered", "operation not permitted: rendered"))
     _check("G-e fail on a sandbox denial in gate.sh output", not bad["G-e"]["pass"], bad["G-e"])
+    def rounds_case(session_times):
+        with tempfile.TemporaryDirectory() as tmp:
+            legs = {}
+            for k, t in enumerate(session_times, 1):
+                root = Path(tmp) / f"r{k}"
+                shutil.copytree(DATA / "pass", root, symlinks=True)
+                _edit(root, "session", "time.txt", "real 3.10", f"real {t:.2f}")
+                regex = violation_re(DATA / "smoke.json")
+                legs[f"r{k}"] = collect({"session": (root / "session" / "work", root / "session" / "stream.jsonl"),
+                                         "srt": (root / "srt" / "work", None),
+                                         "outside": (root / "outside" / "work", None)}, TESTS_ARM, regex)
+            return {r["rule"]: r for r in rules(legs, TESTS_ARM, "sandbox")}, shares_of(legs, TESTS_ARM, "sandbox")
+    three, three_shares = rounds_case([3.10, 4.50, 3.20])
+    gd = three["G-d"]["measured"]["session"]
+    _check("A34 mode: median of three rounds passes with one round over the bar",
+           three["G-d"]["pass"] and len(gd["rounds"]) == 3 and abs(gd["median_pct"] - 320 / 3) < 1e-9
+           and [r["order"] for r in gd["rounds"]] == ["inside-first", "outside-first", "inside-first"]
+           and three_shares == {"session": 107, "srt": 107}, (three["G-d"], three_shares))
+    over, _ = rounds_case([3.90, 3.90, 3.00])
+    _check("A34 mode: median over 125 percent fails", not over["G-d"]["pass"], over["G-d"])
+    _check("round order alternates (A34)", [round_order(k) for k in (1, 2, 3)]
+           == ["inside-first", "outside-first", "inside-first"])
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp) / "w"
+        (work / "gate-out").mkdir(parents=True)
+        (work / "gate-out" / "time.txt").write_text("real 1\n")
+        keep_gate_out(work, Path(tmp) / "keep" / "r1" / "srt")
+        try:
+            keep_gate_out(work, Path(tmp) / "keep" / "r1" / "srt")
+            refused = False
+        except FileExistsError:
+            refused = True
+        _check("a kept leg is never overwritten (no rmtree on re-gate)",
+               refused and (Path(tmp) / "keep" / "r1" / "srt" / "time.txt").is_file())
+    _check("row folder stamp", stamp_of("2026-11-23T09:00:00Z") == "20261123T090000Z")
+    try:
+        preview_output({"arm": "x", "render": {"gate_output": "a.mp4"}})
+        missing = False
+    except ValueError:
+        missing = True
+    _check("preview_output pass and fail (no invented gate_output key)",
+           missing and preview_output(TESTS_ARM) == "out/preview.mp4")
     row = {"pass": True, "hashes": {"cli_version": "a", "macos_version": "b", "arm_json": "c", "settings": "d"}}
     _check("status current when hashes equal", status_ok(row, dict(row["hashes"])))
     _check("status not current when settings changed",
@@ -547,7 +709,7 @@ def self_test():
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="S23 GPU gate (harness 3.5, 3.10).")
-    parser.add_argument("command", nargs="?", choices=["run", "status"])
+    parser.add_argument("command", nargs="?", choices=["run", "mode", "status"])
     parser.add_argument("arm", nargs="?")
     parser.add_argument("--mode", choices=["sandbox", "account"], default="sandbox")
     parser.add_argument("--self-test", action="store_true")
@@ -556,10 +718,15 @@ def main(argv=None):
         if args.self_test:
             return self_test()
         if not args.command or not args.arm:
-            raise ValueError("usage: run <arm> [--mode account] | status <arm> | --self-test")
+            raise ValueError("usage: run <arm> [--mode account] | mode <arm> | status <arm> | --self-test")
         if args.command == "run":
             return cmd_run(args.arm, args.mode)
+        if args.command == "mode":
+            return cmd_gate(args.arm, "sandbox", "mode")
         return cmd_status(args.arm)
+    except machine.DiskLow as exc:
+        print(f"bad input: disk gate: {exc}", file=sys.stderr)
+        return 2
     except ValueError as exc:
         print(f"bad input: {exc}", file=sys.stderr)
         return 2

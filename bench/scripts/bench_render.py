@@ -1,16 +1,25 @@
 """S15 bench_render.py: block G, render speed (harness 7 S15; rubric 2.4 with A13, A14, A25, A28, A33).
 
-  bench_render.py round <cell> <n>   render every arm once for round n of one cell
-  bench_render.py table              write render/G/table.json from the rounds on disk
-  bench_render.py --self-test        run the self-test
+  bench_render.py round <cell> <n>        render every arm once for round n of one cell
+  bench_render.py g0 <arm> --project DIR  G0: the first build and the first master render of a
+                                          new install (rubric 2.4), on an APFS clone of DIR
+  bench_render.py table                   write render/G/table.json from the rounds on disk
+  bench_render.py --self-test             run the self-test
 
-Exit codes: 0 ran, 2 bad input, 3 internal error (a failed self-test too).
+Exit codes: 0 ran, 2 bad input (the disk gate included), 3 internal error (a failed self-test too).
 
 Paths under $BENCH (the spec leaves them open):
-  render/G/<arm>/<cell>-r<n>[-<source>]-a<attempt>/   one render: work/out/master.mp4,
-                                                      render.log, row.json
+  render/G/<arm>/<cell>-r<n>[-<source>]-a<attempt>/   one render: work/out/master.mp4, row.json,
+      render.stdout.log and render.stderr.log (apart), render.time.txt (/usr/bin/time -l),
+      render.machine-start.json (the gate's state with its samples), render.machine-end.json,
+      probe.json (ffprobe of the output), artifacts.json (the output, kind render-output)
+  render/G/<arm>/G0-a<attempt>/                       the G0 render, same files, plus build.* files
   render/G/rounds/<cell>-r<n>-a<attempt>.json         one round: mode, valid, failures, rows
   render/G/table.json                                 the table
+
+A row holds wall, exit code, CPU time (user, sys), peak RSS, the load trace every 5 s, output
+bytes and SHA-256 besides the fields of 2.4. The sandbox share per arm is read from the newest
+row of log/gate-gpu.json by `time` (row format: docs/bench/integration-notes-B.md).
 """
 from __future__ import annotations
 
@@ -166,6 +175,23 @@ def redraw_count(text: str, regex: str):
         return None
 
 
+def redraw_s4_fields(cell: str, text: str, render: dict) -> dict:
+    """Row fields for the S4 redraw count (claim 7). Only a G3 row gets them.
+
+    `redraw_frames_s4` is written only when the arm's `redraw_count_s4_regex` matches the log, so a
+    reader never sees a None where it expects a number. Otherwise `redraw_frames_s4_unread` says why.
+    """
+    if cell != "G3":
+        return {}
+    regex = str(render.get("redraw_count_s4_regex") or "")
+    if not regex:
+        return {"redraw_frames_s4_unread": "the arm JSON has no redraw_count_s4_regex"}
+    count = redraw_count(text, regex)
+    if count is None:
+        return {"redraw_frames_s4_unread": "redraw_count_s4_regex did not match the render log"}
+    return {"redraw_frames_s4": count}
+
+
 def parity_result(ssims, pins_read, pins_total) -> dict:
     """Kinetograph parity (2.4): median SSIM 0.95 or more, minimum 0.85 or more, every pinned string read."""
     if not ssims:
@@ -245,7 +271,7 @@ def order_arms(entry: dict, n: int) -> list:
 
 def validate_cell(cell: str) -> None:
     if cell == "G0":
-        raise BadInput("G0 is timed during setup and reported apart; it is not a round cell")
+        raise BadInput("G0 is not a round cell: run `bench_render.py g0 <arm> --project DIR` during setup")
     if cell not in CELLS:
         raise BadInput(f"cell {cell!r} is not one of {', '.join(CELLS)}")
 
@@ -304,16 +330,19 @@ def own_pids(render_pid: int) -> set:
 
 
 class Watch:
-    """Checks AC power and competing busy processes while one render runs.
+    """Checks AC power and competing busy processes while one render runs, and records the load.
 
-    Load is not sampled here, because the render loads the machine itself. The load test is
-    the machine gate, which runs before each render.
+    Load does not fail a render here, because the render loads the machine itself. The load
+    test is the machine gate, which runs before each render. Each check appends
+    `[seconds since start, load1]` to `trace`.
     """
 
     def __init__(self, pid: int, period: float):
         self.pid = pid
         self.period = period
         self.failures: list = []
+        self.trace: list = []
+        self._t0 = time.monotonic()
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._loop, daemon=True)
 
@@ -331,6 +360,7 @@ class Watch:
                 return
 
     def check(self) -> None:
+        self.trace.append([round(time.monotonic() - self._t0, 1), round(os.getloadavg()[0], 3)])
         reasons = []
         if not ac_power():
             reasons.append("not on AC power")
@@ -341,13 +371,28 @@ class Watch:
             self.failures.append(f"{now_iso()}: " + "; ".join(reasons))
 
 
-def timed_run(argv, cwd: Path, env: dict, log_path: Path, cap: float, period: float) -> dict:
-    """Run argv from process start to exit on a monotonic clock, under the cap. Return the facts."""
+def timed_run(argv, cwd: Path, env: dict, folder: Path, cap: float, period: float,
+              name: str = "render", start_state=None) -> dict:
+    """Run argv from process start to exit on a monotonic clock, under the cap. Return the facts.
+
+    Writes `<name>.stdout.log` and `<name>.stderr.log` apart, `<name>.time.txt` from
+    `/usr/bin/time -l` (CPU time and peak RSS of the tree it waits for), and the machine
+    state before (`start_state`, the gate's) and after. No file is overwritten.
+    """
+    folder = Path(folder)
+    files = {k: folder / f"{name}.{suffix}" for k, suffix in (
+        ("stdout", "stdout.log"), ("stderr", "stderr.log"), ("time", "time.txt"),
+        ("machine_start", "machine-start.json"), ("machine_end", "machine-end.json"))}
+    for path in files.values():
+        if path.exists():
+            raise Internal(f"{path} exists; a render record is never overwritten")
+    write_json(files["machine_start"], start_state if start_state is not None else machine.state())
     started = now_iso()
     t0 = time.monotonic()
-    with log_path.open("wb") as fh:
-        proc = subprocess.Popen(argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
-                                stdout=fh, stderr=subprocess.STDOUT, start_new_session=True)
+    full = ["/usr/bin/time", "-l", "-o", str(files["time"]), *[str(a) for a in argv]]
+    with files["stdout"].open("wb") as out, files["stderr"].open("wb") as err:
+        proc = subprocess.Popen(full, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
+                                stdout=out, stderr=err, start_new_session=True)
         watch = Watch(proc.pid, period)
         watch.start()
         capped = False
@@ -359,8 +404,42 @@ def timed_run(argv, cwd: Path, env: dict, log_path: Path, cap: float, period: fl
             code = proc.wait()
         wall = time.monotonic() - t0
         watch.stop()
+    write_json(files["machine_end"], machine.state())
+    cpu = machine.parse_time_l(files["time"].read_text(encoding="utf-8", errors="replace")
+                               if files["time"].is_file() else "")
     return {"exit_code": code, "wall_s": round(wall, 3), "capped": capped,
-            "start": started, "end": now_iso(), "gate_failures": watch.failures}
+            "start": started, "end": now_iso(), "gate_failures": watch.failures,
+            "user_s": cpu["user_s"], "sys_s": cpu["sys_s"], "max_rss_bytes": cpu["max_rss_bytes"],
+            "time_scope": "/usr/bin/time -l: the render process and the descendants it waited for",
+            "trace": watch.trace, **{f"{k}_file": p.name for k, p in files.items()}}
+
+
+def probe_json(path: Path):
+    """ffprobe format and streams of an output, parsed. None when ffprobe fails."""
+    proc = subprocess.run(["ffprobe", "-v", "error", "-show_format", "-show_streams", "-of", "json", str(path)],
+                          capture_output=True, text=True, check=False)
+    try:
+        return json.loads(proc.stdout) if proc.returncode == 0 else None
+    except ValueError:
+        return None
+
+
+def gate_now(dest_dir: Path) -> dict:
+    """The machine gate before a render. The disk gate's stop is bad input (exit 2)."""
+    try:
+        return machine.gate()
+    except machine.DiskLow as exc:
+        raise BadInput(f"disk gate: {exc}") from exc
+
+
+def output_record(folder: Path, output: Path) -> dict:
+    """Output bytes, SHA-256 and ffprobe data of a render; the output goes into artifacts.json."""
+    if not output.is_file():
+        return {"output": None, "output_sha256": None, "output_bytes": None}
+    probe = probe_json(output)
+    write_json(folder / "probe.json", probe)
+    record.add_artifacts(folder, [(output, "render-output")], "S15")
+    return {"output": str(output), "output_sha256": record.sha256(output), "output_bytes": output.stat().st_size}
 
 
 def make_folder(tree: Path, arm_name: str, folder: Path) -> None:
@@ -429,12 +508,13 @@ def render_one(ctx: dict, arm_name: str, cell: str, n: int, source, attempt: int
         raise BadInput("launch environment check failed: " + "; ".join(fails))
     wrapped = sandbox.wrap(argv, folder, arm, run_mode=ctx["run_mode"])
     with lock.held(bench() / "log" / "busy.lock"):
-        gate_state = machine.gate()
+        gate_state = gate_now(folder)
         log(f"rendering {arm_name} {tag}")
-        facts = timed_run(wrapped, work, env, folder / "render.log", CAP_SECONDS, WATCH_SECONDS)
-    text = (folder / "render.log").read_text(encoding="utf-8", errors="replace")
+        facts = timed_run(wrapped, work, env, folder, CAP_SECONDS, WATCH_SECONDS, "render", gate_state)
+    text = "\n".join((folder / f).read_text(encoding="utf-8", errors="replace")
+                     for f in ("render.stdout.log", "render.stderr.log"))
     output = work / "out" / "master.mp4"
-    has_output = output.is_file()
+    out_rec = output_record(folder, output)
     render = arm.get("render") or {}
     row = {
         "arm": arm_name,
@@ -454,10 +534,18 @@ def render_one(ctx: dict, arm_name: str, cell: str, n: int, source, attempt: int
         "end": facts["end"],
         "load_1min_before": round(gate_state["loadavg"][0], 2),
         "gate_failures": facts["gate_failures"],
-        "output": str(output) if has_output else None,
-        "output_sha256": record.sha256(output) if has_output else None,
-        "log": str(folder / "render.log"),
+        **out_rec,
+        "log": str(folder / "render.stdout.log"),
+        "stderr_log": str(folder / "render.stderr.log"),
+        "user_s": facts["user_s"],
+        "sys_s": facts["sys_s"],
+        "max_rss_bytes": facts["max_rss_bytes"],
+        "time_scope": facts["time_scope"],
+        "trace": facts["trace"],
+        "machine_start": facts["machine_start_file"],
+        "machine_end": facts["machine_end_file"],
         "redraw_frames": redraw_count(text, str(render.get("redraw_count_regex") or "")),
+        **redraw_s4_fields(cell, text, render),
         "encoder": encoder_for(arm, cell),
         "threads_per_encoder": threads,
         "encoder_processes": processes,
@@ -478,6 +566,7 @@ def cmd_round(cell: str, n: int) -> int:
         raise BadInput(f"log/run-mode.json is missing or unreadable: {exc}") from exc
     label, entry = block_g_entry(sorted((bench() / "order").glob("*.json")))
     arm_names = order_arms(entry, n)
+    machine.ensure_env_log(label)
     rounds_dir = bench() / "render" / "G" / "rounds"
     attempt = next_attempt(rounds_dir, cell, n)
     ctx = {"label": label, "run_mode": run_mode, "stored": stored_mode(run_mode)}
@@ -523,8 +612,12 @@ def det_class(output, reference):
     if output is None or not Path(reference).is_file():
         return None
     script = bench() / "scripts" / "determinism.py"
-    proc = subprocess.run([sys.executable, str(script), "compare", str(output), str(reference)],
-                          capture_output=True, text=True, check=False)
+    film = bench() / "frozen" / "film.md"
+    keep = Path(output).parent.parent.parent / "compare-ref.json"
+    argv = [sys.executable, str(script), "compare", str(output), str(reference), "--keep", str(keep)]
+    if film.is_file():
+        argv += ["--film-md", str(film)]
+    proc = subprocess.run(argv, capture_output=True, text=True, check=False)
     if proc.returncode != 0:
         raise Internal(f"determinism.py compare exited {proc.returncode}: {proc.stderr.strip()}")
     try:
@@ -684,6 +777,75 @@ def build_table(rows: list, arms_meta: dict, gate: dict, run_mode: str, lost: li
             "lost_rounds": lost, "rules": rules}
 
 
+def newest_shares(rows) -> dict:
+    """{arm: shares} of each arm's newest gate row, by `time` (the gate-row format of S23)."""
+    rows = rows["rows"] if isinstance(rows, dict) else rows
+    newest = {}
+    for g in rows:
+        arm = g.get("arm")
+        if arm and (arm not in newest or str(g.get("time", "")) > str(newest[arm].get("time", ""))):
+            newest[arm] = g
+    return {arm: g.get("shares") for arm, g in newest.items()}
+
+
+def cmd_g0(arm_name: str, project: str) -> int:
+    """G0 (rubric 2.4): the first build and the first master render of a new install, n=1, reported apart.
+
+    The project folder is the untouched project right after the install, before any build
+    (made by setup). It is cloned with `prepare.py render-folder` into render/G/<arm>/G0-a<n>/,
+    so the setup's own folder is not changed. The arm's `render.build` runs first when the
+    arm states one (empty: no separate build step, and the row says so), then
+    `master_matched` with no cache flag (nothing is cached in a new install). Both are timed.
+    """
+    src = Path(project)
+    if not src.is_dir():
+        raise BadInput(f"no project folder {src}")
+    try:
+        run_mode = sandbox.mode()
+    except (OSError, ValueError, KeyError) as exc:
+        raise BadInput(f"log/run-mode.json is missing or unreadable: {exc}") from exc
+    arm = load_arm(arm_name)
+    render = arm.get("render") or {}
+    argv = tokens(render.get("master_matched"), "render.master_matched")
+    build = tokens(render["build"], "render.build") if render.get("build") else None
+    threads, processes = thread_fields(arm, arm_name)
+    base = bench() / "render" / "G" / arm_name
+    attempt = len(list(base.glob("G0-a*"))) + 1 if base.is_dir() else 1
+    folder = base / f"G0-a{attempt}"
+    make_folder(src, arm_name, folder)
+    work = folder / "work"
+    env = sandbox.env(arm, folder)
+    fails = sandbox.env_check(env, arm, folder)
+    if fails:
+        raise BadInput("launch environment check failed: " + "; ".join(fails))
+    row = {"arm": arm_name, "block": "G", "cell": "G0", "n": 1, "attempt": attempt, "source": None,
+           "mode": stored_mode(run_mode), "project": str(src.resolve()),
+           "threads_per_encoder": threads, "encoder_processes": processes,
+           "note": "n=1, reported apart, never in a share (rubric 2.4)"}
+    with lock.held(bench() / "log" / "busy.lock"):
+        state = gate_now(folder)
+        if build:
+            wrapped_b = sandbox.wrap(build, folder, arm, run_mode=run_mode)
+            b = timed_run(wrapped_b, work, env, folder, CAP_SECONDS, WATCH_SECONDS, "build", state)
+            row["build"] = {"command": shlex.join(build), **{k: b[k] for k in (
+                "exit_code", "wall_s", "capped", "start", "end", "user_s", "sys_s", "max_rss_bytes", "trace",
+                "gate_failures")}}
+            state = machine.state()
+        else:
+            row["build"] = None
+            row["build_note"] = "the arm states no render.build: the first render includes any build"
+        wrapped = sandbox.wrap(argv, folder, arm, run_mode=run_mode)
+        r = timed_run(wrapped, work, env, folder, CAP_SECONDS, WATCH_SECONDS, "render", state)
+    row.update({"command": shlex.join(argv), "srt": wrapped != argv,
+                **{k: r[k] for k in ("exit_code", "wall_s", "capped", "start", "end", "user_s", "sys_s",
+                                     "max_rss_bytes", "time_scope", "trace", "gate_failures")},
+                **output_record(folder, work / "out" / "master.mp4")})
+    row["total_wall_s"] = round(r["wall_s"] + (row["build"]["wall_s"] if row["build"] else 0.0), 3)
+    write_json(folder / "row.json", row)
+    log(f"G0 {arm_name}: build {row['build'] and row['build']['wall_s']} s, render {r['wall_s']} s")
+    return 0
+
+
 def cmd_table() -> int:
     try:
         run_mode = sandbox.mode()
@@ -696,7 +858,7 @@ def cmd_table() -> int:
     enrich(rows)
     arms_meta = {name: load_arm(name) for name in sorted({r["arm"] for r in rows})}
     gate_path = bench() / "log" / "gate-gpu.json"
-    gate = {g.get("arm"): g.get("shares") for g in (read_json(gate_path) if gate_path.is_file() else [])}
+    gate = newest_shares(read_json(gate_path) if gate_path.is_file() else [])
     table = build_table(rows, arms_meta, gate, run_mode, lost)
     out = bench() / "render" / "G" / "table.json"
     write_json(out, table)
@@ -921,10 +1083,17 @@ def _t_cap():
     try:
         env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "FAKE_SLEEP": "0", "FAKE_REDRAW": "0"}
         argv = [sys.executable, str(SELF_DIR / "fake_render.py")]
-        ok = timed_run(argv, root, env, root / "ok.log", cap=10, period=60)
+        ok = timed_run(argv, root, env, root, cap=10, period=60, name="ok", start_state={})
         assert ok["capped"] is False and ok["exit_code"] == 0 and ok["wall_s"] > 0, "under the cap"
+        assert ok["user_s"] is not None and ok["max_rss_bytes"] and ok["trace"], "CPU, RSS and trace kept"
+        assert (root / "ok.stdout.log").is_file() and (root / "ok.stderr.log").is_file(), "streams apart"
+        try:
+            timed_run(argv, root, env, root, cap=10, period=60, name="ok", start_state={})
+            raise AssertionError("a render record was overwritten")
+        except Internal:
+            pass
         env_slow = dict(env, FAKE_SLEEP="5")
-        slow = timed_run(argv, root, env_slow, root / "slow.log", cap=0.5, period=60)
+        slow = timed_run(argv, root, env_slow, root, cap=0.5, period=60, name="slow", start_state={})
         assert slow["capped"] is True and slow["wall_s"] < 5, "over the cap is killed early"
         return f"ok run not capped ({ok['wall_s']} s); slow run capped at {slow['wall_s']} s"
     finally:
@@ -972,6 +1141,17 @@ def _t_encoder():
     assert encoder_for(give, "G1d") == "VideoToolbox", "G1d names the hardware encoder"
     assert encoder_for(give, "G1") == "x264", "G1 is x264"
     return "G1d reads VideoToolbox; G1 reads x264"
+
+
+@check("G3 rows carry redraw_frames_s4 from the S4 regex (claim 7)")
+def _t_s4():
+    rx = {"redraw_count_s4_regex": r"S4 redrawn (\d+) frames"}
+    got = redraw_s4_fields("G3", "S4 redrawn 7 frames\nredrawn 42 frames", rx)
+    assert got == {"redraw_frames_s4": 7}, f"count read: {got}"
+    assert "redraw_frames_s4" not in redraw_s4_fields("G3", "redrawn 42 frames", rx), "no match, no number"
+    assert "redraw_frames_s4" not in redraw_s4_fields("G3", "S4 redrawn 7 frames", {}), "no regex, no number"
+    assert redraw_s4_fields("G1", "S4 redrawn 7 frames", rx) == {}, "only G3"
+    return "7 read on G3; no match, no regex and other cells give no field"
 
 
 @check("G3 counts on K4 pass_n1 (A13)")
@@ -1084,6 +1264,60 @@ def _t_note():
     return "5 points carries no note; 25 points carries the note"
 
 
+@check("gate shares come from each arm's newest row by time (S23 row format)")
+def _t_newest_shares():
+    rows = [{"arm": "movas", "time": "2026-11-23T10:00:00Z", "shares": {"srt": 104}},
+            {"arm": "movas", "time": "2026-11-23T09:00:00Z", "shares": {"srt": 130}},
+            {"arm": "remotion", "time": "2026-11-23T09:30:00Z", "shares": {"srt": 101}}]
+    got = newest_shares(rows)
+    assert got == {"movas": {"srt": 104}, "remotion": {"srt": 101}}, got
+    assert newest_shares(list(reversed(rows)))["movas"] == {"srt": 104}, "order in the file does not matter"
+    return "newest by time wins whatever the file order"
+
+
+@check("G0: first build and first render of a new install, one row, never a round (2.4)")
+def _t_g0():
+    root = Path(tempfile.mkdtemp(dir=SELF_DIR))
+    try:
+        bench_root = root / "bench"
+        _make_bench(bench_root, mode="account")
+        project = root / "fresh"
+        project.mkdir()
+        (project / "a.txt").write_text("one\n", encoding="utf-8")
+        arm = _arm_json("movas", build=[sys.executable, "-c", "print('built')"])
+        write_json(bench_root / "arms" / "movas.json", arm)
+        original_gate = machine.gate
+        machine.gate = lambda: {"loadavg": [0.5, 0.4, 0.3]}
+        try:
+            with _Patched(PREPARE_OVERRIDE=SELF_DIR / "fake_prepare.py", ac_power=lambda: True,
+                          pids_by_name=lambda: {}):
+                benchlib.BENCH = str(bench_root)
+                assert cmd_g0("movas", str(project)) == 0
+                row = read_json(bench_root / "render" / "G" / "movas" / "G0-a1" / "row.json")
+                assert row["cell"] == "G0" and row["build"]["exit_code"] == 0 and row["exit_code"] == 0
+                assert row["total_wall_s"] >= row["wall_s"] and row["output_bytes"], row
+                assert (project / "a.txt").read_text() == "one\n" and not (project / "out").exists(), "source kept"
+                try:
+                    cmd_g0("movas", str(root / "missing"))
+                    raise AssertionError("a missing project was accepted")
+                except BadInput:
+                    pass
+
+                def full():
+                    raise machine.DiskLow("1 GB free")
+                machine.gate = full
+                try:
+                    cmd_g0("movas", str(project))
+                    raise AssertionError("the disk gate did not stop G0")
+                except BadInput:
+                    pass
+        finally:
+            machine.gate = original_gate
+        return "G0 row with build and render times; missing project and disk gate refused"
+    finally:
+        rm_tree(root)
+
+
 @check("end to end: a sandboxed round and the table, then a gate failure (2.4, 3.9)")
 def _t_end_to_end():
     root = Path(tempfile.mkdtemp(dir=SELF_DIR))
@@ -1103,6 +1337,10 @@ def _t_end_to_end():
                 assert row["mode"] == "srt" and row["srt"] is True, "sandbox mode goes through srt"
                 assert row["redraw_frames"] == 42 and row["capped"] is False, "redraw read, not capped"
                 assert row["output"] and Path(row["output"]).is_file(), "output kept"
+                assert row["user_s"] is not None and row["output_bytes"] and row["trace"], "CPU, bytes, trace"
+                folder = Path(rounds[0]["rows"][0]).parent
+                arts = read_json(folder / "artifacts.json")["files"]
+                assert arts[0]["kind"] == "render-output" and (folder / "render.machine-start.json").is_file()
                 assert cmd_table() == 0, "table runs"
                 table = read_json(bench_root / "render" / "G" / "table.json")
                 assert table["arms"]["movas"]["cells"]["G1"]["counted"] == 1, "table counts the row"
@@ -1143,6 +1381,9 @@ def main(argv=None) -> int:
     p_round.add_argument("cell")
     p_round.add_argument("n", type=int)
     sub.add_parser("table", help="write render/G/table.json")
+    p_g0 = sub.add_parser("g0", help="time the first build and master render of a new install (G0)")
+    p_g0.add_argument("arm")
+    p_g0.add_argument("--project", required=True, help="the untouched project right after the install")
     args = parser.parse_args(argv)
     try:
         if args.self_test:
@@ -1151,6 +1392,8 @@ def main(argv=None) -> int:
             return cmd_round(args.cell, args.n)
         if args.command == "table":
             return cmd_table()
+        if args.command == "g0":
+            return cmd_g0(args.arm, args.project)
         parser.error("a command is needed: round, table or --self-test")
     except BadInput as exc:
         log(f"bad input: {exc}")

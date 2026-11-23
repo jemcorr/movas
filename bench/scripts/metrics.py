@@ -4,7 +4,11 @@
 Reads the run's session.jsonl, stream.jsonl, tree-manifest-before.json,
 tree-manifest-after.json, REPORT.md, session-after-f1.jsonl when it exists, and
 the arm's JSON. Writes metrics.json and toolcalls.jsonl in the run folder. A
-failed session check adds one row to log/void.csv.
+failed session check adds one row to log/void.csv and its rerun line to
+log/reruns.csv (rubric 7.3 case 1), in S05's columns. It also writes calls.jsonl
+(one line per API call) and keeps an earlier metrics.json aside, never over it.
+When `docs/bench/runs/<run id>/` exists (S05 makes it), the three files are
+copied there.
 
 Run: `uv run metrics.py <run dir> --arm-json <arm.json>` from `scripts/`, or
 `uv run metrics.py --self-test`. Exit 0 ran, 2 bad input, 3 internal error.
@@ -17,14 +21,20 @@ import os
 import re
 import shutil
 import sys
+import tarfile
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import benchlib
-from benchlib import stream
+from benchlib import record, stream
 
 EXIT_OK, EXIT_BAD_INPUT, EXIT_INTERNAL = 0, 2, 3
+VOID_HEADER = ["time", "run_id", "reason", "evidence", "reset", "wall_s", "output_tokens"]
+RERUN_HEADER = ["time", "run_id", "case", "reason"]
+EXIT_CODE_RE = re.compile(r"(?:^|\n)\s*Exit code:?\s*(-?\d+)", re.I)
+TEXT_EXTS = {".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".json", ".md", ".txt", ".html", ".css",
+             ".rs", ".toml", ".py", ".sh", ".yaml", ".yml", ".movas", ".svg", ".csv", ""}
 USAGE_KEYS = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens")
 FILE_TOOLS = ("Read", "Edit", "Write", "Glob", "Grep")
 READ_TOOLS = ("Read", "Glob", "Grep")
@@ -49,11 +59,6 @@ class BadInput(Exception):
 def _stamp(value):
     """Parse an ISO 8601 timestamp, with a trailing Z read as UTC."""
     return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-
-
-def _base(value):
-    """Return the last path part of `value`, or an empty string."""
-    return os.path.basename(str(value or ""))
 
 
 def _inside(path, root):
@@ -252,12 +257,34 @@ def _list_price(model, tokens):
     return round(total / 1e6, 6)
 
 
-def _follow_up(path, n1, arm):
-    """Return the F1 metrics: wall of the follow-up and verdict-to-render-end.
+def _f1_split(path, n1_lines, f1_start):
+    """Return (first follow-up line index, how it was found) in `session-after-f1.jsonl`.
 
-    The follow-up is every line of `session-after-f1.jsonl` after the first `n1`
-    lines, which are the N1 session (`--resume` appends to the same file).
+    `--resume` is expected to append to the N1 session file, so the N1 lines
+    come first. The split is checked, not assumed: when the first lines equal
+    the N1 session, the follow-up starts after them (`prefix`). Otherwise the
+    follow-up is every line stamped at or after the F1 launch time of run.json
+    (`launch_time`). With neither, the input is bad.
     """
+    lines = list(stream.events(path))
+    if len(lines) >= len(n1_lines) and lines[:len(n1_lines)] == n1_lines and len(lines) > len(n1_lines):
+        return len(n1_lines), "prefix"
+    if f1_start:
+        cut = _stamp(f1_start)
+        for i, obj in enumerate(lines):
+            raw = obj.get("timestamp") if isinstance(obj, dict) else None
+            if raw and _stamp(raw) >= cut:
+                return i, "launch_time"
+    raise BadInput(f"{path}: the follow-up cannot be told apart from the N1 session")
+
+
+def _follow_up(path, n1_lines, arm, f1_start=None):
+    """Return the F1 metrics: the N1 set (peak, output, tokens, tool time) plus wall and verdict-to-render-end.
+
+    Wall is the last entry of the follow-up minus its first (harness 5). Peak is
+    over the follow-up's calls, against the context of its first call.
+    """
+    n1, split = _f1_split(path, n1_lines, f1_start)
     F = _parse(path)
     idx = range(n1, len(F["lines"]))
     stamps = [F["stamps"][i] for i in idx if F["stamps"][i] is not None]
@@ -266,15 +293,122 @@ def _follow_up(path, n1, arm):
     verdict = arm.get("verdict") or {}
     pats = _patterns([verdict.get(k) for k in ("done_regex", "not_done_regex")])
     render = (arm.get("render") or {}).get("preview") or ""
-    follow = [(u, F["results"].get(u["id"])) for u in F["uses"]]
-    follow = [(u, r) for u, r in follow if r and r["line"] >= n1]
-    vres = next((r for _u, r in follow if any(p.search(r["text"]) for p in pats)), None) if pats else None
+    follow = [(u, F["results"].get(u["id"])) for u in F["uses"] if u["line"] >= n1]
+    follow_r = [(u, r) for u, r in follow if r and r["line"] >= n1]
+    vres = next((r for _u, r in follow_r if any(p.search(r["text"]) for p in pats)), None) if pats else None
     rend = None
     if vres is not None and render:
-        rend = next((r for u, r in follow if u["name"] == "Bash"
+        rend = next((r for u, r in follow_r if u["name"] == "Bash"
                      and render in str(u["input"].get("command") or "") and r["line"] >= vres["line"]), None)
     vtr = round((rend["end"] - vres["end"]).total_seconds(), 3) if vres and rend else None
-    return {"wall": round((stamps[-1] - stamps[0]).total_seconds(), 3), "verdict_to_render_end": vtr}
+    calls = [c for c in F["calls"] if c["first"] >= n1]
+    out = {"wall": round((stamps[-1] - stamps[0]).total_seconds(), 3), "verdict_to_render_end": vtr,
+           "first_entry": stamps[0].isoformat(), "last_entry": stamps[-1].isoformat(),
+           "split": split, "first_line": n1}
+    if calls:
+        first_ctx = _context(calls[0])
+        intervals, summed = [], 0.0
+        for u, r in follow:
+            end = max(r["end"], u["start"]) if r else u["start"]
+            intervals.append((u["start"], end))
+            summed += (end - u["start"]).total_seconds()
+        tool_time = _union(intervals)
+        wall = out["wall"]
+        out.update({
+            "first_turn_context": first_ctx,
+            "peak": max(_context(c) for c in calls) - first_ctx,
+            "output": sum(c["usage"]["output_tokens"] for c in calls),
+            "tokens": {k: sum(c["usage"][k] for c in calls) for k in USAGE_KEYS},
+            "api_calls": len(calls),
+            "tool_calls": len(follow),
+            "tool_time": round(tool_time, 3),
+            "tool_time_summed": round(summed, 3),
+            "model_time": round(max(0.0, wall - tool_time), 3),
+            "tool_share": round(100 * tool_time / wall) if wall > 0 else None,
+            "models": sorted({str(c["model"]) for c in calls}),
+        })
+    return out
+
+
+def _calls_rows(T):
+    """One row per API call: message id, first and last line time, the four usage counts, context, model, gap.
+
+    `gap_s` is the seconds from the latest tool result before the call's first
+    line to that line (model latency per turn), None for the first call or a
+    call that follows no tool result.
+    """
+    lines, stamps = T["lines"], T["stamps"]
+    last_line = {}
+    for i, obj in enumerate(lines):
+        if isinstance(obj, dict) and obj.get("type") == "assistant":
+            last_line[obj["message"]["id"]] = i
+    result_lines = sorted(r["line"] for r in T["results"].values())
+    rows = []
+    for c in T["calls"]:
+        prior = [ln for ln in result_lines if ln < c["first"]]
+        gap = round((stamps[c["first"]] - stamps[prior[-1]]).total_seconds(), 3) if prior else None
+        rows.append({"message_id": c["mid"], "first": stamps[c["first"]].isoformat(),
+                     "last": stamps[last_line[c["mid"]]].isoformat(), "model": c["model"],
+                     **{k: c["usage"][k] for k in USAGE_KEYS}, "context": _context(c), "gap_s": gap})
+    return rows
+
+
+def _edit_counts(uses):
+    """Return [{path, tool, added, removed}] for each file-writing call. Write's removed count is None."""
+    out = []
+    for u in uses:
+        inp = u["input"]
+        if u["name"] == "Write":
+            out.append({"path": inp.get("file_path"), "tool": "Write",
+                        "added": len(str(inp.get("content") or "").splitlines()), "removed": None})
+        elif u["name"] == "Edit":
+            out.append({"path": inp.get("file_path"), "tool": "Edit",
+                        "added": len(str(inp.get("new_string") or "").splitlines()),
+                        "removed": len(str(inp.get("old_string") or "").splitlines())})
+        elif u["name"] == "MultiEdit":
+            edits = inp.get("edits") or []
+            out.append({"path": inp.get("file_path"), "tool": "MultiEdit",
+                        "added": sum(len(str(e.get("new_string") or "").splitlines()) for e in edits),
+                        "removed": sum(len(str(e.get("old_string") or "").splitlines()) for e in edits)})
+    return out
+
+
+def _error_counts(uses, results):
+    """Return (count of tool results that are errors, longest run of consecutive errors)."""
+    count = streak = longest = 0
+    for u in uses:
+        res = results.get(u["id"])
+        if res and res["is_error"]:
+            count += 1
+            streak += 1
+            longest = max(longest, streak)
+        elif res:
+            streak = 0
+    return count, longest
+
+
+def _tree_stats(run_dir, ignore):
+    """Files, bytes and lines per extension of tree.tar (outside tree_ignore), or None without it."""
+    tar_path = Path(run_dir) / "tree.tar"
+    if not tar_path.is_file():
+        return None
+    per = {}
+    with tarfile.open(tar_path) as tar:
+        for member in tar.getmembers():
+            if not member.isfile():
+                continue
+            rel = member.name.split("/", 1)[-1]
+            if any(fnmatch.fnmatchcase(rel, g) for g in ignore):
+                continue
+            ext = os.path.splitext(rel)[1].lower()
+            row = per.setdefault(ext or "(none)", {"files": 0, "bytes": 0, "lines": 0})
+            row["files"] += 1
+            row["bytes"] += member.size
+            if ext in TEXT_EXTS and member.size <= 4 << 20:
+                data = tar.extractfile(member).read()
+                row["lines"] += data.count(b"\n") + (1 if data and not data.endswith(b"\n") else 0)
+    return {"files": sum(r["files"] for r in per.values()), "bytes": sum(r["bytes"] for r in per.values()),
+            "by_ext": dict(sorted(per.items()))}
 
 
 def analyze(run_dir, arm):
@@ -298,8 +432,7 @@ def analyze(run_dir, arm):
     first_ts = next(s for s in stamps if s is not None)
 
     # Hand-back: the result of the first tool call that writes REPORT.md (A18).
-    report_use = next((u for u in uses if u["name"] == "Write"
-                       and _base(u["input"].get("file_path")) == "REPORT.md"), None)
+    report_use = next((u for u in uses if stream.writes_report(u)), None)
     if report_use is not None:
         res = results.get(report_use["id"])
         hb_line, hb_ts = (res["line"], res["end"]) if res else (report_use["line"], report_use["start"])
@@ -308,8 +441,7 @@ def analyze(run_dir, arm):
         hb_line = max(i for i, s in enumerate(stamps) if s is not None)
         hb_ts, no_report = stamps[hb_line], True
     # Metrics end: the last other tool call after the hand-back, except the RETRO.md write (A18).
-    later = [u for u in uses if u["line"] > hb_line
-             and not (u["name"] == "Write" and _base(u["input"].get("file_path")) == "RETRO.md")]
+    later = [u for u in uses if u["line"] > hb_line and not stream.writes_file(u, "RETRO.md")]
     if later:
         last = later[-1]
         res = results.get(last["id"])
@@ -458,17 +590,38 @@ def analyze(run_dir, arm):
     ]
     void_reasons = [r["rule"] for r in rules[:2] if not r["pass"]]
 
-    f1 = _follow_up(run_dir / "session-after-f1.jsonl", len(lines), arm) \
+    f1 = _follow_up(run_dir / "session-after-f1.jsonl", lines, arm, (run.get("f1") or {}).get("start")) \
         if (run_dir / "session-after-f1.jsonl").is_file() else None
+
+    # Retro: what the session spent after the hand-back (brief 8.2 retro assumption).
+    after_calls = [c for c in calls if c["first"] > hb_line]
+    after_stamps = [st for i, st in enumerate(stamps) if st is not None and i > hb_line]
+    retro = {"api_calls": len(after_calls),
+             "tokens": {k: sum(c["usage"][k] for c in after_calls) for k in USAGE_KEYS},
+             "wall": round((after_stamps[-1] - hb_ts).total_seconds(), 3) if after_stamps and not no_report else None}
+    error_calls, error_streak = _error_counts(counted, results)
+    reads = []
+    for u in counted:
+        if u["name"] in READ_TOOLS or u["name"] == "Skill":
+            res = results.get(u["id"])
+            reads.append({"path": u["input"].get("file_path") or u["input"].get("path")
+                          or u["input"].get("pattern") or u["input"].get("skill"),
+                          "tool": u["name"], "chars": len(res["text"]) if res else None})
 
     toolcalls = []
     for u in uses:
         res = results.get(u["id"])
+        code = None
+        if u["name"] == "Bash" and res:
+            m = EXIT_CODE_RE.search(res["text"])
+            code = int(m.group(1)) if m else (1 if res["is_error"] else 0)
         toolcalls.append({
             "id": u["id"], "name": u["name"], "input": u["input"],
             "start": u["start"].isoformat(), "end": res["end"].isoformat() if res else None,
             "result": res["text"] if res else None, "is_error": res["is_error"] if res else None,
+            "exit_code": code,
         })
+    calls_rows = _calls_rows(T)
 
     metrics = {
         "A22_void_reasons": void_reasons,
@@ -477,6 +630,12 @@ def analyze(run_dir, arm):
         "docs_later_tokens_est": docs_tokens,
         "docs_load": docs_load,
         "edit_after_handback": edit_after,
+        "edits": _edit_counts(counted),
+        "error_calls": error_calls,
+        "error_streak_max": error_streak,
+        "reads": reads,
+        "retro": retro,
+        "tree_stats": _tree_stats(run_dir, ignore),
         "external_commands": external,
         "f1": f1,
         "faults_none": rep["faults_none"],
@@ -515,22 +674,64 @@ def analyze(run_dir, arm):
         "api_retry_ms": stream.retry_ms(stream_path, until=end_ts),
         "wall": round(wall, 3),
     }
-    return metrics, toolcalls
+    return metrics, toolcalls, calls_rows
 
 
-def _void_row(run_dir, reasons):
-    """Append `run id, reasons` to log/void.csv of the bench root, once per run."""
-    path = Path(benchlib.BENCH) / "log" / "void.csv"
+def _append_csv(path, header, row):
+    """Append one row to a CSV file, writing the header when the file is new."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    name = Path(run_dir).name
-    if path.is_file() and any(row and row[0] == name for row in csv.reader(path.read_text(encoding="utf-8").splitlines())):
-        return
     fresh = not path.is_file()
     with path.open("a", newline="", encoding="utf-8") as fh:
         writer = csv.writer(fh)
         if fresh:
-            writer.writerow(["run_id", "reason"])
-        writer.writerow([name, ";".join(reasons)])
+            writer.writerow(header)
+        writer.writerow(row)
+
+
+def _void_row(run_dir, reasons, metrics):
+    """Append the A22 void to log/void.csv and its case-1 line to log/reruns.csv, once per run.
+
+    The columns are S05's (`time, run_id, reason, evidence, reset, wall_s,
+    output_tokens`), so the two writers share one file. A run that S05 already
+    voided is not written twice.
+    """
+    log_dir = Path(benchlib.BENCH) / "log"
+    path = log_dir / "void.csv"
+    name = Path(run_dir).name
+    if path.is_file():
+        rows = list(csv.reader(path.read_text(encoding="utf-8").splitlines()))
+        if rows and rows[0] != VOID_HEADER:
+            raise BadInput(f"{path} does not have the columns {VOID_HEADER}")
+        if any(len(row) > 1 and row[1] == name for row in rows[1:]):
+            return
+    now = datetime.now(timezone.utc).isoformat()
+    evidence = "; ".join(f"{r['rule']} measured {r['measured']!r}, expected {r['expected']!r}"
+                         for r in metrics["rules"] if r["rule"] in reasons)
+    _append_csv(path, VOID_HEADER, [now, name, "session_check", evidence, "", metrics["wall"], metrics["output"]])
+    _append_csv(log_dir / "reruns.csv", RERUN_HEADER, [now, name, 1, "session_check: " + ";".join(reasons)])
+
+
+def _write_outputs(run_dir, metrics, toolcalls, calls_rows):
+    """Write metrics.json, toolcalls.jsonl and calls.jsonl; keep earlier copies aside (ruling 4)."""
+    texts = {
+        "metrics.json": json.dumps(metrics, sort_keys=True, indent=2) + "\n",
+        "toolcalls.jsonl": "".join(json.dumps(row, sort_keys=True) + "\n" for row in toolcalls),
+        "calls.jsonl": "".join(json.dumps(row, sort_keys=True) + "\n" for row in calls_rows),
+    }
+    for name, text in texts.items():
+        target = run_dir / name
+        if target.exists() and target.read_text(encoding="utf-8") != text:
+            record.keep_aside(target)
+        if not target.exists():
+            target.write_text(text, encoding="utf-8")
+    repo = record.repo_runs() / run_dir.name
+    if repo.is_dir():
+        for name in texts:
+            dst = repo / name
+            if dst.exists() and dst.read_bytes() != (run_dir / name).read_bytes():
+                record.keep_aside(dst)
+            if not dst.exists():
+                shutil.copyfile(run_dir / name, dst)
 
 
 def main(argv=None):
@@ -546,7 +747,7 @@ def main(argv=None):
         parser.error("a run folder and --arm-json are required")
     try:
         arm = _json(args.arm_json, "arm JSON")
-        metrics, toolcalls = analyze(args.run_dir, arm)
+        metrics, toolcalls, calls_rows = analyze(args.run_dir, arm)
     except (BadInput, ValueError, FileNotFoundError) as exc:
         print(f"metrics.py: bad input: {exc}", file=sys.stderr)
         return EXIT_BAD_INPUT
@@ -554,12 +755,13 @@ def main(argv=None):
         print(f"metrics.py: internal error: {exc!r}", file=sys.stderr)
         return EXIT_INTERNAL
     run_dir = Path(args.run_dir)
-    (run_dir / "metrics.json").write_text(json.dumps(metrics, sort_keys=True, indent=2) + "\n", encoding="utf-8")
-    with (run_dir / "toolcalls.jsonl").open("w", encoding="utf-8") as fh:
-        for row in toolcalls:
-            fh.write(json.dumps(row, sort_keys=True) + "\n")
+    _write_outputs(run_dir, metrics, toolcalls, calls_rows)
     if metrics["A22_void_reasons"]:
-        _void_row(run_dir, metrics["A22_void_reasons"])
+        try:
+            _void_row(run_dir, metrics["A22_void_reasons"], metrics)
+        except BadInput as exc:
+            print(f"metrics.py: bad input: {exc}", file=sys.stderr)
+            return EXIT_BAD_INPUT
     print(f"metrics.py: wrote {run_dir / 'metrics.json'}", file=sys.stderr)
     return EXIT_OK
 
@@ -735,8 +937,14 @@ def self_test():
         bad_model = run("model_bad", _basic(bad_model=True))
         ok_r, bad_r = rule_of(basic, "A22.model"), rule_of(bad_model, "A22.model")
         void_text = (TEST / "bench" / "log" / "void.csv").read_text(encoding="utf-8")
-        check("A22.model", ok_r["pass"] is True and bad_r["pass"] is False and "model_bad,A22.model" in void_text,
-              f"pass case measured {ok_r['measured']}, fail case measured {bad_r['measured']}, void row written")
+        void_rows = list(csv.reader(void_text.splitlines()))
+        rerun_rows = list(csv.reader((TEST / "bench" / "log" / "reruns.csv").read_text(encoding="utf-8").splitlines()))
+        check("A22.model", ok_r["pass"] is True and bad_r["pass"] is False
+              and void_rows[0] == VOID_HEADER and any(r[1] == "model_bad" and "A22.model" in r[3] for r in void_rows[1:])
+              and not any(r[1] == "basic" for r in void_rows[1:])
+              and any(r[1] == "model_bad" and r[2] == "1" for r in rerun_rows[1:]),
+              f"pass case measured {ok_r['measured']}, fail case measured {bad_r['measured']}, "
+              "void row in S05 columns and a case-1 rerun line written")
 
         effort_bad = run("effort_bad", _basic(), init_effort="high")
         e_ok, e_bad = rule_of(basic, "A22.effort"), rule_of(effort_bad, "A22.effort")
@@ -793,6 +1001,60 @@ def self_test():
                     and scope["denied_calls"] == 2)
         check("scope_list", scope_ok, f"kinds {dict(kinds)}, denied {scope['denied_calls']}, "
               f"external {scope['external_commands']}")
+
+        # Hand-back by a Bash heredoc counts (shared test of S05 and S07); a cat of REPORT.md does not.
+        def bash_report(cmd):
+            lines = _basic()[:4] + [
+                _asst(8, "m3", MODEL, _u(10, 0, 600, 20), _tu("w1", "Bash", command=cmd)),
+                _res(10, "w1", "ok")]
+            return lines
+        hb_bash = run("handback_bash", bash_report("cat > REPORT.md <<'EOF'\nSTATUS: DONE\nEOF"))
+        hb_cat = run("handback_cat", bash_report("cat REPORT.md"))
+        check("handback_shared_with_S05", hb_bash["no_report"] is False and hb_cat["no_report"] is True,
+              f"heredoc no_report {hb_bash['no_report']}, cat no_report {hb_cat['no_report']}")
+
+        # F1: the N1 set on the follow-up part of session-after-f1.jsonl.
+        n1 = _basic()
+        follow = [
+            _asst(100, "f1", MODEL, _u(50, 0, 1000, 30), _tu("fb1", "Bash", command="./movas check")),
+            _res(103, "fb1", "DONE"),
+            _asst(104, "f2", MODEL, _u(20, 0, 1500, 10)),
+        ]
+        d = _make_run("f1_ok", n1)
+        (d / "session-after-f1.jsonl").write_text("".join(json.dumps(o) + "\n" for o in n1 + follow), encoding="utf-8")
+        main([str(d), "--arm-json", str(arm_file)])
+        f1 = json.loads((d / "metrics.json").read_text(encoding="utf-8"))["f1"]
+        d_bad = _make_run("f1_bad", n1)
+        (d_bad / "session-after-f1.jsonl").write_text("".join(json.dumps(o) + "\n" for o in follow), encoding="utf-8")
+        bad_code = main([str(d_bad), "--arm-json", str(arm_file)])
+        check("f1_peak_output_tokens", f1["peak"] == 470 and f1["output"] == 40 and f1["tool_time"] == 3.0
+              and f1["wall"] == 4.0 and f1["split"] == "prefix" and f1["first_entry"].startswith("2026-11-23T10:01:40")
+              and bad_code == EXIT_BAD_INPUT,
+              f"peak {f1.get('peak')}, output {f1.get('output')}, tool {f1.get('tool_time')}, split {f1.get('split')}; "
+              f"unsplittable F1 file exits {bad_code}")
+
+        # calls.jsonl, exit codes, retro, rerun keeps the old metrics aside.
+        calls_rows = [json.loads(x) for x in (TEST / "basic" / "calls.jsonl").read_text().splitlines()]
+        tc = [json.loads(x) for x in (TEST / "basic" / "toolcalls.jsonl").read_text().splitlines()]
+        check("calls_jsonl_and_exit_codes", len(calls_rows) == 4 and calls_rows[0]["gap_s"] is None
+              and calls_rows[1]["gap_s"] == 1.0 and calls_rows[1]["context"] == 500
+              and [t["exit_code"] for t in tc if t["name"] == "Bash"] == [0, 1]
+              and int(EXIT_CODE_RE.search("Exit code 3\nboom").group(1)) == 3
+              and EXIT_CODE_RE.search("exit 3") is None,
+              f"calls {len(calls_rows)}, gaps {[c['gap_s'] for c in calls_rows]}, "
+              f"bash exit codes {[t['exit_code'] for t in tc if t['name'] == 'Bash']}")
+        check("retro_and_edits", basic["retro"]["api_calls"] == 1 and basic["retro"]["tokens"]["output_tokens"] == 5
+              and basic["retro"]["wall"] == 2.0 and basic["edits"][0]["path"] == "REPORT.md"
+              and basic["error_calls"] == 1 and basic["error_streak_max"] == 1,
+              f"retro {basic['retro']}, edits {basic['edits']}, errors {basic['error_calls']}")
+        (TEST / "basic" / "REPORT.md").write_text("STATUS: NOT DONE\nFAULTS: x\n", encoding="utf-8")
+        main([str(TEST / "basic"), "--arm-json", str(arm_file)])
+        aside = TEST / "basic" / "metrics.json.superseded-1"
+        same_again = main([str(TEST / "basic"), "--arm-json", str(arm_file)]) == 0 \
+            and not (TEST / "basic" / "metrics.json.superseded-2").exists()
+        check("metrics_never_overwritten", aside.is_file() and same_again
+              and json.loads(aside.read_text())["report_status"] == "DONE",
+              "a changed rerun moves the earlier metrics.json aside; an unchanged rerun moves nothing")
 
         malformed = run("report_malformed", _basic(), report="FAULTS: none.\n")
         faults = [_faults_none(v) for v in ("none", "None.", "none..", "missing x")]

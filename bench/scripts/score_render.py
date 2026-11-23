@@ -2,16 +2,28 @@
 """S08 score_render: the scorer's no-cache master render of one run (harness 7 S08, rubric 3.1 steps 1 and 2).
 
 Usage:
-    uv run scripts/score_render.py <run id>
+    uv run scripts/score_render.py <run id> [--part main|f1|all]
     uv run scripts/score_render.py --self-test
 
-`prepare.py render-folder` unpacks the run's tree into `runs/<run id>/score/render/`.
-The arm's `render.master_matched` command runs with `render.nocache_flag` through
-`sandbox.wrap`, under the lock and the machine gate. The master goes to `score/master.mp4`,
-the log to `score/render.log`, and the master's path, size and SHA-256 into `artifacts.json` (rubric A21).
+A run has up to two parts. `main` renders `tree.tar` into `score/`. `f1` renders
+`tree-f1.tar` (the tree S05 saves after the F1 of an N1 run) into `score/f1/`. So an
+N1 run gets both its N1 master and its F1 master. `all` (the default) renders every
+part whose tree exists and whose master does not.
+
+Per part: `prepare.py render-folder` unpacks the tree into `<part dir>/render/`. The
+arm's `render.master_matched` command runs with `render.nocache_flag` through
+`sandbox.wrap`, under the lock and the machine gate (the disk gate included), timed by
+`benchlib.machine.timed_run`. The part dir gets `master.mp4` (an APFS clone of the
+render's `out/master.mp4`), `render.stdout.log` and `render.stderr.log` (apart),
+`render.time.txt`, `render.machine-start.json` (the gate's state and samples),
+`render.machine-end.json`, `probe.json` (ffprobe format and streams) and `row.json`
+(wall, exit code, CPU time, peak RSS, load trace, output bytes and SHA-256). The
+master goes into `artifacts.json` with kind `scorer-master` (rubric A21). A part whose
+render failed is moved aside to `<part dir>.failed-<n>` before a new attempt; nothing
+is deleted or overwritten.
 
 Exit 0: the script ran. A block A or J run renders nothing and still exits 0.
-Exit 2: bad input. Exit 3: internal error, or the render failed.
+Exit 2: bad input (the disk gate included). Exit 3: internal error, or the render failed.
 """
 import argparse
 import json
@@ -29,7 +41,8 @@ from benchlib import lock, machine, record, sandbox
 EXIT_OK, EXIT_BAD, EXIT_INTERNAL, EXIT_SELFTEST = 0, 2, 3, 1
 SKIP_BLOCKS = ("A", "J")
 F1_MARK = "session-after-f1.jsonl"
-F1_TREE = "tree-after-f1.tar"
+F1_TREE = "tree-f1.tar"
+PARTS = {"main": ("tree.tar", ()), "f1": (F1_TREE, ("f1",))}
 PREPARE = Path(__file__).resolve().with_name("prepare.py")
 TESTDATA = Path(__file__).resolve().parent / "testdata" / "S08"
 
@@ -100,21 +113,90 @@ def render_folder(tree, arm_name, out):
         raise Internal(f"prepare.py render-folder exited {proc.returncode}: {proc.stderr.strip()[-500:]}")
 
 
-def add_artifact(run_dir, master):
-    """Add or replace the master's path, size and SHA-256 in `artifacts.json` (rubric A21)."""
-    target = run_dir / "artifacts.json"
-    data = json.loads(target.read_text(encoding="utf-8")) if target.is_file() else {}
-    entries = [e for e in data.get("artifacts", []) if e.get("path") != str(master)]
-    entries.append({"path": str(master), "size": master.stat().st_size, "sha256": record.sha256(master)})
-    data["artifacts"] = entries
-    target.write_text(json.dumps(data, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+def _probe(path):
+    """ffprobe format and streams of a file, as parsed JSON (None when ffprobe fails)."""
+    proc = subprocess.run(["ffprobe", "-v", "error", "-show_format", "-show_streams", "-of", "json", str(path)],
+                          capture_output=True, text=True, stdin=subprocess.DEVNULL, check=False)
+    try:
+        return json.loads(proc.stdout) if proc.returncode == 0 else None
+    except json.JSONDecodeError:
+        return None
 
 
-def score(run_id):
-    """Render the no-cache master of run `run_id` and return a dict of what was done.
+def _executable(argv0, env, work):
+    """True when the command's first token resolves: on the render PATH, or as a file in `work`."""
+    if shutil.which(argv0, path=env.get("PATH")):
+        return True
+    candidate = Path(argv0) if Path(argv0).is_absolute() else Path(work) / argv0
+    return candidate.is_file()
 
-    Blocks A and J render nothing. A run whose `session-after-f1.jsonl` exists is an F1 run
-    and renders `tree-after-f1.tar`. Every other run renders `tree.tar`.
+
+def part_dir(run_dir, part):
+    """`score/` for the main part, `score/f1/` for the F1 part."""
+    return run_dir.joinpath("score", *PARTS[part][1])
+
+
+def render_part(run_id, run_dir, arm, argv, run_mode, part):
+    """Render one part. Returns a result dict. Raises BadInput or Internal."""
+    arm_name = arm["arm"]
+    tree = run_dir / PARTS[part][0]
+    if not tree.is_file():
+        raise BadInput(f"tree archive {tree} is missing")
+    pdir = part_dir(run_dir, part)
+    render_dir = pdir / "render"
+    if (pdir / "master.mp4").is_file():
+        log(f"{run_id} {part}: {pdir / 'master.mp4'} exists; it is not rendered again")
+        return {"part": part, "rendered": False, "master": str(pdir / "master.mp4"), "tree": tree.name}
+    if render_dir.exists():
+        moved = record.keep_aside(pdir if part == "f1" else render_dir, "failed")
+        log(f"{run_id} {part}: an earlier failed attempt moved aside to {moved}")
+    env = sandbox.env(arm, render_dir)
+    fails = sandbox.env_check(env, arm, render_dir)
+    if fails:
+        raise BadInput("env check failed: " + "; ".join(fails))
+    with lock.held(Path(benchlib.BENCH) / "log" / "busy.lock"):
+        try:
+            state = machine.gate()
+        except machine.DiskLow as exc:
+            raise BadInput(f"disk gate: {exc}") from exc
+        pdir.mkdir(parents=True, exist_ok=True)
+        for name in ("row.json", "probe.json", "render.stdout.log", "render.stderr.log", "render.time.txt",
+                     "render.machine-start.json", "render.machine-end.json"):
+            if (pdir / name).exists():
+                record.keep_aside(pdir / name, "failed")
+        render_folder(tree, arm_name, render_dir)
+        if not _executable(argv[0], env, render_dir / "work"):
+            raise BadInput(f"render.master_matched does not start with an executable: {argv[0]!r} "
+                           "(the arm JSON must hold the command, not a description)")
+        cmd = sandbox.wrap(argv, render_dir, arm, run_mode=run_mode)
+        log(f"rendering {run_id} {part} in {render_dir / 'work'}")
+        rec = machine.timed_run(cmd, render_dir / "work", env, pdir, name="render", start_state=state)
+        produced = render_dir / "work" / "out" / "master.mp4"
+        row = {"run_id": run_id, "part": part, "arm": arm_name, "tree": tree.name,
+               "tree_sha256": record.sha256(tree), "run_mode": run_mode, **rec,
+               "output": str(produced) if produced.is_file() else None}
+        if rec["exit_code"] != 0 or not produced.is_file():
+            (pdir / "row.json").write_text(json.dumps(row, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+            why = f"render exited {rec['exit_code']}" if rec["exit_code"] != 0 else "render wrote no out/master.mp4"
+            raise Internal(f"{why}; see {pdir / 'render.stderr.log'}")
+        master = pdir / "master.mp4"
+        record.clone(produced, master)
+        probe = _probe(master)
+        (pdir / "probe.json").write_text(json.dumps(probe, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+        row.update({"master": str(master.resolve()), "output_bytes": master.stat().st_size,
+                    "output_sha256": record.sha256(master)})
+        (pdir / "row.json").write_text(json.dumps(row, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+        record.add_artifacts(run_dir, [(master, "scorer-master")], "S08")
+    log(f"stored {master}")
+    return {"part": part, "rendered": True, "tree": tree.name, "master": str(master), "argv": cmd,
+            "wall_s": rec["wall_s"]}
+
+
+def score(run_id, part="all"):
+    """Render the no-cache masters of run `run_id` and return a dict of what was done.
+
+    Blocks A and J render nothing. `part` is `main`, `f1` or `all` (every part whose
+    tree exists). The result's `master` and `tree` are the main part's when it was asked.
     """
     run_dir, run = load_run(run_id)
     block = run.get("block")
@@ -126,46 +208,22 @@ def score(run_id):
     arm_name = run.get("arm")
     if not isinstance(arm_name, str) or not arm_name:
         raise BadInput(f"run {run_id!r} has no arm")
-
     arm = load_arm(arm_name)
     argv = render_argv(arm)
     try:
         run_mode = sandbox.mode()
     except (OSError, KeyError, ValueError) as exc:
         raise BadInput(f"log/run-mode.json is missing or invalid: {exc}") from exc
-
-    tree = run_dir / (F1_TREE if (run_dir / F1_MARK).is_file() else "tree.tar")
-    if not tree.is_file():
-        raise BadInput(f"tree archive {tree} is missing")
-    score_dir = run_dir / "score"
-    render_dir = score_dir / "render"
-    if render_dir.exists():
-        raise BadInput(f"{render_dir} already exists; a scored render is not overwritten")
-
-    env = sandbox.env(arm, render_dir)
-    fails = sandbox.env_check(env, arm, render_dir)
-    if fails:
-        raise BadInput("env check failed: " + "; ".join(fails))
-
-    with lock.held(Path(benchlib.BENCH) / "log" / "busy.lock"):
-        machine.gate()
-        score_dir.mkdir(exist_ok=True)
-        render_folder(tree, arm_name, render_dir)
-        cmd = sandbox.wrap(argv, render_dir, arm, run_mode=run_mode)
-        log(f"rendering {run_id} in {render_dir / 'work'}")
-        proc = subprocess.run(cmd, cwd=render_dir / "work", env=env, capture_output=True,
-                              text=True, stdin=subprocess.DEVNULL, check=False)
-        (score_dir / "render.log").write_text(proc.stdout + proc.stderr, encoding="utf-8")
-        if proc.returncode != 0:
-            raise Internal(f"render exited {proc.returncode}; see {score_dir / 'render.log'}")
-        produced = render_dir / "work" / "out" / "master.mp4"
-        if not produced.is_file():
-            raise Internal(f"render wrote no out/master.mp4; see {score_dir / 'render.log'}")
-        master = score_dir / "master.mp4"
-        shutil.copyfile(produced, master)
-        add_artifact(run_dir, master.resolve())
-    log(f"stored {master}")
-    return {"rendered": True, "block": block, "tree": tree.name, "master": str(master), "argv": cmd}
+    if part == "all":
+        parts = ["main"] + (["f1"] if (run_dir / F1_TREE).is_file() or (run_dir / F1_MARK).is_file() else [])
+    elif part in PARTS:
+        parts = [part]
+    else:
+        raise BadInput(f"part {part!r} is not main, f1 or all")
+    results = [render_part(run_id, run_dir, arm, argv, run_mode, p) for p in parts]
+    first = results[0]
+    return {"rendered": any(r["rendered"] for r in results), "block": block, "tree": first["tree"],
+            "master": first["master"], "argv": first.get("argv"), "parts": results}
 
 
 # ---------------------------------------------------------------- self-test
@@ -234,7 +292,7 @@ class Bench:
         """Make a run folder with tree.tar, and tree-after-f1.tar and the F1 session when `f1`."""
         run_dir = self.root / "runs" / run_id
         self.write_json(run_dir / "run.json", {"arm": "fake", "block": block, "cell": "N1", "replicate": 1})
-        names = ["tree.tar", "tree-after-f1.tar"] if f1 else ["tree.tar"]
+        names = ["tree.tar", F1_TREE] if f1 else ["tree.tar"]
         src = run_dir / "src.txt"
         src.parent.mkdir(parents=True, exist_ok=True)
         for name in names:
@@ -289,17 +347,20 @@ def _block_run(bench, block):
 
 
 def _tree_used(expected):
-    """Return an action that scores the test run and reports the tree it used."""
+    """Return an action that scores the test run and reports the trees it used, main part first."""
     def action(bench):
         result = score(RUN_ID)
-        return ("tree_ok" if result["tree"] == expected else "tree_wrong"), result["tree"]
+        trees = [r["tree"] for r in result["parts"]]
+        run_dir = bench.root / "runs" / RUN_ID
+        both = (run_dir / "score" / "master.mp4").is_file() and (run_dir / "score" / "f1" / "master.mp4").is_file()
+        return ("tree_ok" if trees == expected and both else "tree_wrong"), trees
     return action
 
 
 def _no_cache(bench):
     """Score the test run and check the logged command has the no-cache flag and no thread flag."""
     score(RUN_ID)
-    log_text = (bench.root / "runs" / RUN_ID / "score" / "render.log").read_text(encoding="utf-8")
+    log_text = (bench.root / "runs" / RUN_ID / "score" / "render.stdout.log").read_text(encoding="utf-8")
     good = "--nocache" in log_text and "--encode" in log_text and "thread" not in log_text.lower()
     return ("no_cache_ok" if good else "no_cache_bad"), log_text.strip()
 
@@ -315,10 +376,44 @@ def _artifact(bench):
     """Score the test run and check artifacts.json holds the master's size and SHA-256."""
     result = score(RUN_ID)
     data = json.loads((bench.root / "runs" / RUN_ID / "artifacts.json").read_text(encoding="utf-8"))
-    entry = data["artifacts"][0]
+    entry = data["files"][0]
     master = Path(result["master"])
-    good = entry["sha256"] == record.sha256(master) and entry["size"] == master.stat().st_size
+    row = json.loads((master.parent / "row.json").read_text(encoding="utf-8"))
+    good = (data["schema"] == 1 and entry["kind"] == "scorer-master" and entry["writer"] == "S08"
+            and entry["sha256"] == record.sha256(master) and entry["size"] == master.stat().st_size
+            and row["output_sha256"] == entry["sha256"] and row["user_s"] is not None and row["max_rss_bytes"]
+            and (master.parent / "probe.json").is_file() and (master.parent / "render.machine-start.json").is_file())
     return ("artifact_ok" if good else "artifact_bad"), entry["path"]
+
+
+def _rerun_kept(bench):
+    """A failed render, then a good one: the failed attempt is kept aside and the second renders."""
+    bench.write_arm(dict(_base_arm(), env={"FAKE_MODE": "fail"}))
+    try:
+        score(RUN_ID)
+    except Internal:
+        pass
+    bench.write_arm(_base_arm())
+    result = score(RUN_ID)
+    run_dir = bench.root / "runs" / RUN_ID
+    kept = (run_dir / "score" / "render.failed-1").is_dir() and (run_dir / "score" / "row.json.failed-1").is_file()
+    again = score(RUN_ID)
+    return ("kept" if kept and result["rendered"] and not again["rendered"] else "lost"), str(kept)
+
+
+def _prose(bench):
+    """An arm whose master_matched is prose, not a command."""
+    bench.write_arm(dict(_base_arm(), render=dict(_base_arm()["render"],
+                                                  master_matched="x264 medium, crf 16, yuv420p")))
+    return _render(bench)
+
+
+def _disk(bench):
+    """The disk gate trips before the render."""
+    def full():
+        raise machine.DiskLow("1 GB free")
+    machine.gate = full
+    return _render(bench)
 
 
 def _gate_pass(bench):
@@ -352,8 +447,8 @@ def run_self_test():
          (_nothing, lambda b: _block_run(b, "A")),
          (_nothing, lambda b: _block_run(b, "")),
          "skipped", "bad_input"),
-        ("f1-tree",
-         (lambda b: b.add_run(RUN_ID, f1=True), _tree_used("tree-after-f1.tar")),
+        ("f1-and-n1-masters",
+         (lambda b: b.add_run(RUN_ID, f1=True), _tree_used(["tree.tar", F1_TREE])),
          (lambda b: (b.add_run(RUN_ID, f1=True), (b.root / "runs" / RUN_ID / F1_TREE).unlink()), _render),
          "tree_ok", "bad_input"),
         ("arm-match",
@@ -380,6 +475,14 @@ def run_self_test():
          (_nothing, _gate_pass),
          (_nothing, _gate_fail),
          "gate_passed_rendered", "gate_blocked"),
+        ("failed-attempt-kept",
+         (_nothing, _rerun_kept),
+         (_nothing, _disk),
+         "kept", "bad_input"),
+        ("command-not-prose",
+         (_nothing, _render),
+         (_nothing, _prose),
+         "rendered", "bad_input"),
     ]
     all_ok = True
     for name, (p_setup, p_action), (f_setup, f_action), p_expect, f_expect in checks:
@@ -396,6 +499,8 @@ def main(argv):
     """Parse the command line, score one run, and return the exit code."""
     parser = argparse.ArgumentParser(description="S08 score_render: no-cache master render of one run")
     parser.add_argument("run_id", nargs="?", help="run id, for example R1-C-N1-movas-r2")
+    parser.add_argument("--part", default="all", choices=["main", "f1", "all"],
+                        help="main renders tree.tar, f1 renders tree-f1.tar, all both where present")
     parser.add_argument("--self-test", action="store_true", help="run every check")
     args = parser.parse_args(argv)
     if args.self_test:
@@ -404,7 +509,7 @@ def main(argv):
         parser.print_usage(sys.stderr)
         return EXIT_BAD
     try:
-        score(args.run_id)
+        score(args.run_id, args.part)
     except BadInput as exc:
         log(f"bad input: {exc}")
         return EXIT_BAD

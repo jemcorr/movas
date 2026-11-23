@@ -1,9 +1,18 @@
 #!/usr/bin/env python3
 """S18 determinism.py: block K, rubric 2.8 with A13 and A14 (harness 7 S18, section 3.9).
 
-  determinism.py run --arm-json PATH --ref-tree DIR --film-md PATH --out PATH
-  determinism.py compare A B        class of one pair of videos, the whole file as one scene
+  determinism.py run --arm-json PATH --ref-tree DIR --film-md PATH [--out PATH]
+  determinism.py compare A B [--film-md PATH]   class of one pair of videos, per scene of film.md
+                                                 (the whole file as one scene without --film-md)
   determinism.py --self-test
+
+`--out` defaults to render/K/<arm>/determinism.json, the path S15 reads (key `k4`
+with `pass_n1`, `pass_n3`; `compare` prints JSON with key `class`). Every render
+passes the lock and the machine gate (the disk gate included) and is timed by
+`benchlib.machine.timed_run`: wall, exit code, CPU time, peak RSS, load trace, the
+machine state before and after, stdout and stderr apart. Each comparison keeps its
+per-frame data (both framemd5 lists and the PSNR of every frame) in
+`compare-<label>.json` beside the output, so which frames differ can be read later.
 
 Exit codes: 0 ran (rule results do not change it), 2 bad input, 3 internal error or a failed self-test.
 
@@ -22,7 +31,7 @@ import sys
 from pathlib import Path
 
 import benchlib
-from benchlib import lock, media, record, sandbox, spec, vis
+from benchlib import lock, machine, media, record, sandbox, spec, vis
 
 PSNR_LIMIT = 50.0
 LEAK_RUN = 10
@@ -134,11 +143,13 @@ def film_scenes(film_md) -> dict:
         raise BadInput(f"no scenes in {film_md}: {exc}") from exc
 
 
-def compare_files(a, b, scenes=None, raw_a=None, raw_b=None) -> dict:
+def compare_files(a, b, scenes=None, raw_a=None, raw_b=None, keep=None) -> dict:
     """Compare two videos per scene: strict (framemd5), tolerant (PSNR under 50 dB), file md5, and raw hashes if given.
 
     Frames a scene holds beyond either file count as differing. A file that is missing gives class missing.
-    With `scenes` None the whole file is one scene.
+    With `scenes` None the whole file is one scene. With `keep` a path, the per-frame
+    data (both framemd5 lists, the PSNR values per scene, the raw hash lists) is
+    written there as JSON, and the result names the file.
     """
     if a is None or b is None or not Path(a).is_file() or not Path(b).is_file():
         return {"class": "missing", "file_bytes_equal": False, "scenes": {}, "detail": "a file is missing"}
@@ -152,7 +163,7 @@ def compare_files(a, b, scenes=None, raw_a=None, raw_b=None) -> dict:
     strict_a = strict_b = None
     if same_size:
         strict_a, strict_b = frame_md5s(a), frame_md5s(b)
-    stats = {}
+    stats, per_frame = {}, {}
     for sid, (first, last) in scenes.items():
         length = last - first + 1
         if not same_size:
@@ -162,6 +173,7 @@ def compare_files(a, b, scenes=None, raw_a=None, raw_b=None) -> dict:
                          if i >= len(strict_a) or i >= len(strict_b) or strict_a[i] != strict_b[i])
             upto = min(last, avail - 1)
             values = vis.psnr_frames(a, b, first, upto) if upto >= first else []
+            per_frame[sid] = {"first": first, "psnr_db": [None if v is None else float(v) for v in values]}
             flags = [v < PSNR_LIMIT for v in values]
             flags += [True] * (last - max(upto, first - 1))
             tolerant = sum(flags)
@@ -184,6 +196,13 @@ def compare_files(a, b, scenes=None, raw_a=None, raw_b=None) -> dict:
         result["raw_hash"] = {"used": True, "worst": max(s["raw_differing"] for s in stats.values())}
     else:
         result["raw_hash"] = {"used": False}
+    if keep is not None:
+        keep = Path(keep)
+        if keep.exists():
+            record.keep_aside(keep)
+        write_json(keep, {"a": str(a), "b": str(b), "framemd5_a": strict_a, "framemd5_b": strict_b,
+                          "psnr_limit_db": PSNR_LIMIT, "scenes": per_frame, "raw_a": raw_a, "raw_b": raw_b})
+        result["per_frame_file"] = str(keep)
     return result
 
 
@@ -262,9 +281,11 @@ def do_render(ctx, cell: str, tag: str, folder: Path, argv: list, raw_path) -> d
     wrapped = sandbox.wrap(argv, folder, arm, run_mode=ctx["mode"])
     log(f"rendering {tag}")
     with lock.held(Path(benchlib.BENCH) / "log" / "busy.lock"):
-        proc = subprocess.run(wrapped, cwd=str(work), env=env, capture_output=True, text=True,
-                              stdin=subprocess.DEVNULL, check=False)
-    (folder / "render.log").write_text(proc.stdout + proc.stderr, encoding="utf-8")
+        try:
+            state = ctx["gate"]()
+        except machine.DiskLow as exc:
+            raise BadInput(f"disk gate: {exc}") from exc
+        rec = machine.timed_run(wrapped, work, env, folder, name=f"render-{cell}", start_state=state)
     produced = work / "out" / "master.mp4"
     output = produced if produced.is_file() else None
     row = {
@@ -272,14 +293,17 @@ def do_render(ctx, cell: str, tag: str, folder: Path, argv: list, raw_path) -> d
         "cell": cell,
         "command": shlex.join(argv),
         "srt": wrapped != argv,
-        "exit_code": proc.returncode,
+        **{k: v for k, v in rec.items() if k != "argv"},
         "threads_per_encoder": ctx["threads"],
         "encoder_processes": ctx["processes"],
         "output": str(output) if output else None,
         "output_sha256": record.sha256(output) if output else None,
+        "output_bytes": output.stat().st_size if output else None,
         "raw_hash_file": str(raw_path) if raw_path else None,
-        "log": str(folder / "render.log"),
+        "folder": str(folder),
     }
+    if output:
+        record.add_artifacts(folder, [(output, "render-output")], "S18")
     ctx["rows"].append(row)
     return {"row": row, "output": output, "raw": read_raw(raw_path), "folder": folder}
 
@@ -292,8 +316,13 @@ def render(ctx, cell: str, tag: str, argv: list, patch=None) -> dict:
     return do_render(ctx, cell, tag, folder, argv + flags, raw_path)
 
 
+def _label_file(label: str) -> str:
+    return "compare-" + "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in label) + ".json"
+
+
 def compare_renders(ctx, ra: dict, rb: dict, label: str) -> dict:
-    result = compare_files(ra["output"], rb["output"], ctx["scenes"], raw_a=ra["raw"], raw_b=rb["raw"])
+    result = compare_files(ra["output"], rb["output"], ctx["scenes"], raw_a=ra["raw"], raw_b=rb["raw"],
+                           keep=ctx["out_dir"] / _label_file(label))
     result["label"] = label
     return result
 
@@ -335,7 +364,8 @@ def run_k3(ctx) -> dict:
             seg = build_segment(m1["output"], first, last, alone["folder"] / "segment.mkv")
             m1_raw = m1["raw"][first:last + 1] if m1["raw"] is not None else None
             results[sid] = compare_files(alone["output"], seg, {sid: (0, length - 1)},
-                                         raw_a=alone["raw"], raw_b=m1_raw)
+                                         raw_a=alone["raw"], raw_b=m1_raw,
+                                         keep=ctx["out_dir"] / _label_file(f"K3-{sid} vs K1-1"))
         else:
             results[sid] = {"class": "missing", "file_bytes_equal": False, "scenes": {}, "detail": "no output"}
     return {"scenes": results, "class": worst_class(r["class"] for r in results.values()),
@@ -401,12 +431,16 @@ def cmd_run(args) -> int:
             raise BadInput(f"arm {name} has no patch {key} (A13)")
         if not (arm_dir / rel).is_file():
             raise BadInput(f"patch file missing: {arm_dir / rel}")
-    out = Path(args.out)
+    out = Path(args.out) if args.out else Path(benchlib.BENCH) / "render" / "K" / name / "determinism.json"
+    if out.exists():
+        raise BadInput(f"{out} exists; move it aside before a new block K run (nothing is overwritten)")
+    out.parent.mkdir(parents=True, exist_ok=True)
     ctx = {
         "arm": arm, "name": name, "render": render_spec, "tree": tree, "scenes": scenes,
         "base": base, "nocache": nocache, "incremental": incremental, "raw_template": raw_template,
         "patches": patches, "arm_dir": arm_dir, "out_dir": out.parent, "mode": mode,
         "threads": threads, "processes": processes, "rows": [], "masters": None,
+        "gate": getattr(args, "gate", None) or machine.gate,
     }
     k1 = run_k1(ctx)
     k2 = run_k2(ctx)
@@ -446,11 +480,12 @@ def cmd_run(args) -> int:
     return 0
 
 
-def cmd_compare(a, b) -> int:
+def cmd_compare(a, b, film_md=None, keep=None) -> int:
     for path in (a, b):
         if not Path(path).is_file():
             raise BadInput(f"no file {path}")
-    print(json.dumps(compare_files(a, b), sort_keys=True, indent=2))
+    scenes = film_scenes(film_md) if film_md else None
+    print(json.dumps(compare_files(a, b, scenes, keep=keep), sort_keys=True, indent=2))
     return 0
 
 
@@ -491,6 +526,7 @@ def make_testdata() -> dict:
         "three": bump(base, [1, 3, 5], 40),
         "ten": bump(base, range(10, 20), 40),
         "nine": bump(base, range(10, 19), 40),
+        "spread": bump(base, [1, 11, 21], 40),
     }
     paths = {}
     for key, frames in variants.items():
@@ -526,7 +562,37 @@ def run_self_test_checks(paths: dict) -> list:
     cli_differs = cli("three")
     cli_noise_class = json.loads(cli_noise.stdout)["class"] if cli_noise.returncode == 0 else None
     cli_differs_class = json.loads(cli_differs.stdout)["class"] if cli_differs.returncode == 0 else None
+    film = TESTDATA / "film.md"
+    film.write_text("```json film-constants\n" + json.dumps({"scenes": {k: list(v) for k, v in SCENES.items()}})
+                    + "\n```\n", encoding="utf-8")
+    per_scene = subprocess.run([sys.executable, str(Path(__file__).resolve()), "compare", str(paths["base"]),
+                                str(paths["spread"]), "--film-md", str(film)], capture_output=True, text=True)
+    whole = cli("spread")
+    per_scene_class = json.loads(per_scene.stdout)["class"] if per_scene.returncode == 0 else None
+    whole_class = json.loads(whole.stdout)["class"] if whole.returncode == 0 else None
+    keep_path = TESTDATA / "keep" / "compare-two.json"
+    if keep_path.exists():
+        keep_path.unlink()
+    kept = compare_files(paths["base"], paths["two"], SCENES, keep=keep_path)
+    kept_data = json.loads(keep_path.read_text()) if keep_path.is_file() else {}
+    unkept = compare_files(paths["base"], paths["two"], SCENES)
+    render_ok, render_disk = _render_cases()
     return [
+        ("compare reads film.md scenes (S15 G5 reconciliation)", [
+            ("one frame in each of three scenes is noise per scene", per_scene_class == "noise", True),
+            ("the same pair as one scene is differs", whole_class == "differs", True),
+            ("per scene is not differs", per_scene_class == "differs", False),
+        ]),
+        ("per-frame data kept (capture audit 3.14)", [
+            ("framemd5 lists and PSNR per frame written",
+             len(kept_data.get("framemd5_a") or []) == 30 and len(kept_data["scenes"]["A"]["psnr_db"]) == 10
+             and kept.get("per_frame_file") == str(keep_path), True),
+            ("no keep path writes no file", "per_frame_file" in unkept, False),
+        ]),
+        ("render passes the machine gate and is timed (harness 4 step 5, audit 1.3)", [
+            ("a render row holds wall, CPU time, peak RSS and the machine files", render_ok, True),
+            ("the disk gate stops the render with bad input", render_disk, True),
+        ]),
         ("framemd5 strict count per scene", [
             ("one pixel in 5 frames gives 5 strict frames in A", c(base, "one")["scenes"]["A"]["strict_differing"] == 5, True),
             ("identical files give 0 strict frames", c(base, base)["scenes"]["A"]["strict_differing"] == 0, True),
@@ -596,6 +662,47 @@ def run_self_test_checks(paths: dict) -> list:
     ]
 
 
+def _render_cases():
+    """do_render with a stand-in render: one passing gate, one disk gate stop."""
+    import tempfile
+    saved = benchlib.BENCH
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        benchlib.BENCH = root
+        try:
+            write_json(root / "bench-path.json", {"PATH": "/usr/bin:/bin", "srt": ["srt", "{SETTINGS}"]})
+            script = root / "fake_render.py"
+            script.write_text("from pathlib import Path\nPath('out').mkdir()\nPath('out/master.mp4').write_bytes(b'x')\n"
+                              "print('rendered')\n", encoding="utf-8")
+            arm = {"arm": "fake", "env": {}, "required_env": {}, "forbidden_env": []}
+
+            def ctx_for(gate):
+                return {"arm": arm, "mode": "account", "threads": 3, "processes": 1, "rows": [], "gate": gate}
+            folder = root / "K1-1"
+            for sub in ("work", "home", "tmp"):
+                (folder / sub).mkdir(parents=True)
+            got = do_render(ctx_for(lambda: {"gate_samples": [1]}), "K1", "K1-1", folder,
+                            [sys.executable, str(script)], None)
+            row = got["row"]
+            ok = (row["exit_code"] == 0 and row["wall_s"] > 0 and row["user_s"] is not None and row["max_rss_bytes"]
+                  and (folder / "render-K1.machine-start.json").is_file() and row["output_bytes"] == 1
+                  and json.loads((folder / "artifacts.json").read_text())["files"][0]["kind"] == "render-output")
+
+            def full():
+                raise machine.DiskLow("1 GB free")
+            folder2 = root / "K1-2"
+            for sub in ("work", "home", "tmp"):
+                (folder2 / sub).mkdir(parents=True)
+            try:
+                do_render(ctx_for(full), "K1", "K1-2", folder2, [sys.executable, str(script)], None)
+                disk = False
+            except BadInput:
+                disk = not (folder2 / "work" / "out").exists()
+        finally:
+            benchlib.BENCH = saved
+    return ok, disk
+
+
 def self_test() -> int:
     paths = make_testdata()
     failures = 0
@@ -621,10 +728,12 @@ def main(argv=None) -> int:
     p_run.add_argument("--arm-json", required=True)
     p_run.add_argument("--ref-tree", required=True)
     p_run.add_argument("--film-md", required=True)
-    p_run.add_argument("--out", required=True)
+    p_run.add_argument("--out", help="default: render/K/<arm>/determinism.json")
     p_cmp = sub.add_parser("compare", help="print the class of one pair of videos")
     p_cmp.add_argument("a")
     p_cmp.add_argument("b")
+    p_cmp.add_argument("--film-md", help="compare per scene of this film.md (default: the file as one scene)")
+    p_cmp.add_argument("--keep", help="write the per-frame data to this JSON file")
     args = parser.parse_args(argv)
     try:
         if args.self_test:
@@ -632,7 +741,7 @@ def main(argv=None) -> int:
         if args.command == "run":
             return cmd_run(args)
         if args.command == "compare":
-            return cmd_compare(args.a, args.b)
+            return cmd_compare(args.a, args.b, args.film_md, args.keep)
         parser.error("a command is needed: run, compare or --self-test")
     except BadInput as exc:
         log(f"bad input: {exc}")

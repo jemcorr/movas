@@ -6,13 +6,24 @@ Run:       uv run scripts/run_agent.py <run id> --order order/<round>.json --arm
 Self-test: uv run scripts/run_agent.py --self-test
 
 Exit codes: 0 run finished (an over-cap or retro stop also exits 0), 10 usage-limit void
-(reset time on stdout), 11 API-retry void, 12 auth void, 13 other void, 2 bad input,
-3 internal error. The script never retries a run.
+(reset time on stdout), 11 API-retry void, 12 auth void, 13 other void, 2 bad input
+(a failed or stale GPU gate row, or the disk gate), 3 internal error. The script never
+retries a run. A rerun has the id of the void run with `.2` (or `.3`) added; it reads the
+order row of the base id and records `rerun_of` (harness 6).
+
+Records kept besides harness 4 step 10: the session folder with the full tool results
+(`session-files/`, `session-files-after-f1/`), the template diff (`diff.patch`,
+`diff-stat.json`), the agent's own output files (arm `output_globs`, cloned to `outputs/`
+and `outputs-f1/`), `tree-manifest-after-f1.json`, CPU time and peak RSS of the session
+process (`time.txt`, run.json `resources`), the load trace, the gate's samples, and the
+small files copied to `docs/bench/runs/<run id>/` (rubric A21).
 """
 import argparse
 import csv
 import datetime as dt
+import difflib
 import fnmatch
+import gzip
 import hashlib
 import json
 import os
@@ -49,7 +60,15 @@ POLL_S = 5
 KILL_WAIT_S = 10
 ACCOUNT_LOCKS = ["assets", "scorer-private", "scripts", "skills", "templates", "tools", "arms"]
 FROZEN_FILES = ["film.md", "notes.md", "arms.md", "rubric.md", "brief.md"]
-RUN_ID = re.compile(r"(?P<round>R\d+)-(?P<block>[A-Z])-(?P<cell>[A-Za-z0-9]+)-(?P<arm>[a-z0-9]+)-r(?P<rep>\d+)")
+RUN_ID = re.compile(r"(?P<round>R\d+)-(?P<block>[A-Z])-(?P<cell>[A-Za-z0-9]+)-(?P<arm>[a-z0-9]+)-r(?P<rep>\d+)"
+                    r"(?:\.(?P<rerun>[2-9]))?")
+REPO_FILES = ["run.json", "prompt.txt", "machine-start.json", "machine-end.json", "stream.jsonl",
+              "session.jsonl", "stderr.log", "REPORT.md", "RETRO.md", "artifacts.json", "time.txt",
+              "tree-manifest-before.json", "tree-manifest-after.json", "tree-manifest-after-f1.json",
+              "diff-stat.json", "diff.patch", "f1.txt", "f1-reply.txt", "stream-f1.jsonl", "stderr-f1.log",
+              "session-after-f1.jsonl", "time-f1.txt", "outside-changes.json"]
+REPO_DIRS = ["session-files", "session-files-after-f1"]
+DIFF_TEXT_LIMIT = 2 << 20
 PLACEHOLDER = re.compile(r"\{\{(TASK|WALL_CAP_MIN|OUTPUT_CAP|RUN_RULE)\}\}")
 PROMPT_BEGIN, PROMPT_END = "=====PROMPT BEGIN=====", "=====PROMPT END====="
 TOOL_SECTION = re.compile(r"^## Your tool\n.*?(?=^## |\Z)", re.M | re.S)
@@ -94,8 +113,15 @@ def dotted(obj, path):
 
 
 def parse_run_id(run_id):
+    """Return the parts of a run id, with `base` (the id without a rerun suffix) and `rerun_of`."""
     m = RUN_ID.fullmatch(run_id)
-    return m.groupdict() if m else None
+    if not m:
+        return None
+    ids = m.groupdict()
+    ids["base"] = run_id.rsplit(".", 1)[0] if ids["rerun"] else run_id
+    n = int(ids["rerun"]) if ids["rerun"] else None
+    ids["rerun_of"] = None if n is None else (ids["base"] if n == 2 else f"{ids['base']}.{n - 1}")
+    return ids
 
 
 def model_id_of(model):
@@ -145,12 +171,34 @@ def pin_ok(version_output, pin):
 
 
 def gate_ok(rows, arm):
-    """True when the newest GPU gate row of the arm is a pass."""
+    """True when the newest GPU gate row of the arm (by `time`, the row format of S23) is a pass."""
     mine = [r for r in rows if r.get("arm") == arm]
     if not mine:
         return False
-    newest = max(mine, key=lambda r: str(r.get("date", "")))
+    newest = max(mine, key=lambda r: str(r.get("time", "")))
     return newest.get("pass") is True
+
+
+def gate_current(bench, arm):
+    """True when `gate_gpu.py status <arm>` exits 0: newest row passed and its four hashes are current."""
+    done = subprocess.run([sys.executable, str(Path(bench) / "scripts" / "gate_gpu.py"), "status", arm],
+                          capture_output=True, text=True, stdin=subprocess.DEVNULL, check=False)
+    return done.returncode == 0, (done.stderr or done.stdout).strip()
+
+
+def account_exempt(rows, arm):
+    """The files that the arm's newest gate row showed its own documented commands write (A33)."""
+    mine = [r for r in rows if r.get("arm") == arm]
+    if not mine:
+        return set()
+    return set(max(mine, key=lambda r: str(r.get("time", ""))).get("account_files") or [])
+
+
+def time_record(path):
+    """CPU time and peak RSS of the session process from `/usr/bin/time -l` (benchlib.machine)."""
+    text = read_text(path)
+    return {**machine.parse_time_l(text), "time_scope": "/usr/bin/time -l of caffeinate, the CLI and the "
+            "children it waited for; a process that detached from the tree is not counted"}
 
 
 def bad_env_names(arm):
@@ -229,15 +277,8 @@ def _blocks(entry):
 
 
 def writes_report(block):
-    """True for a tool call that writes REPORT.md: a file tool, or a shell redirect."""
-    name = block.get("name")
-    inp = block.get("input") or {}
-    if name in ("Write", "Edit", "MultiEdit"):
-        return Path(str(inp.get("file_path", ""))).name == "REPORT.md"
-    if name == "Bash":
-        command = str(inp.get("command", ""))
-        return "REPORT.md" in command and ">" in command
-    return False
+    """True for a tool call that writes REPORT.md. The test is `benchlib.stream`'s, shared with S07."""
+    return stream.writes_report(block)
 
 
 def find_handback(entries):
@@ -409,9 +450,107 @@ def make_tar(root, globs, out_path, arcname):
             tar.add(full, arcname=f"{arcname}/{rel}", recursive=False)
 
 
-def artifact_entry(path):
-    path = Path(path)
-    return {"path": str(path.resolve()), "size": path.stat().st_size, "sha256": record.sha256(path)}
+def session_dir(session):
+    """The session's folder beside its `.jsonl` file: `tool-results/` and other full outputs."""
+    return Path(session).with_suffix("")
+
+
+def copy_session_dir(session, dest):
+    """Clone the session folder to `dest` when it exists. Returns the copied files, sorted."""
+    src = session_dir(session)
+    if not src.is_dir():
+        return []
+    record.clone(src, dest)
+    return sorted(p for p in Path(dest).rglob("*") if p.is_file())
+
+
+def copy_outputs(work, globs, dest):
+    """Clone each file of `work` that matches an output glob to `dest/<relative path>`. Returns the copies."""
+    work = Path(work)
+    found = []
+    for pattern in globs or []:
+        for path in sorted(work.glob(pattern)):
+            if path.is_file() and not path.is_symlink():
+                rel = path.relative_to(work)
+                target = Path(dest) / rel
+                if not target.exists():
+                    record.clone(path, target)
+                    found.append(target)
+    return found
+
+
+def _text_or_none(path):
+    """The text of a file for a diff, or None when it is binary or over DIFF_TEXT_LIMIT."""
+    if path.stat().st_size > DIFF_TEXT_LIMIT:
+        return None
+    data = path.read_bytes()
+    if b"\0" in data:
+        return None
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+
+
+def template_diff(template, work, globs):
+    """Return (patch text, stat rows) of `work` against `template`, outside the tree_ignore globs.
+
+    A stat row: path, status (added, removed, changed), added and removed line
+    counts (None for a binary or large file), and both SHA-256 values.
+    """
+    a = dict(tree_files(template, globs)) if Path(template).is_dir() else {}
+    b = dict(tree_files(work, globs))
+    patch, stats = [], []
+    for rel in sorted(set(a) | set(b)):
+        ha = record.sha256(a[rel]) if rel in a else None
+        hb = record.sha256(b[rel]) if rel in b else None
+        if ha == hb:
+            continue
+        status = "added" if ha is None else "removed" if hb is None else "changed"
+        ta = _text_or_none(a[rel]) if rel in a else ""
+        tb = _text_or_none(b[rel]) if rel in b else ""
+        row = {"path": rel, "status": status, "sha256_before": ha, "sha256_after": hb,
+               "added": None, "removed": None}
+        if ta is None or tb is None:
+            patch.append(f"Binary or large file {rel} {status}: {ha} -> {hb}\n")
+        else:
+            lines = list(difflib.unified_diff(ta.splitlines(keepends=True), tb.splitlines(keepends=True),
+                                              f"a/{rel}", f"b/{rel}"))
+            patch.extend(line if line.endswith("\n") else line + "\n\\ No newline at end of file\n"
+                         for line in lines)
+            row["added"] = sum(1 for x in lines if x.startswith("+") and not x.startswith("+++"))
+            row["removed"] = sum(1 for x in lines if x.startswith("-") and not x.startswith("---"))
+        stats.append(row)
+    return "".join(patch), stats
+
+
+def write_gz_json(path, obj):
+    with gzip.open(path, "wt", encoding="utf-8") as fh:
+        json.dump(obj, fh, sort_keys=True)
+
+
+def copy_to_repo(run_dir, run_id):
+    """Copy the run's small files to `docs/bench/runs/<run id>/` (harness 1, rubric A21).
+
+    Returns the folder, or a dict with the error when the repo is not writable
+    (the account mode); the run record is not changed by a failed copy.
+    """
+    dest = record.repo_runs() / run_id
+    try:
+        if dest.exists():
+            record.keep_aside(dest)
+        dest.mkdir(parents=True)
+        for name in REPO_FILES:
+            src = Path(run_dir) / name
+            if src.is_file():
+                shutil.copyfile(src, dest / name)
+        for name in REPO_DIRS:
+            src = Path(run_dir) / name
+            if src.is_dir():
+                shutil.copytree(src, dest / name)
+    except OSError as exc:
+        return {"error": f"{type(exc).__name__}: {exc}", "dest": str(dest)}
+    return str(dest)
 
 
 def write_json(path, obj):
@@ -488,8 +627,14 @@ def stop_process(proc):
 
 
 def supervise(proc, ctx):
-    """Watch a live run until it exits or the judge stops it. Return (verdict, obs, rc, stopped)."""
+    """Watch a live run until it exits or the judge stops it. Return (verdict, obs, rc, stopped).
+
+    Each poll appends `[seconds since start, load1]` to `ctx["trace"]` when the key is set.
+    """
+    t0 = time.monotonic()
     while True:
+        if ctx.get("trace") is not None:
+            ctx["trace"].append([round(time.monotonic() - t0, 1), round(os.getloadavg()[0], 3)])
         rc = proc.poll()
         obs = observe(ctx)
         verdict = judge(obs, ctx["cfg"], now_utc())
@@ -562,13 +707,14 @@ def run_followup(bench, run_dir, work, sid, session, settings, brief, launch_env
     (run_dir / "f1.txt").write_text(text, encoding="utf-8")
     offset = len(read_lines(session))
     cfg_f1 = {**cfg, "wall_cap_s": int(card["caps"][0]) * 60, "output_cap": int(card["caps"][1])}
-    argv = claude_argv(["-p", "--resume", sid, text], cfg["model_id"], cfg["effort"], settings, [])
+    argv = ["/usr/bin/time", "-l", "-o", str(run_dir / "time-f1.txt"),
+            *claude_argv(["-p", "--resume", sid, text], cfg["model_id"], cfg["effort"], settings, [])]
     stream_path = run_dir / "stream-f1.jsonl"
     err_path = run_dir / "stderr-f1.log"
     start_f1 = stamp()
     proc = start(argv, work.resolve(), launch_env, stream_path, err_path)
     ctx = {"session": session, "stream": stream_path, "stderr": err_path, "offset": offset,
-           "cfg": cfg_f1, "handback": False}
+           "cfg": cfg_f1, "handback": False, "trace": []}
     try:
         verdict, obs, rc, stopped = supervise(proc, ctx)
     finally:
@@ -579,14 +725,19 @@ def run_followup(bench, run_dir, work, sid, session, settings, brief, launch_env
     session_ok = session.exists()
     void = void_kind(kind, rc, obs["result"], wrong_models(obs["usage"], cfg["model_id"]), session_ok)
     copy_if(session, run_dir / "session-after-f1.jsonl")
+    copy_session_dir(session, run_dir / "session-files-after-f1")
+    write_json(run_dir / "tree-manifest-after-f1.json", tree_manifest(work, ignore))
     make_tar(work, ignore, run_dir / "tree-f1.tar", "work")
     reply = (obs["result"] or {}).get("result")
     (run_dir / "f1-reply.txt").write_text(str(reply or ""), encoding="utf-8")
+    init = obs.get("init") or next((o for o in read_lines(stream_path) if isinstance(o, dict)
+                                    and o.get("type") == "system" and o.get("subtype") == "init"), None)
     return {"void": void, "final": final, "obs": obs, "rc": rc, "session_ok": session_ok,
-            "start": start_f1, "end": stamp(end), "bad": wrong_models(obs["usage"], cfg["model_id"])}
+            "start": start_f1, "end": stamp(end), "bad": wrong_models(obs["usage"], cfg["model_id"]),
+            "trace": ctx["trace"], "init": init}
 
 
-def _run_locked(bench, run_id, ids, row, arm, smoke, mode, run_dir, gate):
+def _run_locked(bench, run_id, ids, row, arm, smoke, mode, run_dir, gate, gate_check=gate_current):
     block = row["block"]
     btype = BLOCK_TYPES.get(block)
     if btype is None:
@@ -633,12 +784,21 @@ def _run_locked(bench, run_id, ids, row, arm, smoke, mode, run_dir, gate):
     rows = load_rows(bench / "log" / "gate-gpu.json")
     if not gate_ok(rows, arm["arm"]):
         raise Stop(EXIT_BAD_INPUT, f"the newest GPU gate row of {arm['arm']} is not a pass")
+    current, why = gate_check(bench, arm["arm"])
+    if not current:
+        raise Stop(EXIT_BAD_INPUT, f"the GPU gate of {arm['arm']} is not current (gate_gpu.py status): {why}")
     if mode == "account":
         lock_folders(bench, [bench / name for name in ACCOUNT_LOCKS])
-    machine_state = gate()
+    try:
+        machine_state = gate()
+    except machine.DiskLow as exc:
+        raise Stop(EXIT_BAD_INPUT, f"disk gate: {exc}") from exc
+    env_log = machine.ensure_env_log(ids["round"])
     cli = cli_version(launch_env)
     write_json(run_dir / "machine-start.json", {**machine_state, "cli_version": cli})
     before = snapshot([Path.home(), tempfile.gettempdir()]) if mode == "account" else None
+    if before is not None:
+        write_gz_json(run_dir / "account-snapshot-before.json.gz", before)
 
     # Step 6: the run record.
     frozen_hashes = {}
@@ -649,9 +809,10 @@ def _run_locked(bench, run_id, ids, row, arm, smoke, mode, run_dir, gate):
         frozen_hashes[name] = record.sha256(path)
     if not rubric_ok(frozen):
         raise Stop(EXIT_INTERNAL, "rubric.md does not match docs/bench/rubric.sha256")
-    scripts = sorted(list((bench / "scripts").glob("*.py")) + list((bench / "scripts" / "benchlib").glob("*.py")))
+    scripts = sorted(list((bench / "scripts").glob("*.py")) + list((bench / "scripts" / "benchlib").glob("*.py"))
+                     + [p for p in (bench / "scripts" / "uv.lock", bench / "scripts" / "pyproject.toml") if p.is_file()])
     run = {
-        "run_id": run_id, "arm": arm["arm"], "block": block, "cell": row["cell"],
+        "run_id": run_id, "rerun_of": ids["rerun_of"], "arm": arm["arm"], "block": block, "cell": row["cell"],
         "replicate": int(row["replicate"]), "position": row["position"],
         "model": model, "effort": effort, "cli_version": cli,
         "tool": {"version": arm.get("version"), "commit": arm.get("commit"),
@@ -666,6 +827,7 @@ def _run_locked(bench, run_id, ids, row, arm, smoke, mode, run_dir, gate):
                    "assets_manifest": record.sha256(bench / "assets" / "MANIFEST.sha256"),
                    **frozen_hashes,
                    "scripts": {p.relative_to(bench).as_posix(): record.sha256(p) for p in scripts}},
+        "env_log": {"path": str(env_log), "sha256": record.sha256(env_log)},
         "start": None, "end": None,
     }
     record.save(run_dir, run)
@@ -676,11 +838,12 @@ def _run_locked(bench, run_id, ids, row, arm, smoke, mode, run_dir, gate):
     sid = str(uuid.uuid4())
     session = session_file(bench / "claude-home", work.resolve(), sid)
     settings = run_dir / "settings.json"
-    argv = claude_argv(["-p", prompt], model, effort, settings, ["--session-id", sid])
+    argv = ["/usr/bin/time", "-l", "-o", str(run_dir / "time.txt"),
+            *claude_argv(["-p", prompt], model, effort, settings, ["--session-id", sid])]
     run["start"] = stamp()
     proc = start(argv, work.resolve(), launch_env, run_dir / "stream.jsonl", run_dir / "stderr.log")
     ctx = {"session": session, "stream": run_dir / "stream.jsonl", "stderr": run_dir / "stderr.log",
-           "offset": 0, "cfg": cfg, "handback": True}
+           "offset": 0, "cfg": cfg, "handback": True, "trace": []}
     try:
         verdict, obs, rc, stopped = supervise(proc, ctx)
     finally:
@@ -707,24 +870,43 @@ def _run_locked(bench, run_id, ids, row, arm, smoke, mode, run_dir, gate):
     void = void_kind(kind, rc, obs["result"], bad, session_ok)
 
     # Step 10: the copies, the tree after the run, the machine at the end.
+    outside_void = False
+    run["resources"] = time_record(run_dir / "time.txt")
+    run["trace"] = ctx["trace"]
     copy_if(session, run_dir / "session.jsonl")
+    session_files = copy_session_dir(session, run_dir / "session-files")
     write_json(run_dir / "tree-manifest-after.json", tree_manifest(work, ignore))
     make_tar(work, ignore, run_dir / "tree.tar", "work")
+    patch, diff_stats = template_diff(template, work, ignore)
+    (run_dir / "diff.patch").write_text(patch, encoding="utf-8")
+    write_json(run_dir / "diff-stat.json", diff_stats)
+    outputs = copy_outputs(work, arm.get("output_globs"), run_dir / "outputs")
     copy_if(work / "REPORT.md", run_dir / "REPORT.md")
     copy_if(work / "RETRO.md", run_dir / "RETRO.md")
     write_json(run_dir / "machine-end.json", machine.state())
     if mode == "account":
         after = snapshot([Path.home(), tempfile.gettempdir()])
+        write_gz_json(run_dir / "account-snapshot-after.json.gz", after)
         outside = changed_paths(before, after)
+        exempt = account_exempt(rows, arm["arm"])
+        counted = [p for p in outside if p not in exempt]
+        write_json(run_dir / "outside-changes.json",
+                   {"changed": outside, "exempt_by_gate_row": sorted(set(outside) & exempt), "counted": counted})
         lock_folders(bench, [run_dir / "work", run_dir / "home", run_dir / "tmp"])
-        if outside and void is None:
+        run["outside_changes"] = {"count": len(outside), "counted": len(counted), "file": "outside-changes.json"}
+        if counted and void is None:
             void = "other"
-            run["outside_changes"] = outside[:200]
+            outside_void = True
     evidence = void_evidence(void, final, obs, rc, bad, session_ok) if void else None
+    if outside_void:
+        evidence = f"{run['outside_changes']['counted']} path(s) outside the run's folders changed (outside-changes.json)"
     reset = final[1].get("reset") if (void == "usage_limit" and final) else None
     wall = wall_seconds(obs)
     out_tokens = output_upto(obs["usage"], obs["handback"])
-    artifacts = {"tree.tar": artifact_entry(run_dir / "tree.tar")}
+    items = [(run_dir / "tree.tar", "tree")]
+    if (run_dir / "session.jsonl").is_file():
+        items.append((run_dir / "session.jsonl", "session"))
+    items += [(p, "session-file") for p in session_files] + [(p, "agent-output") for p in outputs]
     exit_code = 0
     if void:
         run["void"] = void
@@ -737,8 +919,20 @@ def _run_locked(bench, run_id, ids, row, arm, smoke, mode, run_dir, gate):
     # Step 11: the F1 of an N1 cell, for a run that is not void.
     if void is None and row["cell"] == "N1":
         f1 = run_followup(bench, run_dir, work, sid, session, settings, frozen / "brief.md", launch_env, cfg, ignore)
-        artifacts["tree-f1.tar"] = artifact_entry(run_dir / "tree-f1.tar")
-        run["f1"] = {"start": f1["start"], "end": f1["end"], "rc": f1["rc"]}
+        items.append((run_dir / "tree-f1.tar", "tree-f1"))
+        if (run_dir / "session-after-f1.jsonl").is_file():
+            items.append((run_dir / "session-after-f1.jsonl", "session-f1"))
+        f1_dir = run_dir / "session-files-after-f1"
+        items += [(p, "session-file") for p in sorted(f1_dir.rglob("*")) if p.is_file()] if f1_dir.is_dir() else []
+        items += [(p, "agent-output") for p in copy_outputs(work, arm.get("output_globs"), run_dir / "outputs-f1")]
+        run["f1"] = {"start": f1["start"], "end": f1["end"], "rc": f1["rc"], "trace": f1["trace"],
+                     "resources": time_record(run_dir / "time-f1.txt")}
+        if f1["init"] is not None:
+            run["f1"]["auth"] = {"apiKeySource": f1["init"].get("apiKeySource"),
+                                 "permissionMode": f1["init"].get("permissionMode"),
+                                 "claude_code_version": f1["init"].get("claude_code_version")}
+            run["f1"]["session"] = {"model": dotted(f1["init"], smoke["model_field"]),
+                                    "effort": dotted(f1["init"], smoke["effort_field"])}
         if f1["void"]:
             f1_evidence = void_evidence(f1["void"], f1["final"], f1["obs"], f1["rc"], f1["bad"], f1["session_ok"])
             f1_reset = f1["final"][1].get("reset") if (f1["void"] == "usage_limit" and f1["final"]) else None
@@ -748,19 +942,25 @@ def _run_locked(bench, run_id, ids, row, arm, smoke, mode, run_dir, gate):
             exit_code = VOID_EXIT[f1["void"]]
             if f1["void"] == "usage_limit":
                 print("unknown" if f1_reset is None else f1_reset)
-    write_json(run_dir / "artifacts.json", artifacts)
+    record.add_artifacts(run_dir, items, "S05")
     record.save(run_dir, run)
+    run["repo_copy"] = copy_to_repo(run_dir, run_id)
+    record.save(run_dir, run)
+    if isinstance(run["repo_copy"], str):
+        shutil.copyfile(run_dir / "run.json", Path(run["repo_copy"]) / "run.json")
+    else:
+        log(f"run_agent: repo copy failed: {run['repo_copy']['error']}")
     return exit_code
 
 
-def run_one(run_id, order_path, arm_path, gate=machine.gate):
+def run_one(run_id, order_path, arm_path, gate=machine.gate, gate_check=gate_current):
     """Run harness section 4 for one run id. Returns the exit code."""
     bench = Path(benchlib.BENCH)
     try:
         ids = parse_run_id(run_id)
         if ids is None:
-            raise Stop(EXIT_BAD_INPUT, "run id must read <round>-<block>-<cell>-<arm>-r<replicate>")
-        row = order_row(order_path, run_id)
+            raise Stop(EXIT_BAD_INPUT, "run id must read <round>-<block>-<cell>-<arm>-r<replicate>[.<2-9>]")
+        row = order_row(order_path, ids["base"])
         if row is None:
             raise Stop(EXIT_BAD_INPUT, f"{run_id} is not in {order_path}")
         arm = json.loads(Path(arm_path).read_text(encoding="utf-8"))
@@ -779,7 +979,7 @@ def run_one(run_id, order_path, arm_path, gate=machine.gate):
             raise Stop(EXIT_BAD_INPUT, f"{run_dir} exists; a run is never retried")
         (bench / "runs").mkdir(parents=True, exist_ok=True)
         with lock.held(bench / "log" / "busy.lock"):
-            return _run_locked(bench, run_id, ids, row, arm, smoke, mode, run_dir, gate)
+            return _run_locked(bench, run_id, ids, row, arm, smoke, mode, run_dir, gate, gate_check)
     except Stop as stop:
         log(f"run_agent: {stop}")
         return stop.code
@@ -831,11 +1031,11 @@ def _world(root, scenarios_rows):
         (bench / d).mkdir(parents=True, exist_ok=True)
     (docs / "agents").mkdir(parents=True, exist_ok=True)
     write_json(bench / "bench-path.json", {"PATH": f"{bench / 'fakebin'}:/usr/bin:/bin:/bin",
-                                           "srt": ["srt", "{SETTINGS}"]})
+                                           "srt": ["srt", "{SETTINGS}"], "repo_runs": str(root / "repo-runs")})
     write_json(bench / "log" / "run-mode.json", {"mode": "sandbox"})
     write_json(bench / "log" / "smoke.json", {"cli_pin": "2.1.330", "model_field": "model",
                                               "effort_field": "effort"})
-    write_json(bench / "log" / "gate-gpu.json", [{"arm": "fake", "date": "2026-11-01", "pass": True}])
+    write_json(bench / "log" / "gate-gpu.json", [{"arm": "fake", "time": "2026-11-01T00:00:00Z", "pass": True}])
     (bench / "assets" / "MANIFEST.sha256").write_text("", encoding="utf-8")
     for kind in ("empty", "ref"):
         (bench / "templates" / "fake" / kind / "FILM.md").write_text("film\n", encoding="utf-8")
@@ -856,7 +1056,7 @@ def _world(root, scenarios_rows):
     arm = {"arm": "fake", "version": "0.1", "commit": "abc", "lockfile_sha256": "00",
            "runtimes": {"node": "22"}, "env": {"DO_NOT_TRACK": "1", "FAKE_CACHE": "{RUN}/home/cache"},
            "required_env": {"DO_NOT_TRACK": "1"}, "forbidden_env": ["ANTHROPIC_API_KEY"],
-           "tree_ignore": ["node_modules"]}
+           "tree_ignore": ["node_modules", "out"], "output_globs": ["out/*.mp4"]}
     write_json(root / "fake.json", arm)
     write_json(root / "order.json", {"seed": 1, "runs": scenarios_rows})
     (docs / "brief.md").write_text(
@@ -919,10 +1119,16 @@ if not resume:
         sys.exit(1)
     emit({"type": "assistant", "timestamp": now(), "message": {"id": "m1", "model": "claude-sonnet-5-5", "usage": usage(10), "content": [{"type": "thinking", "thinking": "private"}, {"type": "tool_use", "id": "t1", "name": "Write", "input": {"file_path": "REPORT.md"}}]}})
     pathlib.Path("REPORT.md").write_text("report\\n", encoding="utf-8")
+    pathlib.Path("out").mkdir(exist_ok=True)
+    pathlib.Path("out/preview.mp4").write_bytes(b"fake mp4")
+    (sess.with_suffix("") / "tool-results").mkdir(parents=True, exist_ok=True)
+    (sess.with_suffix("") / "tool-results" / "t1.txt").write_text("full tool output", encoding="utf-8")
     emit({"type": "user", "timestamp": now(), "message": {"content": [{"type": "tool_result", "tool_use_id": "t1", "content": "ok"}]}})
     emit({"type": "assistant", "timestamp": now(), "message": {"id": "m2", "model": "claude-sonnet-5-5", "usage": usage(5), "content": [{"type": "text", "text": "done"}]}})
     emit({"type": "result", "is_error": False, "result": "done", "permission_denials": [], "credential_expires_at": "2026-12-01T00:00:00Z"}, session=False)
 else:
+    emit({"type": "system", "subtype": "init", "apiKeySource": "none", "model": "claude-sonnet-5-5",
+          "effort": "low", "permissionMode": "acceptEdits", "claude_code_version": "2.1.330"}, session=False)
     emit({"type": "assistant", "timestamp": now(), "message": {"id": "m3", "model": "claude-sonnet-5-5", "usage": usage(4), "content": [{"type": "text", "text": "out.mp4"}]}})
     emit({"type": "result", "is_error": False, "result": "preview: out.mp4"}, session=False)
 """
@@ -956,6 +1162,22 @@ def self_test():
     try:
         # Pure rules.
         rule("run_id", lambda s: parse_run_id(s) is not None, "R1-C-N1-fake-r2", "R1-C-N1-fake")
+        rule("rerun_id", lambda s: parse_run_id(s) is not None and parse_run_id(s)["base"] == "R1-C-N1-fake-r2"
+             and parse_run_id("R1-C-N1-fake-r2.3")["rerun_of"] == "R1-C-N1-fake-r2.2"
+             and parse_run_id(s)["rerun_of"] == "R1-C-N1-fake-r2",
+             "R1-C-N1-fake-r2.2", "R1-C-N1-fake-r2.1")
+        tdir = root / "diff"
+        (tdir / "a").mkdir(parents=True)
+        (tdir / "a" / "x.txt").write_text("one\ntwo\n")
+        shutil.copytree(tdir / "a", tdir / "b")
+        (tdir / "b" / "x.txt").write_text("one\nthree\n")
+        (tdir / "b" / "node_modules").mkdir()
+        (tdir / "b" / "node_modules" / "y.js").write_text("ignored\n")
+        rule("template_diff", lambda pair: template_diff(pair[0], pair[1], ["node_modules"])[1]
+             == [{"path": "x.txt", "status": "changed", "added": 1, "removed": 1,
+                  "sha256_before": record.sha256(tdir / "a" / "x.txt"),
+                  "sha256_after": record.sha256(tdir / "b" / "x.txt")}],
+             (tdir / "a", tdir / "b"), (tdir / "a", tdir / "a"))
         rule("prompt_fill",
              lambda body: fill(agent_body(body), {"wording": "W", "caps": [10, 50000]}, "RULE")
              == "Task: W caps 10 50000 rule RULE",
@@ -971,8 +1193,8 @@ def self_test():
         rule("rubric_hash", lambda d: rubric_ok(d), DOCS, frozen_bad)
         rule("cli_pin", lambda v: pin_ok(v, "2.1.330"), "2.1.330 (Claude Code)", "2.1.331 (Claude Code)")
         rule("gate_newest_row", lambda rows: gate_ok(rows, "fake"),
-             [{"arm": "fake", "date": "2026-11-01", "pass": True}],
-             [{"arm": "fake", "date": "2026-11-01", "pass": True}, {"arm": "fake", "date": "2026-11-20", "pass": False}])
+             [{"arm": "fake", "time": "2026-11-01T00:00:00Z", "pass": True}],
+             [{"arm": "fake", "time": "2026-11-01T00:00:00Z", "pass": True}, {"arm": "fake", "time": "2026-11-20T00:00:00Z", "pass": False}])
         rule("env_names", lambda arm: not bad_env_names(arm),
              {"env": {"DO_NOT_TRACK": "1", "CLAUDE_CONFIG_DIR": "x"}},
              {"env": {"ANTHROPIC_API_KEY": "x"}})
@@ -1025,13 +1247,14 @@ def self_test():
         DOCS = docs
         POLL_S, KILL_WAIT_S, F1_WAIT_S = 0.2, 2, 0
         scenarios = {"ok": 1, "auth": 2, "limit": 3, "badeffort": 4}
+        current = lambda _b, _a: (True, "current")  # noqa: E731
         outcomes = {}
         for mode, rep in scenarios.items():
             _write_fake(bench, mode)
             buf = io.StringIO()
             with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(io.StringIO()):
                 code = run_one(f"R1-C-N1-fake-r{rep}", order_path, arm_path,
-                               gate=lambda: machine.state())
+                               gate=lambda: machine.state(), gate_check=current)
             outcomes[mode] = {"code": code, "stdout": buf.getvalue(),
                               "run_dir": bench / "runs" / f"R1-C-N1-fake-r{rep}"}
         rule("e2e_finished_with_f1",
@@ -1048,8 +1271,45 @@ def self_test():
              lambda o: o["code"] == 13 and record.load(o["run_dir"]).get("void") == "other",
              outcomes["badeffort"], outcomes["ok"])
         with contextlib.redirect_stderr(io.StringIO()):
-            again = run_one("R1-C-N1-fake-r1", order_path, arm_path, gate=lambda: machine.state())
+            again = run_one("R1-C-N1-fake-r1", order_path, arm_path, gate=lambda: machine.state(),
+                            gate_check=current)
         rule("run_never_retried", lambda c: c == EXIT_BAD_INPUT, again, 0)
+
+        def records(o):
+            d = o["run_dir"]
+            files = json.loads((d / "artifacts.json").read_text())["files"]
+            kinds = {f["kind"] for f in files}
+            run = record.load(d)
+            repo = root / "repo-runs" / d.name
+            return ({"tree", "tree-f1", "session", "session-f1", "session-file", "agent-output"} <= kinds
+                    and all(Path(f["path"]).is_file() and record.sha256(f["path"]) == f["sha256"] for f in files)
+                    and (d / "session-files" / "tool-results" / "t1.txt").is_file()
+                    and (d / "outputs" / "out" / "preview.mp4").is_file()
+                    and (d / "tree-manifest-after-f1.json").is_file()
+                    and any(r["path"] == "REPORT.md" and r["status"] == "added"
+                            for r in json.loads((d / "diff-stat.json").read_text()))
+                    and run["resources"]["user_s"] is not None and run["trace"]
+                    and run["f1"]["session"]["model"] == "claude-sonnet-5-5") \
+                and (repo / "run.json").is_file() and (repo / "session-files" / "tool-results" / "t1.txt").is_file() \
+                and json.loads((repo / "run.json").read_text())["repo_copy"] == str(repo) \
+                and json.loads((d / "machine-start.json").read_text()).get("hardware")
+        rule("e2e_records_kept", records, outcomes["ok"], outcomes["limit"])
+
+        # Rerun id, stale gate, disk gate.
+        def launch(run_id, **kw):
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                return run_one(run_id, order_path, arm_path, **kw)
+        _write_fake(bench, "ok")
+        code = launch("R1-C-N1-fake-r2.2", gate=lambda: machine.state(), gate_check=current)
+        rerun = record.load(bench / "runs" / "R1-C-N1-fake-r2.2")
+        rule("e2e_rerun_id", lambda c: c == 0 and rerun["rerun_of"] == "R1-C-N1-fake-r2", code, 13)
+        stale = launch("R1-C-N1-fake-r3.2", gate=lambda: machine.state(), gate_check=lambda _b, _a: (False, "stale"))
+        rule("e2e_stale_gate_refused", lambda c: c == EXIT_BAD_INPUT, stale, 0)
+
+        def full_disk():
+            raise machine.DiskLow("1.0 GB free")
+        disk = launch("R1-C-N1-fake-r4.2", gate=full_disk, gate_check=current)
+        rule("e2e_disk_gate_refused", lambda c: c == EXIT_BAD_INPUT, disk, 0)
     except Exception:
         log(traceback.format_exc())
         results.append(False)

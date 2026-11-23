@@ -855,13 +855,64 @@ def check_sandbox():
     rule("machine.gate", p_gate, f_gate)
 
 
+# ---------- module self-tests ----------
+
+SELF_TEST_NAMES = ("self_test", "selftest", "_self_test")
+
+
+def module_self_tests():
+    """Return {module name: function} for each benchlib module that defines a self-test function."""
+    import importlib
+    import pkgutil
+    found = {}
+    for info in sorted(pkgutil.iter_modules(benchlib.__path__), key=lambda i: i.name):
+        if info.name == "selftest":
+            continue
+        mod = importlib.import_module(f"benchlib.{info.name}")
+        for fn_name in SELF_TEST_NAMES:
+            fn = getattr(mod, fn_name, None)
+            if callable(fn):
+                found[info.name] = fn
+                break
+    return found
+
+
+def run_module_test(fn):
+    """Run one module self-test with its output sent to stderr. Return True when it returns 0 or None."""
+    import contextlib
+    with contextlib.redirect_stdout(sys.stderr):
+        try:
+            code = fn()
+        except SystemExit as exc:
+            code = exc.code
+    return code in (0, None)
+
+
+def check_module_self_tests():
+    """Each module's own self-test runs and counts; a failing or crashing one is detected."""
+    for name, fn in module_self_tests().items():
+        rule(f"module self-test {name}", lambda fn=fn: run_module_test(fn), lambda: True)
+
+    def p_finds():
+        return {"machine", "record", "stream"} <= set(module_self_tests())
+
+    def f_detects():
+        def bad():
+            return 1
+
+        def raises():
+            raise SystemExit(3)
+        return not run_module_test(bad) and not run_module_test(raises) and run_module_test(lambda: 0)
+    rule("module self-test discovery", p_finds, f_detects)
+
+
 # ---------- runner ----------
 
 def run_all():
     """Build the inputs, run every rule, print one line per rule, and return the exit code."""
     make_testdata()
     for register in (check_spec, check_media, check_ocr, check_vis, check_chat,
-                     check_audio, check_stream, check_sandbox):
+                     check_audio, check_stream, check_sandbox, check_module_self_tests):
         register()
     failures = 0
     for name, passing, failing in CHECKS:

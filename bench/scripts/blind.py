@@ -1,11 +1,22 @@
 """Blinding pipeline (harness S19, section 8; rubric 4.2 and 4.6).
 
+`manifest <session> --out FILE [--table PATH ...]` writes the manifest of one session
+from the run records and the gate results: session 1 from each arm's
+`templates/<arm>/ref-render/master.mp4`; session 2 from the block A runs, the agent's own
+.mp4 of `artifacts.json` (kind agent-output) and the S11 watchable gate in
+`runs/<id>/score/first_cut.json`; sessions 3 and 4 from the scorer masters
+`runs/<id>/score/master.mp4` and the opened S10 tables (`--table`, each a
+`docs/bench/sealed/<batch>/by-arm/S10.json`: arm -> run id -> row with `correct`). Void runs
+are left out. Session 3's base views are Remotion's `ref-render/master.mp4`.
 `make <session> --manifest FILE` cuts, loudness-sets and labels one session's
 clips, writes the sealed key and the scoring sheet, and prints the key's SHA-256.
-`open <session>` checks the sheet and the key, joins labels to arms and applies
-rubric 4.6. `--self-test` runs the checks.
+The sheet has four header lines: the key hash, `# device:`, `# start:` and `# end:`.
+`open <session>` checks the sheet and the key (it refuses a blank device, start or end),
+joins labels to arms, applies rubric 4.6, and records the rubric 4.5 limits (no session over
+45 minutes; 30 minutes or another day between sessions) as rule results. `--self-test`
+runs the checks.
 
-Manifest (JSON, written by the analyst from the S10 gate results):
+Manifest (JSON):
   {"sources": [{"arm", "run_id", "note", "replicate", "passed", "video",
                 "model", "effort"}, ...],
    "base": {"N7": {"arm", "video"}, "N8": {"arm", "video"}}}
@@ -14,6 +25,7 @@ Manifest (JSON, written by the analyst from the S10 gate results):
 """
 import argparse
 import csv
+import datetime as dt
 import json
 import os
 import random
@@ -38,6 +50,10 @@ TARGET_LUFS = -16.0
 LOUD_TOL = 0.5
 PEAK_CEIL = -1.5
 MIN_GAP = 3
+SESSION_MAX_MIN = 45
+BREAK_MIN = 30
+SESSION_NOTES = {1: ("REF",), 2: ("A",), 3: ("N7", "N8"), 4: ("N3", "N4")}
+HEADER_LINES = 4
 SESSIONS = (1, 2, 3, 4)
 SONNET_LOW = ("claude-sonnet-5-5", "low")
 WINDOWS = {"REF": (0, 1799), "A": (0, 1799), "N7": (1260, 1559),
@@ -254,6 +270,7 @@ def build_clip(video, first, last, out, work):
              "-c:v", "ffv1", "-c:a", "pcm_s24le", "-ac", "2", str(cut)])
     measured = audio.loudness(cut)
     gain, limited = plan_gain(measured["lufs"], measured["dbtp"])
+    before = {"lufs_before": round(measured["lufs"], 2), "dbtp_before": round(measured["dbtp"], 2)}
     gain = round(gain, 4)
     enc = Path(work) / "clip.mp4"
     _ffmpeg(["-i", str(cut), "-c:v", "libx264", "-preset", "slow", "-crf", "12",
@@ -268,7 +285,7 @@ def build_clip(video, first, last, out, work):
     if not loud_ok(after, limited):
         raise RuntimeError(f"{video}: loudness {after} LUFS is outside -16.0 +/- 0.5 and not peak-limited")
     shutil.copyfile(enc, out)
-    return {"gain_db": gain, "peak_limited": limited, "lufs_after": round(after, 2)}
+    return {"gain_db": gain, "peak_limited": limited, "lufs_after": round(after, 2), **before}
 
 
 # ---------------------------------------------------------------- make
@@ -389,6 +406,8 @@ def make(session, manifest_path):
                                       "source_sha256": info["source_sha256"],
                                       "gain_db": info["gain_db"], "peak_limited": info["peak_limited"],
                                       "lufs_after": info["lufs_after"],
+                                      "lufs_before": info.get("lufs_before"),
+                                      "dbtp_before": info.get("dbtp_before"),
                                       "frames": [it["first"], it["last"]]}
                 clips[it["twin_label"]]["twin"] = it["label"]
                 continue
@@ -398,6 +417,8 @@ def make(session, manifest_path):
                                   "kind": it["kind"], "twin": None, "source_sha256": src_sha,
                                   "gain_db": info["gain_db"], "peak_limited": info["peak_limited"],
                                   "lufs_after": info["lufs_after"],
+                                  "lufs_before": info.get("lufs_before"),
+                                  "dbtp_before": info.get("dbtp_before"),
                                   "frames": [it["first"], it["last"]]}
             # Session 2 repeat and session 3 repeats: the repeat entry was appended to items after
             # its source, so twins link after the loop below.
@@ -425,7 +446,7 @@ def make(session, manifest_path):
     sp = sheet_path(session)
     sp.parent.mkdir(parents=True, exist_ok=True)
     with sp.open("w", encoding="utf-8", newline="") as fh:
-        fh.write(f"# key sha256: {digest}\n# device:\n")
+        fh.write(f"# key sha256: {digest}\n# device:\n# start:\n# end:\n")
         writer = csv.writer(fh, lineterminator="\n")
         writer.writerow(COLUMNS[session])
         for label in order:
@@ -522,6 +543,127 @@ def analyse(session, clips, rows):
     return rules, cells
 
 
+def sheet_time(line, name):
+    """Parse `# <name>: <ISO 8601 time>` of a sheet header. A time with no offset is local time."""
+    m = re.fullmatch(rf"# {name}:\s*(\S.*?)\s*", line)
+    if not m:
+        raise BadInput(f"the sheet's '# {name}:' line is missing or blank")
+    try:
+        value = dt.datetime.fromisoformat(m.group(1))
+    except ValueError as exc:
+        raise BadInput(f"the sheet's {name} time is not ISO 8601: {m.group(1)!r}") from exc
+    return value if value.tzinfo else value.astimezone()
+
+
+def load_rules(session, start, end):
+    """Rubric 4.5: the session is at most 45 minutes; other sessions are on another day or 30 minutes away."""
+    minutes = (end - start).total_seconds() / 60
+    out = [rule("4.5 session length", round(minutes, 1), f"<= {SESSION_MAX_MIN} min",
+                minutes <= SESSION_MAX_MIN, "from the sheet's start and end lines")]
+    gaps = []
+    for other in SESSIONS:
+        path = log_path(other)
+        if other == session or not path.is_file():
+            continue
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if not data.get("start") or not data.get("end"):
+            continue
+        o_start, o_end = dt.datetime.fromisoformat(data["start"]), dt.datetime.fromisoformat(data["end"])
+        same_day = o_start.astimezone().date() == start.date() or o_end.astimezone().date() == start.date()
+        gap = max((start - o_end).total_seconds(), (o_start - end).total_seconds()) / 60
+        gaps.append({"session": other, "same_day": same_day, "gap_min": round(gap, 1),
+                     "ok": (not same_day) or gap >= BREAK_MIN})
+    out.append(rule("4.5 break between sessions", gaps, f"another day or >= {BREAK_MIN} min",
+                    all(g["ok"] for g in gaps), "against the sessions already opened"))
+    return out
+
+
+def _run_records():
+    """Every run folder's run.json under $BENCH/runs, as {run id: (folder, run)}; voids left out."""
+    out = {}
+    runs = ROOT / "runs"
+    for path in sorted(runs.glob("*/run.json")) if runs.is_dir() else []:
+        run = json.loads(path.read_text(encoding="utf-8"))
+        if not run.get("void"):
+            out[path.parent.name] = (path.parent, run)
+    return out
+
+
+def _agent_video(run_dir):
+    """The agent's own .mp4 of a block A run, from artifacts.json (kind agent-output); master.mp4 first."""
+    try:
+        files = record.load_artifacts(run_dir)
+    except ValueError:
+        return None
+    mp4 = [f["path"] for f in files if f.get("kind") == "agent-output" and f["path"].endswith(".mp4")]
+    mp4.sort(key=lambda p: (Path(p).name != "master.mp4", p))
+    return mp4[0] if mp4 else None
+
+
+def build_manifest(session, tables=()):
+    """The manifest of one session from the run records and the gate results (see the module doc)."""
+    if session not in SESSIONS:
+        raise BadInput(f"session must be one of {SESSIONS}")
+    sources, inputs = [], []
+    if session == 1:
+        for arm_file in sorted((ROOT / "arms").glob("*.json")):
+            arm = arm_file.stem
+            video = ROOT / "templates" / arm / "ref-render" / "master.mp4"
+            if video.is_file():
+                sources.append({"arm": arm, "run_id": f"REF-{arm}", "note": "REF", "video": str(video)})
+        return {"session": 1, "sources": sources, "inputs": inputs}
+    passed = {}
+    if session in (3, 4):
+        if not tables:
+            raise BadInput("sessions 3 and 4 need the opened S10 tables (--table docs/bench/sealed/<batch>/by-arm/S10.json)")
+        for t in tables:
+            data = json.loads(Path(t).read_text(encoding="utf-8"))
+            inputs.append({"table": str(t), "sha256": record.sha256(t)})
+            for arm, by_run in data.items():
+                for run_id, row in by_run.items():
+                    if not isinstance(row, dict) or "correct" not in row:
+                        raise BadInput(f"{t}: {arm} {run_id} has no 'correct'")
+                    passed[run_id] = row["correct"] is True
+    for run_id, (run_dir, run) in _run_records().items():
+        cell = run.get("cell")
+        note = "A" if run.get("block") == "A" else cell
+        if note not in SESSION_NOTES[session]:
+            continue
+        entry = {"arm": run["arm"], "run_id": run_id, "note": note, "replicate": run.get("replicate"),
+                 "model": run.get("model"), "effort": run.get("effort")}
+        if session == 2:
+            gate = run_dir / "score" / "first_cut.json"
+            data = json.loads(gate.read_text(encoding="utf-8")) if gate.is_file() else {}
+            entry["passed"] = ((data.get("watchable") or {}).get("pass") is True)
+            entry["video"] = _agent_video(run_dir)
+            if gate.is_file():
+                inputs.append({"first_cut": str(gate), "sha256": record.sha256(gate)})
+        else:
+            entry["passed"] = passed.get(run_id, False)
+            entry["video"] = str(run_dir / "score" / "master.mp4")
+        if entry["video"] is None or not Path(entry["video"]).is_file():
+            entry["passed"] = False
+            entry["missing_video"] = True
+            entry["video"] = entry["video"] or ""
+        sources.append(entry)
+    out = {"session": session, "sources": sources, "inputs": inputs}
+    if session == 3:
+        ref = ROOT / "templates" / "remotion" / "ref-render" / "master.mp4"
+        out["base"] = {n: {"arm": "remotion", "video": str(ref)} for n in ("N7", "N8")}
+    return out
+
+
+def write_manifest(session, out_path, tables=()):
+    """Write the manifest to `out_path`, which must not exist. Returns the path."""
+    out = Path(out_path)
+    if out.exists():
+        raise BadInput(f"{out} exists; a manifest is never overwritten")
+    data = build_manifest(session, tables)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(data, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+    return out
+
+
 def open_session(session):
     if session not in SESSIONS:
         raise BadInput(f"session must be one of {SESSIONS}")
@@ -529,16 +671,19 @@ def open_session(session):
     if not sheet.exists():
         raise BadInput(f"no sheet {sheet}")
     lines = sheet.read_text(encoding="utf-8").splitlines()
-    if len(lines) < 3:
+    if len(lines) < HEADER_LINES + 1:
         raise BadInput("the sheet is too short")
     m = re.fullmatch(r"# key sha256: ([0-9a-f]{64})", lines[0])
     if not m:
         raise BadInput("line 1 of the sheet is not '# key sha256: <hash>'")
     if not re.fullmatch(r"# device:\s*\S.*", lines[1]):
         raise BadInput("line 2 of the sheet does not name the device")
+    start, end = sheet_time(lines[2], "start"), sheet_time(lines[3], "end")
+    if end <= start:
+        raise BadInput("the session's end is not after its start")
     if not committed(sheet):
         raise BadInput(f"{sheet} is not committed, or has changes that are not committed")
-    rows = list(csv.DictReader(lines[2:]))
+    rows = list(csv.DictReader(lines[HEADER_LINES:]))
     errors = validate_rows(session, rows)
     if errors:
         raise BadInput("; ".join(errors[:10]))
@@ -554,9 +699,13 @@ def open_session(session):
         missing = set(key["order"]) ^ set(by_label)
         raise BadInput(f"sheet labels do not match the key: {sorted(missing)}")
     rules, cells = analyse(session, clips, by_label)
+    rules.extend(load_rules(session, start, end))
     result = {"session": session, "key_sha256": m.group(1), "rules": rules, "cells": cells,
-              "no_clip": key.get("no_clip", [])}
+              "no_clip": key.get("no_clip", []), "start": start.isoformat(), "end": end.isoformat(),
+              "minutes": round((end - start).total_seconds() / 60, 1), "clips": len(clips)}
     log_path(session).parent.mkdir(parents=True, exist_ok=True)
+    if log_path(session).exists():
+        record.keep_aside(log_path(session))
     log_path(session).write_text(json.dumps(result, sort_keys=True, indent=2) + "\n", encoding="utf-8")
     print(f"wrote {log_path(session)}", file=sys.stderr)
     return result
@@ -602,15 +751,20 @@ def _value_for(session, col):
 def _fill_sheet(session):
     sp = sheet_path(session)
     lines = sp.read_text(encoding="utf-8").splitlines()
-    header = next(csv.reader([lines[2]]))
-    out = [lines[0], "# device: self-test", lines[2]]
-    for line in lines[3:]:
+    header = next(csv.reader([lines[HEADER_LINES]]))
+    start = START_TIMES.get(session, "2026-12-01T10:00:00+00:00")
+    end = (dt.datetime.fromisoformat(start) + dt.timedelta(minutes=10)).isoformat()
+    out = [lines[0], "# device: self-test", f"# start: {start}", f"# end: {end}", lines[HEADER_LINES]]
+    for line in lines[HEADER_LINES + 1:]:
         row = next(csv.reader([line]))
         for i, col in enumerate(header):
             if col in SCORE_FIELDS[session]:
                 row[i] = _value_for(session, col)
         out.append(",".join(row))
     sp.write_text("\n".join(out) + "\n", encoding="utf-8")
+
+
+START_TIMES = {}
 
 
 def _refused(fn, needle):
@@ -738,7 +892,9 @@ def _self_test():
         ]))
         committed_text = sheet.read_text(encoding="utf-8")
         lines = committed_text.splitlines()
-        blank = lines[:3] + [lines[3][:-len("no")] if lines[3].endswith(",no") else lines[3]] + lines[4:]
+        row0 = HEADER_LINES + 1
+        blank = lines[:row0] + [lines[row0][:-len("no")] if lines[row0].endswith(",no") else lines[row0]] \
+            + lines[row0 + 1:]
         sheet.write_text("\n".join(blank) + "\n", encoding="utf-8")
         _commit(DOCS, "blank field")
         blank_refused = _refused(lambda: open_session(4), "blank")
@@ -751,10 +907,59 @@ def _self_test():
         sheet.write_text(committed_text.replace("yes", "yes ", 1), encoding="utf-8")
         uncommitted_refused = _refused(lambda: open_session(4), "not committed")
         sheet.write_text(committed_text, encoding="utf-8")
+        no_start = committed_text.replace(lines[2], "# start:")
+        sheet.write_text(no_start, encoding="utf-8")
+        _commit(DOCS, "blank start")
+        start_refused = _refused(lambda: open_session(4), "start")
+        sheet.write_text(committed_text, encoding="utf-8")
+        _commit(DOCS, "restore sheet 2")
+        log4 = json.loads(log_path(4).read_text(encoding="utf-8"))
+        length = next(r for r in log4["rules"] if r["rule"] == "4.5 session length")
+        results.append(_ok("session times (rubric 4.5) and key loudness before the gain", [
+            ("start and end recorded, 10 min, length rule passes", log4["minutes"] == 10.0 and length["pass"]),
+            ("a blank start line is refused", start_refused),
+            ("the key holds the loudness and true peak before the gain",
+             all(c.get("lufs_before") is not None and c.get("dbtp_before") is not None
+                 for c in key4["clips"].values())),
+        ]))
+        late = dt.datetime.fromisoformat("2026-12-01T10:20:00+00:00")
+        near = load_rules(2, late, late + dt.timedelta(minutes=50))
+        far = load_rules(2, late + dt.timedelta(days=1), late + dt.timedelta(days=1, minutes=20))
+        results.append(_ok("rubric 4.5 limits as rule results", [
+            ("50 minutes fails the length rule", not near[0]["pass"]),
+            ("10 minutes after session 4 on the same day fails the break rule", not near[1]["pass"]),
+            ("the next day passes both", far[0]["pass"] and far[1]["pass"]),
+        ]))
         results.append(_ok("open refusals: blank field, key hash, uncommitted sheet", [
             ("a blank field is refused", blank_refused),
             ("a key that does not match the sheet hash is refused", mismatch_refused),
             ("an uncommitted change is refused", uncommitted_refused),
+        ]))
+
+        # Manifest producer: sessions 3 and 4 from run records and an opened S10 table.
+        for rid, cell, ok in (("R1-D-N3-movas-r1", "N3", True), ("R1-D-N3-movas-r2", "N3", False),
+                              ("R1-D-N4-movas-r1", "N4", True), ("R1-D-N4-movas-r9", "N4", True)):
+            rd = ROOT / "runs" / rid
+            (rd / "score").mkdir(parents=True)
+            run = {"arm": "movas", "block": "D", "cell": cell, "replicate": 1, "model": "claude-sonnet-5-5",
+                   "effort": "low"}
+            if rid.endswith("r9"):
+                run["void"] = "usage_limit"
+            (rd / "run.json").write_text(json.dumps(run), encoding="utf-8")
+            (rd / "score" / "master.mp4").write_bytes(b"m")
+        table = base / "S10.json"
+        table.write_text(json.dumps({"movas": {"R1-D-N3-movas-r1": {"correct": True},
+                                               "R1-D-N3-movas-r2": {"correct": False},
+                                               "R1-D-N4-movas-r1": {"correct": True}}}), encoding="utf-8")
+        man = build_manifest(4, [table])
+        got = {s["run_id"]: s["passed"] for s in man["sources"]}
+        results.append(_ok("manifest producer (session 4 from S10 tables)", [
+            ("passed runs and the failed run read from the table",
+             got == {"R1-D-N3-movas-r1": True, "R1-D-N3-movas-r2": False, "R1-D-N4-movas-r1": True}),
+            ("a void run is left out", "R1-D-N4-movas-r9" not in got),
+            ("session 4 without a table is refused", _refused(lambda: build_manifest(4, []), "S10 tables")),
+            ("an existing manifest file is not overwritten",
+             _refused(lambda: write_manifest(4, table, [table]), "never overwritten")),
         ]))
 
         # Session 3 with a stub cutter: base views, group order, twin gap, Sonnet rule.
@@ -825,10 +1030,16 @@ def main(argv=None):
     mk.add_argument("--manifest", required=True, type=Path)
     op = sub.add_parser("open", help="check the sheet and apply rubric 4.6")
     op.add_argument("session", type=int, choices=SESSIONS)
+    mf = sub.add_parser("manifest", help="write one session's manifest from the run records and gate results")
+    mf.add_argument("session", type=int, choices=SESSIONS)
+    mf.add_argument("--out", required=True, type=Path)
+    mf.add_argument("--table", action="append", default=[], help="an opened by-arm/S10.json (sessions 3 and 4)")
     args = parser.parse_args(argv)
     try:
         if args.cmd == "make":
             print(make(args.session, args.manifest))
+        elif args.cmd == "manifest":
+            print(write_manifest(args.session, args.out, args.table))
         else:
             open_session(args.session)
         return 0

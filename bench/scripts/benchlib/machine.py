@@ -1,16 +1,31 @@
-"""Machine gate and machine state (harness section 4, step 5)."""
+"""Machine gate, machine state and timed renders (harness section 4, step 5; 7.1, 7.2).
+
+Owner ruling 1 of the integration pass (2026-11-23): `claude` is not a busy
+process. Load average and the other busy processes still gate, and the
+driver's own ancestors stay excluded.
+"""
+import datetime as _dt
+import hashlib
+import json
 import os
+import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
+from pathlib import Path
 
 import benchlib
 
 LOAD_LIMIT = 2.0
 QUIET_SECONDS = 60
 SAMPLE_SECONDS = 5
-BUSY_PROCESSES = ("claude", "ffmpeg", "chrome-headless-shell", "Chromium", "deno", "cargo", "rustc")
+DISK_FREE_MIN_GB = 30
+TRACE_SECONDS = 5
+BUSY_PROCESSES = ("ffmpeg", "chrome-headless-shell", "Chromium", "deno", "cargo", "rustc")
+SYSCTL_HARDWARE = ("hw.model", "hw.ncpu", "hw.memsize", "machdep.cpu.brand_string")
+SYSCTL_SLEEP = ("kern.sleeptime", "kern.waketime")
 VERSION_COMMANDS = {
     "node": ["node", "--version"],
     "deno": ["deno", "--version"],
@@ -67,44 +82,97 @@ def _version(name):
     return lines[0] if lines else None
 
 
+class DiskLow(Exception):
+    """The bench volume has less free space than `DISK_FREE_MIN_GB`."""
+
+
+def now_iso():
+    """Return the current UTC time as ISO 8601 with seconds and a trailing Z."""
+    return _dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _sysctl(names):
+    """Return {name: value text} for each sysctl name, None when it is missing."""
+    out = {}
+    for name in names:
+        value = _text(["sysctl", "-n", name]).strip()
+        out[name] = value or None
+    return out
+
+
+def _free_gb(path=None):
+    """Return the free space of the volume of `path` (default: the bench root) in GB (10^9 bytes)."""
+    target = Path(path or benchlib.BENCH)
+    while not target.exists() and target != target.parent:
+        target = target.parent
+    return shutil.disk_usage(target).free / 1e9
+
+
 def state():
     """Return the machine state of section 4 step 5, as a dict.
 
-    Keys: `loadavg` (the three load averages), `pmset_batt`, `pmset_therm`,
-    `df_kb` (df -k of the bench root), `vm_stat`, `busy` (the busy process
-    names running outside this one), `sw_vers`, and `versions` (Node, Deno,
-    rustc and ffmpeg, each None when the tool is missing).
+    Keys: `time` (UTC), `loadavg` (the three load averages), `pmset_batt`,
+    `pmset_therm`, `df_kb` (df -k of the bench root), `free_gb`,
+    `disk_gate_gb`, `vm_stat`, `busy` (the busy process names running outside
+    this one), `sw_vers`, `hardware` (model, core count, memory, CPU name),
+    `sleep` (the kernel's last sleep and wake times, to show a sleep during a
+    run), and `versions` (Node, Deno, rustc and ffmpeg, each None when the tool
+    is missing).
     """
     return {
+        "time": now_iso(),
         "loadavg": list(os.getloadavg()),
         "pmset_batt": _text(["pmset", "-g", "batt"]),
         "pmset_therm": _text(["pmset", "-g", "therm"]),
         "df_kb": _text(["df", "-k", str(benchlib.BENCH)]),
+        "free_gb": round(_free_gb(), 3),
+        "disk_gate_gb": DISK_FREE_MIN_GB,
         "vm_stat": _text(["vm_stat"]),
         "busy": _busy_outside(),
         "sw_vers": _text(["sw_vers"]),
+        "hardware": _sysctl(SYSCTL_HARDWARE),
+        "sleep": _sysctl(SYSCTL_SLEEP),
         "versions": {name: _version(name) for name in VERSION_COMMANDS},
     }
 
 
-def gate():
-    """Wait until the machine is quiet, then return `state()`.
+def disk_check(min_gb=None):
+    """Raise `DiskLow` when the bench volume has less than `min_gb` (default 30) GB free."""
+    limit = DISK_FREE_MIN_GB if min_gb is None else min_gb
+    free = _free_gb()
+    if free < limit:
+        raise DiskLow(f"{free:.1f} GB free on the bench volume, the disk gate needs {limit} GB "
+                      "(move closed blocks' render/ folders to an external disk, then verify-artifacts)")
+    return free
 
-    Quiet means: the 1-minute load average stayed under 2.0 for 60 s (sampled
-    every 5 s), the power source is AC, and no busy process runs outside this
-    one. The wait has no timeout. Progress goes to stderr.
+
+def gate():
+    """Wait until the machine is quiet, then return `state()` with `gate_samples`.
+
+    First the disk gate: under `DISK_FREE_MIN_GB` free, it raises `DiskLow`
+    at once (space does not come back by waiting). Quiet means: the 1-minute
+    load average stayed under 2.0 for 60 s (sampled every 5 s), the power
+    source is AC, and no busy process runs outside this one. The wait has no
+    timeout. Progress goes to stderr. Every sample is returned in
+    `gate_samples` as `{t, load1, ac, busy, ok}`.
     """
+    disk_check()
     quiet_since = None
+    samples = []
     while True:
         load = os.getloadavg()[0]
         busy = _busy_outside()
-        ok = load < LOAD_LIMIT and _on_ac() and not busy
+        ac = _on_ac()
+        ok = load < LOAD_LIMIT and ac and not busy
+        samples.append({"t": now_iso(), "load1": round(load, 3), "ac": ac, "busy": busy, "ok": ok})
         now = time.monotonic()
         if ok:
             if quiet_since is None:
                 quiet_since = now
             if now - quiet_since >= QUIET_SECONDS:
-                return state()
+                out = state()
+                out["gate_samples"] = samples
+                return out
         else:
             quiet_since = None
             reason = []
@@ -116,3 +184,205 @@ def gate():
                 reason.append("busy: " + ", ".join(busy))
             print("machine gate waits: " + "; ".join(reason), file=sys.stderr)
         time.sleep(SAMPLE_SECONDS)
+
+
+# ---------------------------------------------------------------- timed renders
+
+_TIME_FIELDS = {
+    "real": re.compile(r"([\d.]+)\s+real"),
+    "user": re.compile(r"([\d.]+)\s+user"),
+    "sys": re.compile(r"([\d.]+)\s+sys"),
+    "rss": re.compile(r"(\d+)\s+maximum resident set size"),
+}
+
+
+def parse_time_l(text):
+    """Parse the output of macOS `/usr/bin/time -l`. Returns user_s, sys_s, max_rss_bytes (None when absent)."""
+    def grab(key, cast):
+        m = _TIME_FIELDS[key].search(text or "")
+        return cast(m.group(1)) if m else None
+    return {"time_real_s": grab("real", float), "user_s": grab("user", float),
+            "sys_s": grab("sys", float), "max_rss_bytes": grab("rss", int)}
+
+
+def _write_json(path, obj):
+    Path(path).write_text(json.dumps(obj, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+
+
+def timed_run(argv, cwd, env, out_dir, name="render", start_state=None, timeout=None):
+    """Run `argv` once, timed, with its records kept in `out_dir`. Returns the render record.
+
+    Writes `<name>.stdout.log` and `<name>.stderr.log` (kept apart),
+    `<name>.time.txt` (`/usr/bin/time -l` of the process tree it waits for),
+    `<name>.machine-start.json` (`start_state`, normally the gate's return,
+    else a fresh `state()`) and `<name>.machine-end.json`. While it runs, a
+    thread samples the 1-minute load every `TRACE_SECONDS`. A file that already
+    exists is never overwritten: the call raises `FileExistsError`.
+
+    The record: argv, start, end, wall_s, exit_code, user_s, sys_s,
+    max_rss_bytes, time_scope, trace ([[s since start, load1], ...]), and the
+    names of the five files.
+    """
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    files = {key: out / f"{name}.{suffix}" for key, suffix in (
+        ("stdout", "stdout.log"), ("stderr", "stderr.log"), ("time", "time.txt"),
+        ("machine_start", "machine-start.json"), ("machine_end", "machine-end.json"))}
+    for path in files.values():
+        if path.exists():
+            raise FileExistsError(f"{path} exists; a render record is never overwritten")
+    _write_json(files["machine_start"], start_state if start_state is not None else state())
+    trace, stop = [], threading.Event()
+    t0 = time.monotonic()
+
+    def sample():
+        while not stop.is_set():
+            trace.append([round(time.monotonic() - t0, 1), round(os.getloadavg()[0], 3)])
+            stop.wait(TRACE_SECONDS)
+
+    sampler = threading.Thread(target=sample, daemon=True)
+    start = now_iso()
+    full = ["/usr/bin/time", "-l", "-o", str(files["time"]), *[str(a) for a in argv]]
+    sampler.start()
+    try:
+        with files["stdout"].open("wb") as so, files["stderr"].open("wb") as se:
+            try:
+                rc = subprocess.run(full, cwd=str(cwd), env=env, stdin=subprocess.DEVNULL,
+                                    stdout=so, stderr=se, check=False, timeout=timeout).returncode
+            except subprocess.TimeoutExpired:
+                rc = None
+            except OSError as exc:
+                se.write(f"could not start: {exc}\n".encode())
+                rc = 127
+    finally:
+        stop.set()
+        sampler.join()
+    wall = round(time.monotonic() - t0, 3)
+    end = now_iso()
+    _write_json(files["machine_end"], state())
+    parsed = parse_time_l(files["time"].read_text(encoding="utf-8", errors="replace")
+                          if files["time"].is_file() else "")
+    return {"argv": [str(a) for a in argv], "start": start, "end": end, "wall_s": wall,
+            "exit_code": rc, "timed_out": rc is None, **parsed,
+            "time_scope": "/usr/bin/time -l: the process and the descendants it waited for",
+            "trace": trace, **{key: path.name for key, path in files.items()}}
+
+
+# ---------------------------------------------------------------- environment record (7.2)
+
+def _sha_file(path):
+    p = Path(path)
+    if not p.is_file():
+        return None
+    return hashlib.sha256(p.read_bytes()).hexdigest()
+
+
+def _sha_tree(folder):
+    root = Path(folder)
+    if not root.is_dir():
+        return None
+    digest = hashlib.sha256()
+    for path in sorted(p for p in root.rglob("*") if p.is_file()):
+        digest.update(path.relative_to(root).as_posix().encode() + b"\0")
+        digest.update(hashlib.sha256(path.read_bytes()).digest())
+    return digest.hexdigest()
+
+
+def env_record():
+    """Return the scorer and encoder environment of rubric 7.2, as a dict.
+
+    ffmpeg build configuration, the libx264 encoder line, the libvmaf filter
+    line, the Tesseract version, the tessdata tree hash, the hashes of the
+    scripts' `uv.lock` and `pyproject.toml`, the Python version, numpy's
+    version, and the hardware of `state()`.
+    """
+    scripts = Path(benchlib.BENCH) / "scripts"
+    tessdata = os.environ.get("TESSDATA_PREFIX")
+    try:
+        import numpy  # noqa: PLC0415
+        numpy_version = numpy.__version__
+    except ImportError:
+        numpy_version = None
+    first = lambda text: (text.strip().splitlines() or [None])[0]  # noqa: E731
+    return {
+        "time": now_iso(),
+        "hardware": _sysctl(SYSCTL_HARDWARE),
+        "sw_vers": _text(["sw_vers"]),
+        "ffmpeg_version": first(_text(["ffmpeg", "-hide_banner", "-version"])),
+        "ffmpeg_buildconf": _text(["ffmpeg", "-hide_banner", "-buildconf"]),
+        "libx264": first(_text(["ffmpeg", "-hide_banner", "-h", "encoder=libx264"])),
+        "libvmaf": first(_text(["ffmpeg", "-hide_banner", "-h", "filter=libvmaf"])),
+        "tesseract": _text(["tesseract", "--version"]) or None,
+        "tessdata_prefix": tessdata,
+        "tessdata_sha256": _sha_tree(tessdata) if tessdata else None,
+        "uv_lock_sha256": _sha_file(scripts / "uv.lock"),
+        "pyproject_sha256": _sha_file(scripts / "pyproject.toml"),
+        "python": sys.version,
+        "numpy": numpy_version,
+    }
+
+
+def ensure_env_log(round_label):
+    """Write `log/env-<round>.json` once per round. Returns its path; an existing file is kept."""
+    path = Path(benchlib.BENCH) / "log" / f"env-{round_label}.json"
+    if not path.exists():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        _write_json(path, env_record())
+    return path
+
+
+# ---------------------------------------------------------------- self-test of this module
+
+def _self_test():
+    """Pass and fail cases of the parts added in the integration pass. Returns the exit code."""
+    import tempfile  # noqa: PLC0415
+    results = []
+
+    def case(name, ok):
+        results.append(bool(ok))
+        print(f"{'ok  ' if ok else 'FAIL'} {name}")
+
+    case("ruling 1: claude is not a busy process", "claude" not in BUSY_PROCESSES)
+    case("ruling 1: ffmpeg still is", "ffmpeg" in BUSY_PROCESSES)
+    sample = ("        2.50 real         1.20 user         0.30 sys\n"
+              "            123456789  maximum resident set size\n")
+    got = parse_time_l(sample)
+    case("time -l parse pass", got["user_s"] == 1.2 and got["sys_s"] == 0.3 and got["max_rss_bytes"] == 123456789)
+    case("time -l parse fail on empty text", parse_time_l("")["user_s"] is None)
+    saved = DISK_FREE_MIN_GB
+    try:
+        globals()["DISK_FREE_MIN_GB"] = 0
+        case("disk gate passes at 0 GB", disk_check() >= 0)
+        globals()["DISK_FREE_MIN_GB"] = 10 ** 9
+        try:
+            disk_check()
+            case("disk gate stops above the free space", False)
+        except DiskLow:
+            case("disk gate stops above the free space", True)
+    finally:
+        globals()["DISK_FREE_MIN_GB"] = saved
+    st = state()
+    case("state has hardware, sleep, free_gb, time",
+         {"hardware", "sleep", "free_gb", "time"} <= set(st) and st["hardware"]["hw.ncpu"])
+    with tempfile.TemporaryDirectory() as tmp:
+        rec = timed_run([sys.executable, "-c", "import sys; print('out'); print('err', file=sys.stderr)"],
+                        tmp, None, tmp, name="t", start_state={"x": 1})
+        case("timed_run pass: rc 0, CPU time, RSS, streams apart",
+             rec["exit_code"] == 0 and rec["user_s"] is not None and rec["max_rss_bytes"]
+             and (Path(tmp) / "t.stdout.log").read_text().strip() == "out"
+             and (Path(tmp) / "t.stderr.log").read_text().strip() == "err" and rec["trace"])
+        try:
+            timed_run(["true"], tmp, None, tmp, name="t", start_state={})
+            case("timed_run refuses to overwrite a record", False)
+        except FileExistsError:
+            case("timed_run refuses to overwrite a record", True)
+        bad = timed_run([sys.executable, "-c", "raise SystemExit(3)"], tmp, None, tmp, name="u", start_state={})
+        case("timed_run fail case keeps the exit code", bad["exit_code"] == 3)
+    env = env_record()
+    case("env record names ffmpeg build and uv.lock", "ffmpeg_buildconf" in env and "uv_lock_sha256" in env)
+    print(f"machine self-test: {sum(results)} of {len(results)} ok")
+    return 0 if all(results) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(_self_test())

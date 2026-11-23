@@ -9,7 +9,10 @@ Rubric A17, A23, A30, A32 and A33.
 
 Exit codes: 0 ran to the end, 4 stopped with the reason on stderr, 2 bad input, 3 internal error.
 Progress goes to stderr. The plan prints JSON to stdout. The script takes no lock itself: run_agent.py
-holds `log/busy.lock` for each launch (S05), and it runs the machine gate.
+holds `log/busy.lock` for each launch (S05), and it runs the machine gate. Before each group and each
+rerun, the disk gate (`benchlib.machine.disk_check`, 30 GB free) runs here; a low disk stops the round
+with exit 4. A usage limit in a window where no unit finished sets the capacity to the weight of one
+launch of the block (80% of zero would stop every later window from growing).
 """
 from __future__ import annotations
 
@@ -28,7 +31,7 @@ SCRIPTS = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPTS))
 
 import benchlib  # noqa: E402
-from benchlib import record, sandbox, stream  # noqa: E402
+from benchlib import machine, record, sandbox, stream  # noqa: E402
 
 EXIT_STOP = 4
 EXIT_BAD_INPUT = 2
@@ -279,7 +282,7 @@ class Scheduler:
     `(ok, reason)`. The clock has `now()` and `sleep(seconds)`.
     """
 
-    def __init__(self, bench, groups, clock, launch, gate_ok, auth_ok, reruns=()):
+    def __init__(self, bench, groups, clock, launch, gate_ok, auth_ok, reruns=(), disk_ok=None):
         self.bench = Path(bench)
         self.groups = groups
         self.clock = clock
@@ -290,6 +293,7 @@ class Scheduler:
         self.window = None
         self.clean = 0
         self.reruns = deque(reruns)
+        self.disk_ok = disk_ok or machine.disk_check
 
     def stamp(self):
         return self.clock.now().isoformat(timespec="seconds")
@@ -353,6 +357,10 @@ class Scheduler:
             raise Stop(EXIT_STOP, f"login check failed: {why}")
 
     def check_group(self, arms):
+        try:
+            self.disk_ok()
+        except machine.DiskLow as exc:
+            raise Stop(EXIT_STOP, f"disk gate: {exc}") from exc
         for arm in arms:
             ok, why = self.gate_ok(arm)
             if not ok:
@@ -413,9 +421,12 @@ class Scheduler:
                 raise Stop(EXIT_STOP, f"weekly limit after {run_id}; resets {raw_reset}. Start again after the reset.")
             if reset is None:
                 raise Stop(EXIT_STOP, f"usage limit after {run_id} with no reset time")
-            self.capacity = LIMIT_SHARE * w["finished"]
+            if w["finished"] > 0:
+                self.capacity, note = LIMIT_SHARE * w["finished"], "usage limit"
+            else:
+                self.capacity, note = float(weight), "usage limit with no finished unit: one launch"
             append_usage(self.bench, {"kind": "capacity", "time": self.stamp(), "window": w["id"],
-                                      "capacity": f"{self.capacity:g}", "note": "usage limit"})
+                                      "capacity": f"{self.capacity:g}", "note": note})
             self.queue_rerun(row, run_id)
             self.pause_until(reset, arm)
             return
@@ -662,10 +673,14 @@ def ok_auth(arm):
     return True, ""
 
 
-def run_sched(bench, groups, script, start=T0, gate=ok_gate, auth=ok_auth):
+def ok_disk():
+    return 100.0
+
+
+def run_sched(bench, groups, script, start=T0, gate=ok_gate, auth=ok_auth, disk=ok_disk):
     clock = FakeClock(start)
     launch = FakeLaunch(bench, clock, script)
-    sched = Scheduler(bench, groups, clock, launch, gate, auth)
+    sched = Scheduler(bench, groups, clock, launch, gate, auth, disk_ok=disk)
     sched.clock = clock
     return sched, launch, clock
 
@@ -967,6 +982,44 @@ def check_disk_fail():
     return disk_reruns(bench, groups) == []
 
 
+def check_zero_finished_pass():
+    """A limit with no finished unit in the window sets the capacity to one launch, not 0."""
+    groups = j_groups()
+    bench = fake_bench("limit-zero")
+    first = groups[0]["rows"][0]["run_id"]
+    sched, _, _ = run_sched(bench, groups, {first: [(10, "2026-11-23T14:00:00Z", "limit.jsonl")]})
+    sched.ensure_window()
+    sched.launch(groups[0]["rows"][0], first)
+    return abs(sched.capacity - WEIGHT["J"]) < 1e-9 and sched.capacity > 0
+
+
+def check_zero_finished_fail():
+    """The old rule's result, 80% of zero, is absent after the same limit."""
+    groups = j_groups()
+    bench = fake_bench("limit-zero-b")
+    first = groups[0]["rows"][0]["run_id"]
+    sched, _, _ = run_sched(bench, groups, {first: [(10, "2026-11-23T14:00:00Z", "limit.jsonl")]})
+    sched.ensure_window()
+    sched.launch(groups[0]["rows"][0], first)
+    cap, _ = read_ledger(bench)
+    return cap != 0.0
+
+
+def check_disk_gate_pass():
+    bench = fake_bench("diskgate-ok")
+    sched, launch, _ = run_sched(bench, j_groups(), {})
+    sched.run()
+    return len(launch.calls) == 5
+
+
+def check_disk_gate_fail():
+    def low():
+        raise machine.DiskLow("12.0 GB free")
+    bench = fake_bench("diskgate-low")
+    sched, launch, _ = run_sched(bench, j_groups(), {}, disk=low)
+    return expect_stop(sched.run, EXIT_STOP) and launch.calls == []
+
+
 def check_rerun_pass():
     return next_rerun_id("R1-C-N1-movas-r2") == "R1-C-N1-movas-r2.2" and \
         next_rerun_id("R1-C-N1-movas-r2.2") == "R1-C-N1-movas-r2.3"
@@ -995,6 +1048,8 @@ def register():
         ("S24-R15 plan launches nothing", check_plan_pass, check_plan_fail),
         ("S24-R16 pending reruns on disk", check_disk_pass, check_disk_fail),
         ("S24-R17 rerun ids", check_rerun_pass, check_rerun_fail),
+        ("S24-R18 limit with no finished unit", check_zero_finished_pass, check_zero_finished_fail),
+        ("S24-R19 disk gate", check_disk_gate_pass, check_disk_gate_fail),
     ]
     for name, passing, failing in pairs:
         rule(name, passing, failing)

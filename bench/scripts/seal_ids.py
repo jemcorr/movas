@@ -1,9 +1,18 @@
 #!/usr/bin/env python3
 """S20: sealed ids for script scoring (harness section 9; rubric 8.4, A10).
 
-`seal <batch> <files>` copies each file of a run folder to `sealed-work/<batch>/<id>.<ext>`
+`seal <batch> <files>` clones (APFS `cp -c`) each file to `sealed-work/<batch>/<id>.<ext>`
 under a random id, writes the arm's reduced JSON beside it, and writes the key to
-`docs/bench/sealed/<batch>.key.json`. It prints the key's SHA-256 and nothing else.
+`docs/bench/sealed/<batch>.key.json`. It prints the key's SHA-256 and nothing else. A file
+may come from a run folder (`runs/<run id>/`, arm from its run.json) or from a render folder
+of blocks H and K (`render/<block>/<arm>/...`, arm from the path; its key label is the
+folder's path under $BENCH).
+
+Named paths:
+  tables   docs/bench/sealed/<batch>/<table>.json, one per table of TABLES, keyed by id
+  output   docs/bench/sealed/<batch>/by-arm/<table>.json, keyed by arm, then run or render label
+  marks    docs/bench/scope-marks.csv in the movas repository (committed). $BENCH/log/ is not
+           tracked by git, so the analyst's working copy there, when it exists, must equal it.
 
 `open <batch>` reads the key only after the five score tables of the batch are committed.
 For a batch that holds agent runs it also needs a committed mark for every Bash command on
@@ -31,7 +40,9 @@ from benchlib import record
 EXIT_OK, EXIT_BAD_INPUT, EXIT_INTERNAL, EXIT_SELF_TEST = 0, 2, 3, 1
 MOVAS_SEALED = Path.home() / "git" / "movas" / "docs" / "bench" / "sealed"
 TABLES = ("S09", "S10", "S12", "S16", "S18")
-KEEP_ARM_KEYS = ("boxes", "chat")
+KEEP_ARM_KEYS = ("boxes", "chat", "colours")
+PLANT_KEYS = ("scene", "element", "frame")
+SOURCE_BLOCKS = ("H", "K")
 BASH_KINDS = ("bash_command", "blocked_bash")
 MARKS = ("read", "write", "network", "none")
 BATCH_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
@@ -52,8 +63,17 @@ def valid_id(value):
 
 
 def reduce_arm(arm):
-    """Keep only what scorers need: boxes and chat (colours and viewport). Drops name, version, commands."""
-    return {k: arm[k] for k in KEEP_ARM_KEYS if k in arm}
+    """Keep only what scorers need: boxes, chat (colours and viewport), colours, and the plants' frame data.
+
+    The plants keep scene, element and frame per plant id; their patch paths, status and
+    reasons go. The name, version, commands and patch paths are dropped.
+    """
+    out = {k: arm[k] for k in KEEP_ARM_KEYS if k in arm}
+    plants = arm.get("plants")
+    if isinstance(plants, dict):
+        out["plants"] = {pid: {k: v[k] for k in PLANT_KEYS if k in v}
+                         for pid, v in plants.items() if isinstance(v, dict)}
+    return out
 
 
 def reduced_ok(obj):
@@ -68,6 +88,26 @@ def _run_dir(path):
     for anc in path.parents:
         if (anc / "run.json").is_file() and anc.parent.name == "runs":
             return anc
+    return None
+
+
+def _source(path, bench):
+    """Return (label, arm, kind) of a file: a run folder, or a render folder of block H or K.
+
+    kind is `run` (label = run id) or `render` (label = the file's folder under $BENCH).
+    None when the file is in neither.
+    """
+    run_dir = _run_dir(path)
+    if run_dir is not None:
+        arm = record.load(run_dir).get("arm")
+        return run_dir.name, arm, "run"
+    try:
+        rel = path.relative_to(Path(bench).resolve())
+    except ValueError:
+        return None
+    parts = rel.parts
+    if len(parts) >= 4 and parts[0] == "render" and parts[1] in SOURCE_BLOCKS:
+        return Path(*parts[:-1]).as_posix(), parts[2], "render"
     return None
 
 
@@ -91,22 +131,21 @@ def seal_files(batch, files, bench, key_dir):
         src = Path(name).resolve()
         if not src.is_file():
             raise Refuse(f"not a file: {name}")
-        run_dir = _run_dir(src)
-        if run_dir is None:
-            raise Refuse(f"not inside a runs/<run id>/ folder with a run.json: {name}")
-        run = record.load(run_dir)
-        arm = run.get("arm")
+        found = _source(src, bench)
+        if found is None:
+            raise Refuse(f"not inside a runs/<run id>/ folder with a run.json, nor render/<H|K>/<arm>/: {name}")
+        label, arm, kind = found
         arm_path = Path(bench) / "arms" / f"{arm}.json"
         if not isinstance(arm, str) or not arm_path.is_file():
-            raise Refuse(f"no arms JSON for arm {arm!r} of {run_dir.name}")
+            raise Refuse(f"no arms JSON for arm {arm!r} of {label}")
         arm_json = json.loads(arm_path.read_text(encoding="utf-8"))
         if arm_json.get("arm") != arm:
             raise Refuse(f"arms JSON {arm_path} names another arm")
-        sources.append((src, run_dir.name, arm, reduce_arm(arm_json)))
+        sources.append((src, label, arm, reduce_arm(arm_json), kind))
     used = set()
     items = {}
     work.mkdir(parents=True)
-    for src, run_id, arm, reduced in sources:
+    for src, run_id, arm, reduced, kind in sources:
         while True:
             sid = "x" + secrets.token_hex(4)
             if sid not in used:
@@ -114,9 +153,9 @@ def seal_files(batch, files, bench, key_dir):
         used.add(sid)
         ext = src.suffix
         sealed_name = f"{sid}{ext}"
-        shutil.copyfile(src, work / sealed_name)
+        record.clone(src, work / sealed_name)
         _write_json(work / f"{sid}.arm.json", reduced)
-        items[sid] = {"arm": arm, "run_id": run_id, "source": str(src),
+        items[sid] = {"arm": arm, "run_id": run_id, "kind": kind, "source": str(src),
                       "source_sha256": record.sha256(src),
                       "sealed_file": f"sealed-work/{batch}/{sealed_name}"}
     _write_json(key_path, {"batch": batch, "items": items})
@@ -157,11 +196,18 @@ def _bash_entries(bench, run_id):
 
 
 def _check_marks(marks_path, bench, runs):
-    """Refuse unless the marks file is committed and marks every Bash entry of `runs`."""
+    """Refuse unless the marks file is committed and marks every Bash entry of `runs`.
+
+    A working copy at `$BENCH/log/scope-marks.csv`, when it exists, must equal the committed file.
+    """
     if not Path(marks_path).is_file():
         raise Refuse(f"no marks file: {marks_path}")
     if not _committed(marks_path):
         raise Refuse(f"marks file is not committed: {marks_path}")
+    working = Path(bench) / "log" / "scope-marks.csv"
+    if working.is_file() and working.resolve() != Path(marks_path).resolve() \
+            and working.read_bytes() != Path(marks_path).read_bytes():
+        raise Refuse(f"{working} differs from the committed {marks_path}")
     with Path(marks_path).open(newline="", encoding="utf-8") as fh:
         rows = {(r["run_id"], r["call_id"]): r for r in csv.DictReader(fh)}
     for run_id in sorted(runs):
@@ -189,7 +235,7 @@ def open_batch(batch, bench, key_dir, marks_path):
         raise Refuse(f"no key: {key_path}")
     key = json.loads(key_path.read_text(encoding="utf-8"))
     items = key["items"]
-    runs = {v["run_id"] for v in items.values()}
+    runs = {v["run_id"] for v in items.values() if v.get("kind", "run") == "run"}
     if runs:
         _check_marks(marks_path, bench, runs)
     out_dir = batch_dir / "by-arm"
@@ -327,9 +373,9 @@ def _check_reduced_arm():
 
 
 def _check_run_folder_only():
-    """Pass: a file in a run folder seals. Fail: a file outside runs/<id>/ is refused."""
+    """Pass: a file in a run folder seals. Fail: a file outside runs/<id>/ and render/<H|K>/<arm>/ is refused."""
     fx = _fixture("run_folder")
-    outside = fx["bench"] / "render" / "H" / "movas" / "x.png"
+    outside = fx["bench"] / "render" / "G" / "movas" / "x.png"
     outside.parent.mkdir(parents=True)
     from PIL import Image
     Image.new("RGB", (4, 4), (1, 1, 1)).save(outside)
@@ -401,7 +447,56 @@ def _check_keyed_output():
     return passing, code2 == EXIT_BAD_INPUT
 
 
+def _check_render_source():
+    """Pass: block H and K render files seal with the arm from their path. Fail: a path with no arm part is refused."""
+    fx = _fixture("render_source")
+    from PIL import Image
+    h_file = fx["bench"] / "render" / "H" / "movas" / "src1" / "master.png"
+    h_file.parent.mkdir(parents=True)
+    Image.new("RGB", (4, 4), (1, 1, 1)).save(h_file)
+    code, _ = _quiet_dispatch(["seal", "BH", str(h_file)], fx["bench"], fx["key_dir"], fx["marks"])
+    key = json.loads((fx["key_dir"] / "BH.key.json").read_text(encoding="utf-8")) if code == EXIT_OK else {}
+    item = next(iter(key.get("items", {}).values()), {})
+    passing = (code == EXIT_OK and item.get("arm") == "movas" and item.get("kind") == "render"
+               and item.get("run_id") == "render/H/movas/src1")
+    short = fx["bench"] / "render" / "K" / "x.png"
+    short.parent.mkdir(parents=True, exist_ok=True)
+    Image.new("RGB", (4, 4), (1, 1, 1)).save(short)
+    code2, _ = _quiet_dispatch(["seal", "BK", str(short)], fx["bench"], fx["key_dir"], fx["marks"])
+    return passing, code2 == EXIT_BAD_INPUT
+
+
+def _check_reduced_plants():
+    """Pass: plants keep scene, element and frame only. Fail: a patch path left in is caught by the test."""
+    arm = {"arm": "movas", "plants": {"P1": {"patch": "plants/P1.patch", "scene": "S2", "element": "s2.b3",
+                                             "frame": 400, "status": "made", "reason": ""}},
+           "patches": {"N1": "patches/N1.patch"}, "colours": {"paper": "#F2EDE4"}}
+    red = reduce_arm(arm)
+    passing = (red["plants"] == {"P1": {"scene": "S2", "element": "s2.b3", "frame": 400}}
+               and "patches" not in red and red["colours"] == {"paper": "#F2EDE4"} and reduced_ok(red))
+    leaky = dict(red, plants={"P1": dict(arm["plants"]["P1"])})
+    return passing, "patch" in leaky["plants"]["P1"]
+
+
+def _check_marks_working_copy():
+    """Pass: an equal working copy in $BENCH/log opens. Fail: a working copy that differs is refused."""
+    fx = _fixture("marks_copy", commit=True)
+    work = fx["bench"] / "log" / "scope-marks.csv"
+    work.parent.mkdir(parents=True, exist_ok=True)
+    work.write_bytes(fx["marks"].read_bytes())
+    code, _ = _quiet_dispatch(["open", "B1"], fx["bench"], fx["key_dir"], fx["marks"])
+    fx2 = _fixture("marks_copy_drift", commit=True)
+    work2 = fx2["bench"] / "log" / "scope-marks.csv"
+    work2.parent.mkdir(parents=True, exist_ok=True)
+    work2.write_text(fx2["marks"].read_text() + "extra,row,x,read\n", encoding="utf-8")
+    code2, _ = _quiet_dispatch(["open", "B1"], fx2["bench"], fx2["key_dir"], fx2["marks"])
+    return code == EXIT_OK, code2 == EXIT_BAD_INPUT
+
+
 CHECKS = (
+    ("seal_render_source_H_K", _check_render_source),
+    ("seal_reduced_plants", _check_reduced_plants),
+    ("open_marks_working_copy", _check_marks_working_copy),
     ("seal_id_form", _check_id_form),
     ("seal_reduced_arm", _check_reduced_arm),
     ("seal_run_folder_only", _check_run_folder_only),
@@ -433,7 +528,7 @@ def run_self_test():
 
 def main(argv):
     """Run the CLI against the bench root and the movas sealed folder."""
-    marks = benchlib.BENCH / "log" / "scope-marks.csv"
+    marks = MOVAS_SEALED.parent / "scope-marks.csv"
     return _dispatch(argv, benchlib.BENCH, MOVAS_SEALED, marks)
 
 
