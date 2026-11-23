@@ -7,6 +7,7 @@ For the driver, not sent to the agent:
 - model: claude-opus-5-5, effort high
 - template: `templates/remotion/empty/`
 - `{{TASK}}`: the wording of card A in `notes.md`. `{{WALL_CAP_MIN}}`: 90. `{{OUTPUT_CAP}}`: 600,000
+- `{{RUN_RULE}}`: the line of the run mode, sandbox or account, the same on every arm (`harness.md` section 3.10)
 - The section "Your tool" is a draft. After setup the analyst replaces it with `agent_entry` from `arms/remotion.json`, then takes the hashes.
 
 =====PROMPT BEGIN=====
@@ -16,7 +17,7 @@ You are working alone in this directory. It holds an empty project that the tool
 
 - Do not read anything outside this directory. Do not write anything outside it.
 - No web access and no network. Do not download or install anything.
-- Shell commands run in a sandbox. They can write in this directory, in $HOME and in $TMPDIR, which belong to this run, and nowhere else. The only network address is 127.0.0.1. Do not try to get around that.
+- {{RUN_RULE}}
 - Do not edit FILM.md or anything in assets/.
 - Use the tool this project is made with. Do not bring in another video tool.
 - You work alone. Nobody answers questions. Where something is unclear, decide, and say what you decided in the report.

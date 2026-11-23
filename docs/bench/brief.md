@@ -1,8 +1,8 @@
 # Head-to-head benchmark: master brief
 
-Written on 2026-11-22, and brought in line with rubric amendments A1 to A28 on 2026-11-23. Nothing in this file was run. No tool was installed, no asset was built and no benchmark was started to write it.
+Written on 2026-11-22, and brought in line with rubric amendments A1 to A33 on 2026-11-23. Nothing in this file was run. No tool was installed, no asset was built and no benchmark was started to write it.
 
-This brief implements `docs/bench/rubric.md`: the text frozen on 2026-11-22 plus amendments A1 to A28, which the owner approved the same day, before any run. Its SHA-256 is `8a791b267f399913e80eac64c53beddcd024e584713c2e5fb8066e8357defd27`, as `rubric.sha256` states. The rubric is the contract. Where this brief and the rubric disagree, the rubric wins and the difference is a defect of this brief. "A5" below means amendment A5 of the rubric. Section 9 records how the 28 issues of this brief's first draft were closed, and lists the points found since.
+This brief implements `docs/bench/rubric.md`: the text frozen on 2026-11-22 plus amendments A1 to A28, which the owner approved the same day, and A29 to A33, which follow his rulings of 2026-11-23. All of them came before any run. Its SHA-256 is `62f0d7d32ab15f94326a0ee1d4dbc92df21387814ca3729d3ec1678a957ae629`, as `rubric.sha256` states. The rubric is the contract. Where this brief and the rubric disagree, the rubric wins and the difference is a defect of this brief. "A5" below means amendment A5 of the rubric. Section 9 records how the 28 issues of this brief's first draft were closed, what the owner ruled on 2026-11-23, and the points found since.
 
 The analyst and the reviewer both work on movas. Every report from this benchmark repeats that in its first paragraph.
 
@@ -14,6 +14,7 @@ Companion files:
 - `docs/bench/steal-rerun.md`: the brief for the agent that derives the "what to steal" ranking again from the results.
 - `docs/bench/audit/`: one static security audit per tool, with the owner's ruling of 2026-11-22 in `summary.md`. Sections 4.1 and 4.2 fold that ruling in.
 - `docs/bench/amendments-draft.md`: the draft of the 28 amendments that the owner approved, with the reason and the effect of each.
+- `docs/bench/overengineering-review.md`: the review of 2026-11-23. A30 to A32 take three of its cuts. Section 9 lists what the owner ruled on each.
 
 ## 1. How the three frozen files come out of this brief
 
@@ -25,7 +26,7 @@ Scripts never parse prose. Every value a script needs sits in a fenced block wit
 
 ## 2. Pins this brief adds
 
-The rubric and the research file left these points open. Each pin applies to every arm. Amendments A1 to A28 now carry most of them in the rubric itself. Such a pin starts with its amendment, and the amendment's text holds where the two differ. A pin with no amendment is this brief's own. The owner can strike it before the freeze, and after the freeze a change needs a dated amendment.
+The rubric and the research file left these points open. Each pin applies to every arm. Amendments A1 to A33 now carry most of them in the rubric itself. Such a pin starts with its amendment, and the amendment's text holds where the two differ. A pin with no amendment is this brief's own. The owner can strike it before the freeze, and after the freeze a change needs a dated amendment.
 
 | # | Open point | Pin |
 |---|---|---|
@@ -38,28 +39,33 @@ The rubric and the research file left these points open. Each pin applies to eve
 | B7 | "One output thread count" for encoders that run in parallel chunks | A14. x264 `threads=3` in each encoder process, for the H2 render only. In blocks G and K every arm encodes with its own default thread count and its own number of encoder processes. Each row of blocks G, H and K states both numbers |
 | B8 | J3 on a logo with transparent corners | A6. The "logo box" is an inset box that lies inside the opaque badge. Both boxes of J3 are read at the frame that the card pins |
 | B9 | Pre-rendered pictures in a reference cut | Not allowed. Every scene is drawn by the arm's own renderer from the shared assets. S4 comes from `lamp.glb`, or from `lamp.parts.json` on an arm that reads no glTF |
-| B10 | Network during a run | Off, and enforced. Claude Code's Bash sandbox allows loopback only, and the launch flags remove the web tools (`harness.md` section 3.3). `npm_config_offline=true` and `CARGO_NET_OFFLINE=true` stay, so a tool fails fast in place of waiting on a blocked host. Package registries are open only in the setup phase, per arm and by name (`harness.md` section 3.4) |
+| B10 | Network during a run | A27 item 5 and A33. In the sandbox mode it is off, and enforced: Claude Code's Bash sandbox allows loopback only, and the launch flags remove the web tools (`harness.md` section 3.3). `npm_config_offline=true` and `CARGO_NET_OFFLINE=true` stay, so a tool fails fast in place of waiting on a blocked host. Package registries are open only in the setup phase, per arm and by name (`harness.md` section 3.4). In the account mode nothing blocks the network during a run. The prompt's rule, the launch flags and the two offline variables stay, and S07 lists every fetch or install command (`harness.md` section 3.10) |
 | B11 | Where a tool's own code lives | A20. Where its docs put it. npm arms carry it in `node_modules` inside the run folder. movas keeps its install outside the film folder, as its README says. An agent's read of its tool's install outside the run folder is a read slip on every arm. It is reported and fails no run. The report prints where each arm's install lives, and how many runs read install files other than the docs and the skill |
 | B12 | Which model runs block B ports | Opus at high effort. Porting is a cost, not a result |
 | B13 | The run's limits in the prompt | Each launch prompt states its wall cap and its output cap. The follow-up says "All limits stand", so the first prompt must have stated them |
 | B14 | Where a run ends | A18. At the hand-back: the first tool call that writes `REPORT.md` in the run folder, at the time of that call's result. Peak, output, wall, tool time and tool calls stop there, and so do the caps. The retro comes after it, in the same session, within 3 minutes and 5,000 output tokens. If the session makes any other tool call after the hand-back, its metrics count up to the last such call. The tree that is scored is the tree at the end of the session |
 | B15 | The report's form | A11. `REPORT.md` starts with fixed lines: `STATUS: DONE` or `STATUS: NOT DONE`, then `FAULTS:`, `CHANGED:`, `OUTPUT:` and `CHECKS:`. Scripts read only these lines. False done and misread verdict each get a strict count, where FAULTS reads none, and a wide count, whatever FAULTS holds. A rule of rubric section 6 holds only when both counts give the same outcome |
 | B16 | "Passes K4" | A13. The cached render is in class identical or noise against the no-cache render of the same source, on the N1 patch and on the N3 patch. A G3 time needs the pass on the N1 patch, a G4 time the pass on the N3 patch, and a G5 time its own comparison against a no-cache render of the unpatched reference cut |
-| B17 | F1 after extra N1 runs | A17. Every N1 run gets its F1. The F1 cell is called on replicates 1 to 3 unless its own trigger of rubric 2.1 fires. F1 runs that only follow extra N1 runs are reported apart. N1 runs that only carry extra F1 runs are not scored |
+| B17 | F1 after extra N1 runs | A17. Every N1 run gets its F1. The F1 cell is called on replicates 1 to 3 unless its own trigger of rubric 2.1 fires. F1 runs that only follow extra N1 runs are reported apart. N1 runs that only carry extra F1 runs are not scored. By A30 this holds per arm of a pair: an arm that gets 3 more F1 runs and no more N1 runs gets 3 N1 carriers |
 | B18 | Where big run files live | A21. Renders and tree archives stay in `alt-bench/runs/<run id>/`. The record in `docs/bench/runs/<run id>/` holds the small files and `artifacts.json`, with the path, size and SHA-256 of each big one. A script checks every big file before the report is written, and a missing file or a wrong hash voids the run |
 | B19 | Who pays for a run | A23. The owner's Claude subscription, never an API key. A session that reports an API key as its credential source is stopped and void, and nothing launches until the login is fixed (`harness.md` section 3.6) |
 | B20 | A run that a usage limit interrupts | A23. Void, as an outside failure of rubric 5.1. It is rerun under case 1 of rubric 7.3 and logged with its reason, and it is never scored as a failure. A limit that hits after the hand-back voids nothing. More than 30.0 s of summed API retry wait before the hand-back voids a run the same way (`harness.md` section 3.7) |
-| B21 | Where an agent's commands run | In Claude Code's own Bash sandbox, on the owner's macOS user, with no container. Writes are limited to the run folder. Reads are limited to the run folder, the shared assets, the arm's install and the system. `HOME`, `TMPDIR` and every cache and config variable of a tool point inside the run folder or the tools folder. Permission rules hold the file tools to the run folder. By A24 a blocked attempt is a reported scope slip and does not fail the run. A write that landed outside fails the run and stops the benchmark (`harness.md` sections 3.3 and 5) |
-| B22 | The GPU under the sandbox | No run of an arm counts until one render of that arm inside the sandbox reports a hardware GPU renderer, movas first. If the sandbox blocks Metal, the harness stops and asks the owner. By A25 the same gate measures the render's wall inside the sandbox as a share of its wall outside, and no run or render of the arm counts before that share is 125% or under (`harness.md` section 3.5) |
+| B21 | Where an agent's commands run | A33 picks one of two modes at the smoke test, for every arm alike (pin B35). Sandbox mode: in Claude Code's own Bash sandbox, on the owner's macOS user, with no container. Writes are limited to the run folder. Reads are limited to the run folder, the shared assets, the arm's install and the system. Account mode: under a separate macOS user account that the owner creates, with no Seatbelt sandbox. The account's file permissions keep it out of the owner's files, and nothing holds a run's writes to its own folder. In both modes `HOME`, `TMPDIR` and every cache and config variable of a tool point inside the run folder or the tools folder, and permission rules hold the file tools to the run folder. By A24 a blocked attempt is a reported scope slip and does not fail the run. A write that landed outside fails the run and stops the driver (`harness.md` sections 3.3, 3.10 and 5) |
+| B22 | The GPU under the sandbox | No run of an arm counts until one render of that arm inside the sandbox reports a hardware GPU renderer, movas first. If the sandbox blocks Metal, the harness stops and asks the owner. By A25 the same gate measures the render's wall inside the sandbox as a share of its wall outside, and no run or render of the arm counts before that share is 125% or under (`harness.md` section 3.5). By A33 the shares of movas and of Remotion at their first gate decide the mode: any share over 110% moves every arm to the account mode, where the gate has one leg and no share |
 | B23 | Installs, binaries and skills | A27, items 1 to 3. An install runs outside the sandbox only from a pinned lockfile with integrity hashes. The harness downloads browser, FFmpeg and Skia binaries itself and records their hashes. A tool's own scaffold, skill or download command runs only inside the setup sandbox. Skills come from a hashed snapshot at the pinned version and go into the project only. Templates are generated once, then frozen and hashed (`harness.md` section 3.4) |
 | B24 | Telemetry and update checks | A27, item 4. Off on every arm, by the variables that the tool's audit names. S04 checks them before a run or a render counts |
-| B25 | Scripted renders | A24 and A25. In `srt` with the run's policy whenever the code is agent-written, and loopback-only in every case. Without a sandbox only on a frozen fixture that the analyst reviewed (`harness.md` section 3.9). Times include the sandbox and are not corrected |
+| B25 | Scripted renders | A24, A25 and A33. Sandbox mode: in `srt` with the run's policy whenever the code is agent-written, and loopback-only in every case. Without a sandbox only on a frozen fixture that the analyst reviewed (`harness.md` section 3.9). Times include the sandbox and are not corrected. Account mode: every scripted render runs under the bench account with no sandbox, and no time holds a sandbox cost |
 | B26 | The age of a pin | A27. Each tool is pinned at its newest release that is at least 7 days old on the setup date. `arms.md` records the dates |
 | B27 | GiveMotion's encoder at the matched setting | A28. `--no-hardware`, so that x264 encodes. VideoToolbox is its default on a Mac, and its G1d and H1 rows stay at that default and say so. A result of rubric section 6 that reads its matched render time carries the note "x264, not this arm's default encoder" |
 | B28 | Framefields | A26. Dropped by the owner on 2026-11-22 after the security audit. The benchmark has five arms and Kinetograph. In rubric 6.5 the arm with no browser is fframes alone |
 | B29 | The agent CLI | A9. Claude Code CLI 2.1.330 is pinned like a tool's version. The launch turns its auto-update off, the driver checks the version before every run, and an update starts a new labelled round (`harness.md` sections 3.1 and 4) |
 | B30 | Model and effort of a run | A22. The record holds both twice: as passed on the launch command and as the session reports them. A run whose session reports another effort, or whose transcript names another model ID, is void as a test-driver fault and is rerun |
 | B31 | Scope slips | A10. The script lists file-tool paths outside the run folder, denied attempts and suspect shell commands. The analyst marks each listed shell command as read, write, network or none, before the sealed scores of that block are opened |
+| B32 | Which cells can get 3 more runs | A30. Only a comparison that a rule of rubric section 6 reads. Block A: movas with Remotion. Each note of block C: movas with Remotion. Block A and each note of blocks C, D and E: movas with fframes, only when fframes meets B4 and B6. F1: movas with each other arm. Block J gets none. The 3 more runs go to the two arms of the pair. A comparison of two arms reads replicates 1 to 6 where that pair got them and 1 to 3 everywhere else. A value of one arm, and a count or a median over more than two arms, reads replicates 1 to 3 |
+| B33 | N7 at Opus high | A31. Dropped. Block E is N7 and N8 at Sonnet low. An arm has 9 note cells. Candidate 6 counts over 24 runs per arm, and session 3 holds at most 36 clips |
+| B34 | Runs of a block J task | A32. 2 per arm. A third only when exactly one of the two passed with only the tool. Score 2 needs both, or 2 of the 3. The cost of a task is printed with its count of runs, and no difference is called on it |
+| B35 | Sandbox or bench account | A33. The first GPU gates of movas and of Remotion measure the sandbox share, as the last item of the smoke test. Every share at 110% or under: the sandbox mode, and every pin above that names the sandbox holds as written. Any share over 110%: the account mode for every arm, under a separate macOS user account that the owner creates. `docs/bench/run-mode.json` records the choice and the shares, and the owner commits it before block A (`harness.md` section 3.10) |
+| B36 | Where installs live, and teardown | A33. Everything that the benchmark installs lives under `alt-bench/` or in a run's own `home/`. Nothing is installed with Homebrew or globally. When the owner closes the round, `provision.py teardown` moves the installs to the Trash with `/usr/bin/trash` and deletes nothing. The run records, the transcripts, the trees and the renders stay (`harness.md` section 3.10) |
 
 <!-- film.md:begin -->
 # Base film: "Wren"
@@ -426,12 +432,11 @@ Fields of a card: `element` is the id in `film.md`. `lever` is the one thing the
 
 ## Creative notes, block E
 
-N7 runs at Sonnet low and again at Opus high. The Opus cell has caps of 30 minutes and 200,000 output tokens.
+N7 and N8 run at Sonnet low and at no other setting (A31).
 
 ```json note-N7
 {
   "id": "N7", "block": "E", "model": "sonnet", "effort": "low", "caps": [15, 100000],
-  "second_setting": {"model": "opus", "effort": "high", "caps": [30, 200000]},
   "wording": "On the wall of customer messages, the tile that says \"Arrived in two days!\" pops toward the camera and settles back over one bar (60 frames). It starts its pop at frame 1380 and is back in its column at frame 1440. The other tiles keep scrolling as they do now. No new sound.",
   "element": "the S5 tile in column 2 (index 1), tile index 1", "lever": "new motion for that one tile",
   "locked": ["The three other columns keep their motion.", "The tile's own column keeps scrolling under and around it.", "No sound changes.", "From frame 1545 the scene matches the base film again."],
@@ -536,7 +541,7 @@ This section is the seed of `arms.md`. A fact marked "checked" was read from the
 
 ### 4.1 Rules for every arm
 
-- All benchmark files live under `~/git/dev_sandbox/projects/alt-bench/`. A tool that installs per project lives in the arm's template, `templates/<arm>/`. A tool that installs per machine goes under `tools/<arm>/`, with its caches pointed there (`npm_config_cache`, `CARGO_HOME`, the browser download folder). Nothing is installed globally. In every run and every render, `HOME`, `TMPDIR` and each tool's cache and config variables point inside the run folder or the tools folder.
+- All benchmark files live under `~/git/dev_sandbox/projects/alt-bench/`. In the account mode of A33 that folder is `/Users/Shared/alt-bench/` (pin B35). A tool that installs per project lives in the arm's template, `templates/<arm>/`. A tool that installs per machine goes under `tools/<arm>/`, with its caches pointed there (`npm_config_cache`, `CARGO_HOME`, the browser download folder). Nothing is installed globally or with Homebrew, the scorer's own programs included (A33, pin B36). In every run and every render, `HOME`, `TMPDIR` and each tool's cache and config variables point inside the run folder or the tools folder.
 - Setup follows the tool's official quick start as far as the owner's ruling after the security audit allows (`audit/summary.md`, `harness.md` section 3.4). Rubric A27 records the five departures. An install runs outside the sandbox only from a pinned lockfile with integrity hashes. The harness downloads browser, FFmpeg and Skia binaries itself and records their hashes. A tool's own scaffold, skill or download command runs only inside the setup sandbox, where the hosts it needs are allowed by name. Skills come from a hashed snapshot at the pinned version and go into the project only, never from a default branch or a URL with no version. The analyst writes down each command as run, with its output, in `arms/<arm>.setup.log`. `arms.md` lists, per arm, each departure with the official step it replaces, and each command that the prompt's "Your tool" part names with the skill line that suggests it.
 - Pin policy (owner ruling, 2026-11-22): on the setup date, each tool is pinned at its newest release that is at least 7 days old on that date. The pin holds until block K ends (rubric 7.2). `arms.md` records the setup date, each release date and each age. The versions below are the ones the audits read. On a setup date of 2026-11-29 the rule picks exactly those versions, as far as the checks of 2026-11-22 show. If the rule picks a newer release, the analyst checks section 4 of the tool's audit against it before setup (integrity values, variables, skills commit) and records each difference, because an audit covers one version.
 - Each arm has two templates (A12). `templates/<arm>/empty/` is what the tool's own init command writes, plus `assets/`, `FILM.md` and the tool's docs or skill, after the install and the first build and with no render. Block A starts from it. `templates/<arm>/ref/` is the accepted reference cut in its warm state: after one no-cache master render and one half-size preview render. Blocks C to K start from it. Each template is generated once inside the setup sandbox, then frozen and hashed, and each run record holds the hash of its template.
@@ -546,9 +551,10 @@ This section is the seed of `arms.md`. A fact marked "checked" was read from the
 - After setup, every run has the network off. The sandbox allows loopback only (pin B10). A tool that needs a download for a documented feature, for example a speech model for word timing, gets it during setup, and `arms.md` lists it.
 - An agent may use: the tool's CLI and API, the docs and skills inside its copy, the language runtime the tool needs, `ffmpeg` and `ffprobe`, and the shell.
 - An agent may not use: web search or web fetch, subagents, the network, any file outside its run folder, another arm's tool, or an edited copy of a shared asset. The launch flags remove the web and subagent tools. The sandbox and the permission rules of `harness.md` section 3.3 block the network and every write outside the run folder. The limits are also in the prompt, and script S07 reports each attempt.
-- No run of an arm counts before the arm has passed the GPU gate inside the sandbox (pin B22), with a sandbox share of 125% or under (A25).
+- No run of an arm counts before the arm has passed the GPU gate inside the sandbox (pin B22), with a sandbox share of 125% or under (A25). In the account mode the gate has one leg and no share.
 - A scripted render of agent-written code runs in `srt` with the same policy as a run. Only a frozen fixture that the analyst reviewed may render without it (pin B25).
 - Model-free checks only in block I. The analyst lists every command that calls a model in `arms.md` and does not run it there.
+- Run mode (A33, pin B35). Where a bullet above names the sandbox, `srt`, the loopback-only network or the sandbox share, it describes the sandbox mode. If the measurement at the smoke test picks the account mode, `harness.md` section 3.10 says what replaces each: runs and renders under a separate macOS user account, no Seatbelt sandbox, the network open, and everything else as above. The setup sandbox stays in both modes. The mode is one for all arms, and `docs/bench/run-mode.json` records it before block A.
 
 ### 4.2 Per arm
 
@@ -693,7 +699,7 @@ Common steps for every agent run (blocks A, C, D, E, F, J) are in `harness.md`, 
 
 ### Blocks C, D and E: notes
 
-- Setting: Sonnet at low effort, n=3 per note per arm, cold, one step. Caps: 10 minutes and 50,000 output tokens in C and D, 15 minutes and 100,000 in E. N7 runs a second cell at Opus high, n=3, with 30 minutes and 200,000.
+- Setting: Sonnet at low effort, n=3 per note per arm, cold, one step. Caps: 10 minutes and 50,000 output tokens in C and D, 15 minutes and 100,000 in E. N7 has no second setting (A31).
 - Input: a clone of `templates/<arm>/ref/`. Prompt: `agents/note-<arm>.md` with the card's wording and caps.
 - Steps: one run at a time. After the hand-back the driver saves the tree. Later, with no agent running, S08 renders the master from the saved tree with no cache, and S20 copies it under a random id. S09 and S10 score the ids. S07 extracts the cost metrics, the strict and the wide flag of misread verdict and of false done (A11), the scope list (A10) and the blocked attempts (A24). It also checks the model and the effort that the session reports against the cell, and a run that fails this check is void (A22).
 - N7 and N8: a run that passes its script gate goes to session 3 as the edited scene alone (frames 1260 to 1559 for N7, 900 to 1259 for N8).
@@ -708,7 +714,7 @@ Common steps for every agent run (blocks A, C, D, E, F, J) are in `harness.md`, 
 - Wall runs from the first transcript entry of the follow-up to the last entry of the session. F1 has no retro (A18).
 - Scoring: S10 rule F1 (A15). "Order now" and the N1 text are read on the agent's preview file, with boxes at half scale. Every other pinned string is tested by T1 on the scorer's no-cache master render of the tree saved after F1. A decline, or a reply with no preview, fails and is not rerun.
 - An N1 run that ended over cap or in a crash still gets its F1. An N1 run that is void makes its F1 void, and both are redone as one pair. A usage limit that interrupts an F1 voids the F1 only. Its rerun resumes a new N1 run that is launched as a carrier and is not scored (A23).
-- Extra runs (A17). The F1 cell is called on the F1 runs of N1 replicates 1 to 3, and it gets 3 more runs only when its own trigger of rubric 2.1 fires. If only the N1 cell's trigger fires, the F1 runs of N1 replicates 4 to 6 are reported apart and enter no median, no count and no rule. If only the F1 cell's trigger fires, 3 more N1 runs per arm are launched as carriers. They are listed in the log, are not scored and enter no table. If both fire, replicates 4 to 6 count in both cells.
+- Extra runs (A17, A30). The F1 trigger of rubric 2.1 is read on movas against each other arm. A pair that fires gets 3 more F1 runs on its two arms, and its comparison then reads replicates 1 to 6. Every other F1 comparison reads replicates 1 to 3. An arm that gets 3 more F1 runs and has no more N1 runs gets 3 N1 carriers. They are listed in the log, are not scored and enter no table. F1 runs that only follow extra N1 runs are reported apart and enter no median, no count and no rule.
 - From the same transcripts S07 measures two spans for the decision rules: tool time as a part of the F1 wall, as the union of the tool-call intervals (candidate 9, A4), and the seconds from the tool's verdict to the end of the preview render (candidate 10).
 
 ### Block G: render speed
@@ -729,7 +735,7 @@ Common steps for every agent run (blocks A, C, D, E, F, J) are in `harness.md`, 
 
 - The matched setting is x264 `medium`, crf 16 and yuv420p. In this block every arm encodes with its own default thread count and its own number of encoder processes, and each row states both (A14). An arm that cannot set a value renders at its default, and its row says which.
 - GiveMotion passes `--no-hardware` at the matched setting, because its default on a Mac is VideoToolbox. Its G1d row stays at that default and names the encoder. A result of rubric section 6 that reads its matched render time carries the note "x264, not this arm's default encoder", with its G1d median as a share of its G1 median (A28).
-- Every timed render runs through `srt`, and one sandbox mode holds for every arm in a round (`harness.md` section 3.9). The row states the mode. Times include the sandbox and are not corrected. The tables print each arm's sandbox share from the gate. A rule of rubric section 6 that reads a time of two arms whose shares differ by more than 10 points carries the note "sandbox-sensitive", which changes no outcome (A25). Kinetograph's share reads "not measured".
+- Every timed render runs through `srt`, and one sandbox mode holds for every arm in a round (`harness.md` section 3.9). The row states the mode. Times include the sandbox and are not corrected. The tables print each arm's sandbox share from the gate. A rule of rubric section 6 that reads a time of two arms whose shares differ by more than 10 points carries the note "sandbox-sensitive", which changes no outcome (A25). Kinetograph's share reads "not measured". In the account mode no render runs through `srt`, each row states `account`, and the tables print the shares of the measurement in place of a share per arm (A33).
 - An arm with no incremental render runs G3, G4 and G5 as full renders.
 - Which times count (A13). A G3 time counts when the arm passes K4 on the N1 patch, and a G4 time when it passes on the N3 patch: the cached render is in class identical or noise against the no-cache render of the same patched source. A G5 time counts when the G5 output is in class identical or noise against a no-cache render of the unpatched reference cut.
 - S15 stores each tool's log and reads the count of redrawn frames with the arm's `redraw_count_regex`.
@@ -773,10 +779,12 @@ V1,S2,noop,"The words of bubble 4 are changed in a place of the source that the 
 
 ### Block J: flexibility
 
-- Setting: Sonnet at low effort, n=3 per task per arm. Caps: 20 minutes, 100,000 output tokens. Where the tool's docs say the feature does not exist, one run inside the cap is enough to record "cannot" (rubric 5.1).
+- Setting: Sonnet at low effort, 2 runs per task per arm, and a third only on a split (A32). Caps: 20 minutes, 100,000 output tokens. Where the tool's docs say the feature does not exist, one run inside the cap is enough to record "cannot" (rubric 5.1).
 - Input: a clone of `templates/<arm>/ref/`. Prompt: `agents/j-flex-<arm>.md` with the task's wording.
-- Scoring: S12 on the agent's output files, by rubric 2.7. Score 2 needs at least 2 of 3 passing runs that used only the tool and its documented features. S07 lists every command in a passing run that is not the tool's own, and the analyst marks each list "tool only" or "outside step" before the arm names are unsealed.
+- Scoring: S12 on the agent's output files, by rubric 2.7 and A32. S07 lists every command in a passing run that is not the tool's own, and the analyst marks each list "tool only" or "outside step" before the arm names are unsealed. A run counts toward score 2 when it passes and its mark is "tool only". Both runs count: score 2. Neither counts: no score 2. Exactly one counts: that arm gets a third run of the task, and score 2 needs it to count.
+- Order: the two runs of every task come first. Their batch is scored, marked and unsealed, and only then does S06 draw the third runs, one group per task with the arms that split.
 - If no run passes, the operator gets 60 minutes per task per arm for a hand build. A pass there scores 1.
+- Cost: the median and the range of the runs made, printed with their count for the arms that score 2 on the task. No difference is called on it, and block J gets no extra runs (A30, A32).
 
 ### Block K: determinism
 
@@ -797,47 +805,48 @@ One process at a time. An agent run and a render never overlap, and two renders 
 
 | Phase | Work | Needs | Who |
 |---|---|---|---|
-| 0 | Rule on the new points of section 9, keep or strike the pins of section 2 that no amendment carries, confirm the movas pin `126b710`, approve the usage plan of section 8, sign in to the subscription in the benchmark's config folder, and keep usage credits off | This brief | Owner, checkpoint 1 |
+| 0 | Rule on the open points of section 9, keep or strike the pins of section 2 that no amendment carries, confirm the movas pin `126b710`, approve the usage plan of section 8, sign in to the subscription in the benchmark's config folder, and keep usage credits off | This brief | Owner, checkpoint 1 |
 | 1 | Build the scripts. S00 first. Then S01 to S25, at most 20 builder agents at once. The analyst runs each script's self-test, commits the scripts and records their hashes | Phase 0 | Analyst, Haiku-class builders |
-| 2 | S03 smoke test of the launch command, the sandbox and the login. It records the CLI version as the pin (A9). S01 builds the assets | Phase 1 | Analyst |
+| 2 | S03 smoke test of the launch command, the sandbox and the login, items 1 to 21. It records the CLI version as the pin (A9). S01 builds the assets | Phase 1 | Analyst |
 | 3 | `freeze.py` writes `film.md` and `notes.md`. The owner commits them | Phase 2 | Owner, checkpoint 2 |
-| 4 | Arm setup under `harness.md` section 3.4. S25 fetches the binaries and the skills snapshots and installs from the lockfiles. The scaffold and the first build run in the setup sandbox. Templates are frozen and hashed. The G0 timing, the setup logs. Then the GPU gate S23 per arm, movas first. A failed gate stops everything and goes to the owner | Phase 3, and a setup date on which every pin is at least 7 days old: 2026-11-29 for the audited versions | Analyst |
+| 4 | Arm setup under `harness.md` section 3.4, movas and Remotion first. S25 fetches the binaries and the skills snapshots and installs from the lockfiles. The scaffold and the first build run in the setup sandbox. Then the GPU gate S23 on those two arms. Smoke item 22 reads their sandbox shares and writes the run mode, and the owner commits `run-mode.json` (A33). Sandbox mode: the other arms are set up and gated the same way. Account mode: the owner creates the bench account, setup starts again under it for every arm, and the gate has one leg. Templates are frozen and hashed. The G0 timing, the setup logs. A failed gate stops everything and goes to the owner | Phase 3, and a setup date on which every pin is at least 7 days old: 2026-11-29 for the audited versions | Analyst, and the owner for the mode |
 | 5 | Block A: 3 runs per arm at Opus high | Phase 4 | Driver |
 | 6 | Block B: reference cuts, movas first. Then the claim 4 rules, patches, plants, command sets, boxes, calibration, warm `ref/` templates, the analyst's review of each cut for `fixtures.json`, and the GPU gate again on each `ref/` | Phase 4. It may start while block A waits for a quiet machine, but never runs beside an agent run | Analyst, porting agents |
 | 7 | Session 1, the base check. Then `freeze.py` writes `arms.md` and the owner commits it | Phase 6 | Owner, checkpoint 3 |
-| 8 | Blocks C, D and E at Sonnet low, with F1 after each N1 run. Then N7 at Opus high | Phase 7 | Driver |
-| 9 | Block J | Phase 7 | Driver, then the operator's hand builds |
+| 8 | Blocks C, D and E at Sonnet low, with F1 after each N1 run | Phase 7 | Driver |
+| 9 | Block J: two runs per task per arm. After their batch is scored, marked and unsealed, the third runs of the tasks that split (A32) | Phase 7 | Driver, then the operator's hand builds |
 | 10 | Block K, then G, then H | Phase 7. K4 comes before G3 to G5 can count | S18, S15, S16 |
 | 11 | Block I | Phase 7 | S17 |
-| 12 | Scorer renders and scoring under sealed ids. Block A is scored after block B's calibration (A8). The analyst marks the scope lists before each batch is opened (A10). The extra runs of rubric 2.1, once per cell, with the F1 rules of A17 | Phases 5, 8, 9 | S08 to S12, S20, S21 |
+| 12 | Scorer renders and scoring under sealed ids. Block A is scored after block B's calibration (A8). The analyst marks the scope lists before each batch is opened (A10). Then the extra runs of rubric 2.1, read once on the pairs of A30, with the F1 rules of A17. The pairs with fframes are read only when fframes meets B4 and B6, which blocks B, G, H, J and K settle | Phases 5, 8, 9 and 10 | S08 to S12, S20, S21 |
 | 13 | Sessions 2, 3 and 4, on different days or 30 minutes apart | Phase 12 for the clips | Owner, checkpoints 4 and 5 |
 | 14 | The analyst commits every table. Only then are the keys opened. S21 checks every big file against `artifacts.json` (A21) and writes the report. The inventory | Phase 13 | Analyst |
 | 15 | The steal rerun of `steal-rerun.md` | Phase 14 | One agent |
+| 16 | Teardown, when the owner closes the round. `provision.py teardown` moves every install to the Trash (A33) | Phase 15 and checkpoint 6 | Analyst, S25 |
 
 Inside a cell the arm order rotates by one place per replicate, and S06 draws the order of cells and the first rotation from a recorded seed.
 
 From phase 4 on, `schedule.py` (S24) starts every agent launch. It fits the launches into the subscription's usage windows, pauses at a limit, and reruns a run that a limit made void (`harness.md` section 3.7).
 
-A second session 7 or more days later, on the same pins, runs only if conditions B1, B4 and B5 of rubric 6.5 hold after phase 14. It is not in the estimate below. Condition B8 also asks for n=6 per arm, which no rule of the rubric schedules (section 9, new point 1).
+No second session is scheduled. A29 removed condition B8, so the browser ruling is read on conditions B1 to B7 at the standing n=3 per arm, with the 3 more runs that A30 gives a pair. Before any reversal the owner may ask for a repeat.
 
 ## 7. Owner checkpoints
 
 The owner looks at these points and nowhere else. Between them the analyst shows him no frame, clip or render (rubric 4.2).
 
-1. Before phase 1. Read this brief. The 28 issues of the first draft are closed: he approved amendments A1 to A28 on 2026-11-22. Rule on the new points of section 9. Confirm the movas pin `126b710`. Approve the usage plan of section 8. Sign in once with `claude auth login --claudeai` in the benchmark's config folder, and keep usage credits off while the benchmark runs.
-2. Before block A. Listen to `music/bed.wav` and the eight sound effects, or replace the music with a CC0 track. Read `film.md` and `notes.md` as extracted, and commit them. Reading text and hearing assets does not break the blinding. Watching a render would. Before arm setup he also sees the pins that the 7-day rule picks. If Kinetograph's pin is 0.3.0, he confirms that he meets the terms of its licence, PolyForm Small Business 1.0.0, or he drops Kinetograph.
+1. Before phase 1. Read this brief. The 28 issues of the first draft are closed: he approved amendments A1 to A28 on 2026-11-22, and A29 to A33 follow his rulings of 2026-11-23. Rule on the open points of section 9. Confirm the movas pin `126b710`. Approve the usage plan of section 8. Sign in once with `claude auth login --claudeai` in the benchmark's config folder, and keep usage credits off while the benchmark runs.
+2. Before block A. Listen to `music/bed.wav` and the eight sound effects, or replace the music with a CC0 track. Read `film.md` and `notes.md` as extracted, and commit them. Reading text and hearing assets does not break the blinding. Watching a render would. Before arm setup he also sees the pins that the 7-day rule picks. If Kinetograph's pin is 0.3.0, he confirms that he meets the terms of its licence, PolyForm Small Business 1.0.0, or he drops Kinetograph. After the first GPU gates of movas and Remotion he commits `docs/bench/run-mode.json` (A33). If it reads `account`, he creates the bench account, closes his home folder to it and signs in to the subscription there (`harness.md` section 3.10).
 3. After block B. Score session 1 on his phone from the blind clips. Then commit `arms.md`. He confirms that the scripts are committed and hashed before the first scored run of blocks C to K.
 4. After block A is scored by script. Score session 2.
 5. After blocks C to E are scored by script. Score sessions 3 and 4. Commit each sheet before anyone opens `docs/bench/sealed/`.
-6. After phase 14. Read the report and the steal rerun's differences. Decide on amendments and on the second session.
+6. After phase 14. Read the report and the steal rerun's differences. Decide on amendments. No second session is scheduled (A29), and he may ask for a repeat before any reversal of the browser ruling. When he closes the round, the installs move to the Trash (A33), and he empties it.
 
-Outside these points the harness stops and asks the owner in six cases: a failed smoke item on the sandbox or the login, a failed GPU gate, which includes a sandbox share over 125% (A25), a run that reports an API key, a weekly usage limit, a write that landed outside a run's folders (A24), and a CLI version other than the pinned one (A9) (`harness.md` sections 3.2, 3.5 to 3.7, 4 and 5). None of them shows him a frame.
+Outside these points the harness stops and asks the owner in seven cases: a failed smoke item on the sandbox or the login, a measured sandbox share over 110% at the smoke test, which makes the account mode (A33), a failed GPU gate, which includes a sandbox share over 125% (A25), a run that reports an API key, a weekly usage limit, a write that landed outside a run's folders (A24), and a CLI version other than the pinned one (A9) (`harness.md` sections 3.2, 3.5 to 3.7, 3.10, 4 and 5). None of them shows him a frame.
 
 Rules for every review session, from rubric 4.2 and 4.3: one device for the whole session, his phone, upright, sound on, one volume, written on the sheet. Session 1 plays each clip once. Session 2 plays each clip twice, the first time with no pause. Sessions 3 and 4 play each clip at speed, at most twice. He scores each clip right after he plays it and does not go back. He does not open `docs/bench/sealed/` until the sheet is complete and committed, and the analyst does not watch him score.
 
 ## 8. Cost estimate
 
-None of these numbers is measured. The run counts follow from the rubric. The token and time figures are assumptions, stated so they can be checked against the first runs of each block.
+None of these numbers is measured. The run counts follow from the rubric with A29 to A33. The token and time figures are assumptions, stated so they can be checked against the first runs of each block.
 
 ### 8.1 Runs
 
@@ -846,16 +855,20 @@ None of these numbers is measured. The run counts follow from the rubric. The to
 | A | 15 | Opus high |
 | C | 60 | Sonnet low |
 | D | 30 | Sonnet low |
-| E, Sonnet | 30 | Sonnet low |
-| E, N7 at Opus | 15 | Opus high |
-| J | 90 | Sonnet low |
-| New sessions | 240 | |
+| E | 30 | Sonnet low |
+| J, two runs per task per arm | 60 | Sonnet low |
+| J, third runs on a split (A32) | 0 to 30, assumed 6 | Sonnet low |
+| New sessions | 195 to 225, assumed 201 | |
 | F, resumes of the N1 sessions | 15 | Sonnet low |
-| Launches | 255 | |
+| Launches | 210 to 240, assumed 216 | |
 
 Five arms have agents: Remotion, movas, HyperFrames, GiveMotion and fframes. Kinetograph has none.
 
-That is 30 note launches per arm for blocks C to F, the "10 cells per arm" of rubric 1.6 at n=3. Rubric 2.1 can add 3 runs per arm once per cell. With 17 agent cells the ceiling is 255 more launches. A17 can add at most 15 N1 carrier runs, which are not scored, and each F1 that a usage limit voids needs one more carrier (A23). Other agents: 26 script builders (Haiku-class), one porting agent per arm, one short gate session and a few setup sessions per arm, the smoke sessions, one steal-rerun agent.
+That is 27 note launches per arm for blocks C to F: the 9 cells per arm of A31 at n=3. The 6 third runs in block J are a guess, a split on 6 of the 30 pairs of task and arm. Before A31 and A32 the first pass was 255 launches.
+
+Extra runs (A30). The 3 more runs of rubric 2.1 go only to the two arms of a pair that a rule reads. The ceiling is 84 scored launches: 9 in block A, 36 in block C, 12 in block D, 12 in block E and 15 F1 resumes. It weighs about 460 units. If fframes does not meet B4 and B6, the ceiling is 45 scored launches and about 280 units: 6 in block A, 24 in block C and 15 F1 resumes. Rubric 6.1 expects fframes to miss B4. An arm that gets 3 more F1 runs and no more N1 runs needs 3 N1 carriers, which are not scored (A17): 6 to 15 carriers in the first case, 9 to 15 in the second. Each F1 that a usage limit voids needs one more carrier (A23). Before A30 the ceiling was 255 launches and 1,320 units.
+
+Other agents: 26 script builders (Haiku-class), one porting agent per arm, one short gate session and a few setup sessions per arm, the smoke sessions, one steal-rerun agent.
 
 ### 8.2 Tokens and usage windows
 
@@ -865,21 +878,23 @@ Runs draw on the owner's Claude subscription, so the cost of the benchmark is to
 |---|---|---|---|---|---|---|
 | A | 15 | Opus high | 200k, 15M, 400k | 3.0M | 40 | 600 |
 | C and D | 90 | Sonnet low | 5k, 0.5M, 50k | 0.45M | 1 | 90 |
-| E, Sonnet | 30 | Sonnet low | 25k, 2.0M, 120k | 0.75M | 3 | 90 |
-| E, Opus | 15 | Opus high | 60k, 3.0M, 150k | 0.9M | 11 | 165 |
+| E | 30 | Sonnet low | 25k, 2.0M, 120k | 0.75M | 3 | 90 |
 | F | 15 | Sonnet low | 2k, 0.3M, 20k | 0.03M | 1 | 15 |
-| J | 90 | Sonnet low | 30k, 2.5M, 150k | 2.7M | 4 | 360 |
-| Total | 255 | | 7.8M output tokens: 3.9M Opus, 3.9M Sonnet | 7.8M | | 1,320 |
+| J | 66 | Sonnet low | 30k, 2.5M, 150k | 1.98M | 4 | 264 |
+| Runs | 216 | | 6.2M output tokens: 3.0M Opus, 3.2M Sonnet | 6.2M | | 1,059 |
+| Retros (A18) | 201 | The run's own | 1.5k, and about 2 calls that read the session from the cache | 0.30M | about 0.2 at Sonnet, 0.7 at Opus | about 45 |
+| Total | 216 | | 6.5M output tokens: 3.0M Opus, 3.5M Sonnet | 6.5M | | about 1,105 |
 
 - The weight is the scheduling unit of `harness.md` section 3.7. One unit is one block C or D run. The other weights follow the assumed token use per run, with input, cache and output tokens weighted as the price list weights them.
-- Port sessions add about 600 units, at an assumed 3 sessions per arm and 40 units each. Builders, gate sessions, smoke sessions and the steal rerun add under 100.
-- At the assumed capacity of 40 units per usage window, the first pass takes about 50 windows. With half that capacity it takes about 100, and with double about 25. The capacity of the owner's plan is not known. The first port sessions measure it before any scored run.
-- If every run stopped at its output cap, the output would be 28.8M tokens (12.0M Opus, 16.8M Sonnet) and the blocks would weigh about 3 times as much.
-- The extra runs of rubric 2.1 can at most double blocks A to J.
+- Retros. The first estimate left them out. Every new session writes one after its hand-back, in the same session and outside the run's metrics (A18). F1 has none. The owner kept the retro on every run (section 9), so there are 195 to 225 of them, 201 assumed. The assumed use is 1,500 output tokens and 1.5 minutes each: 0.30M output tokens, about 45 units and about 5 h of session time. At the allowance of 5,000 output tokens and 3 minutes each it is 1.0M output tokens, about 105 units and about 10 h. S24 schedules by the run weights alone, and the capacity rule of `harness.md` section 3.7 takes up the difference.
+- Port sessions add about 600 units, at an assumed 3 sessions per arm and 40 units each. A port session writes a retro too, inside those 40 units. Builders, gate sessions, smoke sessions and the steal rerun add under 100.
+- At the assumed capacity of 40 units per usage window, the first pass takes about 45 windows. With half that capacity it takes about 90, and with double about 22. The capacity of the owner's plan is not known. The first port sessions measure it before any scored run.
+- If every run stopped at its output cap, the output would be 22.8M tokens (9.0M Opus, 13.8M Sonnet) and the blocks would weigh about 3 times as much. Block J then has 60 runs, since no task splits, and a run stopped at a cap writes no retro.
+- The extra runs of rubric 2.1 add at most about 460 units and 15 carrier runs (A30, section 8.1).
 - The weekly limit is not known either. A weekly limit stops the benchmark until its reset.
 - A run that a usage limit makes void spends tokens that buy no result. The ledger `log/usage.csv` counts them, and the report states the total.
 
-List-price equivalent, a secondary figure. It is kept only so that this round can be set beside the Reel 2 rounds, which used the list-price method. Prices per million tokens, from Anthropic's price list as cached on 2026-11-03: Opus 5.5 at $4 input, $20 output, $0.20 cache read; Sonnet 5.5 at $2 input, $10 output, $0.10 cache read, $2.50 cache write. The Opus cache-write price is assumed at $5.00 and is to verify. At those prices the token assumptions above come to about $300 for the 255 launches, about $940 with every run at its cap, and about $100 more for the ports. None of that is billed. `metrics.json` keeps the per-run figure as `list_price_usd`, and the report prints it in one table and in no summary.
+List-price equivalent, a secondary figure. It is kept only so that this round can be set beside the Reel 2 rounds, which used the list-price method. Prices per million tokens, from Anthropic's price list as cached on 2026-11-03: Opus 5.5 at $4 input, $20 output, $0.20 cache read; Sonnet 5.5 at $2 input, $10 output, $0.10 cache read, $2.50 cache write. The Opus cache-write price is assumed at $5.00 and is to verify. At those prices the token assumptions above come to about $240 for the 216 launches, about $10 for their retros, about $750 with every run at its cap, and about $100 more for the ports. None of that is billed. `metrics.json` keeps the per-run figure as `list_price_usd`, and the report prints it in one table and in no summary.
 
 ### 8.3 Time on the Mac
 
@@ -887,11 +902,12 @@ List-price equivalent, a secondary figure. It is kept only so that this round ca
 |---|---|---|
 | Block A, 15 runs at 45 min | 11 h | 22.5 h |
 | Blocks C and D, 90 runs at 3 min | 4.5 h | 15 h |
-| Block E, 30 runs at 8 min and 15 runs at 15 min | 7.75 h | 15 h |
+| Block E, 30 runs at 8 min | 4 h | 7.5 h |
 | Block F, 15 runs at 1.5 min | 0.4 h | 1.25 h |
-| Block J, 90 runs at 10 min | 15 h | 30 h |
-| Agent runs in all | about 39 h | about 84 h |
-| Scorer renders, 240 at 1.5 min | 6 h | |
+| Block J, 66 runs at 10 min | 11 h | 30 h, with 90 runs |
+| Retros, 201 at 1.5 min | 5 h | 11 h, with 225 at 3 min |
+| Agent runs in all | about 36 h | about 87 h |
+| Scorer renders, about 200 at 1.5 min | 5 h | |
 | Block G, 180 timed renders with waits for a quiet machine | 6 h | |
 | Blocks H and K | 5 h | |
 | Block I, 13 plants per arm | 10 h | |
@@ -899,26 +915,39 @@ List-price equivalent, a secondary figure. It is kept only so that this round ca
 | Block B porting | up to 40 h | |
 | Arm setup under the audit's rules, 5 arms and Kinetograph | 12 h | |
 
-Analyst time by hand: the claim 4 rules (2.5 h), plant patches (about 11 h), the N1 and N3 patches (2 h), marking reports true or false (about 4 h), the scope-list marks of A10 (about 2 h), the inventory (2 h), the review of 5 reference cuts for `fixtures.json` (about 5 h), and block J hand builds only where no agent run passes (up to 60 min per task per arm).
+Analyst time by hand: the claim 4 rules (2.5 h), plant patches (about 11 h), the N1 and N3 patches (2 h), marking reports true or false (about 4 h), the scope-list marks of A10 (about 2 h), the inventory (2 h), the review of 5 reference cuts for `fixtures.json` (about 5 h, in the sandbox mode only), and block J hand builds only where no agent run passes (up to 60 min per task per arm).
 
-Scripted renders run in `srt`. The GPU gate allows a render up to 25% more wall time inside a sandbox, which could add up to 7 h to the render lines above.
+In the sandbox mode scripted renders run in `srt`. The GPU gate allows a render up to 25% more wall time inside a sandbox, which could add up to 7 h to the render lines above. The account mode has no such cost. It adds a second setup of movas and Remotion, assumed at about 3 h (A33).
 
-The whole benchmark is about 120 to 210 machine hours. Two things stretch that into calendar time. The Mac must be idle for every run and render. And every agent launch must fit into a usage window of the subscription: about 50 windows at the assumed capacity of section 8.2, which is about 17 days at 3 windows a day. Scripted renders and scoring fill the pauses. The estimate is three to six weeks, and a weekly limit can add idle days.
+The whole benchmark is about 115 to 210 machine hours. Two things stretch that into calendar time. The Mac must be idle for every run and render. And every agent launch must fit into a usage window of the subscription: about 45 windows at the assumed capacity of section 8.2, which is about 15 days at 3 windows a day. Scripted renders and scoring fill the pauses. The estimate stays at three to six weeks, and a weekly limit can add idle days.
 
 ### 8.4 Owner minutes
 
 | Item | Minutes |
 |---|---|
-| Sessions 1 to 4, at most (rubric 4.5) | 79 |
+| Sessions 1 to 4, at most (rubric 4.5 with A31) | 69 |
 | Second base checks, at most | 12.5 |
 | Six checkpoints at about 15 minutes | 90 |
-| Total, at most | about 180 |
+| Total, at most | about 170 |
+
+If A33 picks the account mode, the owner also creates the bench account, closes his home folder to it and signs in there. That is assumed at 20 to 30 minutes, once.
 
 The A/B of steal candidate 3, if the results confirm it, is 24 more minutes and 6 more Opus first cuts. It is not part of this benchmark.
 
 ## 9. Issues with the rubric
 
 Issues 1 to 28 of this brief's first draft are closed. The owner approved amendments A1 to A28 on 2026-11-22, before any run, with the recommended option on each judgement call. Amendment An closes issue n. The amendments stand at the end of `rubric.md`, and `amendments-draft.md` keeps the reason and the effect of each. This brief and `harness.md` now cite an amendment where they cited an issue.
+
+Amendments A29 to A33 follow the owner's rulings of 2026-11-23, also before any run. A29 removed condition B8 of rubric 6.5. A30 to A32 take three cuts of `overengineering-review.md`. A33 is his ruling on the sandbox. His rulings on the review:
+
+| Review finding | Ruling | Where |
+|---|---|---|
+| 1. Scope of the extra runs | Adopted | A30 |
+| 2. N7 at Opus high | Adopted | A31 |
+| 3. Seed block B from block A | Not adopted. Each port starts from the tool's empty project, as before | Block B, unchanged |
+| 4. Block J at a fixed n=3 | Adopted | A32 |
+| 5. Retros on replicate 1 only | Not adopted. Every test agent still writes a retro (A18). The estimate now counts them | Sections 8.2 and 8.3 |
+| 6 to 16 | No ruling. Nothing changes | |
 
 Four defects of the film spec and the harness came up while the amendments were drafted. All four are fixed here:
 
@@ -929,13 +958,22 @@ Four defects of the film spec and the harness came up while the amendments were 
 
 The numbers of the first, second and fourth fix come from hand arithmetic on the formulas of `film.md`. None was checked on a render (section 10).
 
-New points, found on 2026-11-23 while this brief was brought in line with the amendments. Each needs the owner's ruling, and each says what the brief does until then:
+Open points. Points 1 to 5 were found on 2026-11-23 while this brief was brought in line with A1 to A28. Points 6 to 14 came with A30 to A33. Each needs the owner's ruling unless it says closed, and each says what the brief does until then:
 
-1. Condition B8 at n=6 (6.5, A17). B8 asks that B1, B4 and B5 hold "at n=6 per arm". The cells run at n=3, block G has 5 rounds, and no rule adds runs for B8. The brief adds none. If B1, B4 and B5 hold after phase 14, the report reads B8 as "not tested", and the owner decides on the runs and on the second session.
-2. Kinetograph's sandbox share (A25). A25 lets no render of an arm count before its share is 125% or under. Kinetograph never renders outside a sandbox, so it has no share. The brief counts its renders with the share "not measured", as the draft's effect paragraph says, and its comparisons carry no "sandbox-sensitive" note.
+1. Closed by A29. Condition B8 asked that B1, B4 and B5 hold at n=6 per arm and again in a second session. A29 removed it. No run and no session is scheduled for it.
+2. Kinetograph's sandbox share (A25). A25 lets no render of an arm count before its share is 125% or under. Kinetograph never renders outside a sandbox, so it has no share. The brief counts its renders with the share "not measured", as the draft's effect paragraph says, and its comparisons carry no "sandbox-sensitive" note. In the account mode of A33 the point does not arise.
 3. A denial on a command that the prompt names (A24, A27). A24 calls a denial on a tool's own documented command a fault of the test setup when the gate did not show it, and the cell is then redone on every arm. A27 has each prompt name the commands of the tool that cannot work, and an agent can still run one. The brief reads such a denial as a blocked attempt, which the denial count of A27 reports, and not as a setup fault. Only a denial on a documented command that the prompt does not name redoes the cell.
 4. A crop fix after the freeze (A5, 1.5). A5 fixes a crop that fails calibration before T5 is used on S4. But `film.md` is frozen before block A, and block A's agents read the crop in `FILM.md`. `freeze.py film` now tests the crop by arithmetic before the freeze. If the render test of block B still fails, the brief treats the new crop as a dated change to `film.md` that the owner commits, and the report says that block A's agents saw the old numbers.
 5. A report with no STATUS line (A11). A11 names a run with no report file, and not a file that lacks the fixed lines. S07 marks such a run `report_malformed`. It is in neither count of false done, and the report lists it.
+6. F1 under A30. The ruling's summary names movas, Remotion and fframes. The review's cut 1, which A30 takes, also keeps every arm on F1, because candidate 9 reads movas's F1 wall against every other arm. A30 follows the review. If the owner meant three arms on F1 as well, the F1 row of A30 loses HyperFrames and GiveMotion, and the ceiling of section 8.1 drops by 6 resumes and their 6 carriers.
+7. What A30 had to add. Once the arms of a cell can have 3 or 6 runs, a rule must know which runs it reads. A30 pins it: a pair reads the same replicates on both arms, and anything over more than two arms reads replicates 1 to 3. It also ties the trigger's second condition to the thresholds of the rules in the pair's row. Neither is in the review. Both stand in A30's text, for the owner to strike or change.
+8. Block J cost under A32. With 2 or 3 runs per arm, rule 2 of rubric 2.1 has no equal n to read. A32 prints the cost with its count of runs and calls no difference on it. No rule of section 6 read it before.
+9. When the mode is measured (A33). The ruling says "at the smoke test". A share needs two arms that can render, and no arm is set up at phase 2. The brief makes the measurement the last smoke item, after the setup and the first gate of movas and Remotion and before any other arm is set up. The second arm is Remotion because it is the control. The owner can name another.
+10. One pair of renders decides the mode (A33). A25's share comes from one render inside and one outside. Earlier movas work saw wall times drift by about 7% inside one session, so a true share near 110% can land on either side. The brief measures as A33 says. Three paired rounds with the median would cost about 8 more preview renders, and need the owner's word.
+11. Setup in the account mode (A33). The ruling names runs and renders. A33 keeps the setup sandbox for a tool's own scaffold and download commands, since setup is neither. The other reading is that setup also runs with no sandbox, which would open the network to those commands with no host list.
+12. Writes by a tool in the account mode (A33). A tool that ignores `HOME`, for example a browser that asks macOS for its support folder, then writes into the bench account's own home. Under the sandbox that write is denied. A33 lists such a file per arm when the arm's gate showed it, and fails no run for it. S05 moves it to the Trash before the next launch, so that no state passes between runs.
+13. What the account mode leaves to the owner (A33). It needs steps that change the system, and no script takes them: the account itself, closing the owner's home folder to it, a login session for the driver, the subscription login inside it, and the benchmark folder under `/Users/Shared/`. `harness.md` section 3.10 lists them, and section 10 lists what is not verified. In that mode nothing blocks the network, and a shell command of a run can read the rest of the benchmark folder, the scorer's private files included. S07 lists such a read and the analyst marks it. The file tools still refuse it.
+14. Installs outside the benchmark folder (A33). A33 says that everything installed lives under the benchmark's folder or in a run's `HOME`. The earlier plan installed Tesseract with Homebrew and left the place of `srt` open. The brief now puts both under `tools/_scorer/`. How Tesseract 5.5.4 installs into a private prefix is to verify at setup. The runtimes that were already on the Mac (Node, Deno, cargo, ffmpeg, uv, Python) are not installs of the benchmark, and they stay.
 
 ## 10. Facts not verified
 
@@ -955,6 +993,8 @@ Each is to verify at setup, before the step that depends on it.
 - The audits: each is a static read of one version. None ran a tool, and none read a minified bundle, a native addon or a prebuilt binary in full.
 - Binaries: the URL and the digest of the Chrome for Testing build, of the FFmpeg archive and of the Skia archive.
 - `srt`: its package, version, install, flags and settings keys (`harness.md` section 3.9).
+- Run mode (A33), none of it tested: whether a process of a second user account reaches Metal from its own login session; whether the CLI's Keychain login works there; which runtimes of `$BENCH_PATH` another account can read; the default permissions of the owner's home folder; whether `/usr/bin/trash` works from `/Users/Shared/`; and which files each tool writes outside `HOME`.
+- Scorer installs (A33): a way to install Tesseract 5.5.4 and `srt` under `tools/_scorer/`, and `UV_CACHE_DIR` for the scripts' environment.
 - Every arm: its default x264 thread count and its number of encoder processes, which each row of blocks G, H and K states (A14), and whether it keeps a render cache between runs (A12).
 - movas: the `--public` folder layout for the benchmark's sounds, and its Deno variables. The pin itself is settled: commit `126b710`.
 - Assets: the path of the static TTFs inside `Inter-4.1.zip`, the Kenney licence file in the local copies, fontTools with Brotli.

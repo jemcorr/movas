@@ -16,7 +16,7 @@ Your working directory is `~/git/dev_sandbox/projects/alt-bench/`. Write `script
 
 - `scripts/benchlib/` exists. Import what the spec names from it. Read its docstrings first. Do not copy or change its code. If a function you need is missing or wrong, stop and say so in your report.
 - Implement the spec below as written. Add no flag, no output and no feature it does not name.
-- The rubric ends with amendments A1 to A28. They are part of the rubric, and an amendment holds over the older text that it names. The spec cites one as "rubric A5".
+- The rubric ends with amendments A1 to A33. They are part of the rubric, and an amendment holds over the older text that it names. The spec cites one as "rubric A5".
 - Where the spec is silent, take the simplest reading and list the choice in your report. Where the spec seems wrong, or disagrees with the rubric, do not fix it. Stop and report.
 - Install nothing and use no network. If a package or a program is missing, stop and report its name.
 - Run no benchmark, no agent and no video tool under test. Test only with inputs you make with ffmpeg `lavfi` sources, Pillow and numpy.
@@ -26,7 +26,7 @@ Your working directory is `~/git/dev_sandbox/projects/alt-bench/`. Write `script
 
 ## Files to read first
 
-The J cards in `~/git/movas/docs/bench/brief.md` between the notes markers, and `~/git/movas/docs/bench/rubric.md` section 2.7 with amendment A6.
+The J cards in `~/git/movas/docs/bench/brief.md` between the notes markers, and `~/git/movas/docs/bench/rubric.md` section 2.7 with amendments A6 and A32.
 
 ## Conventions for every script
 
@@ -34,7 +34,7 @@ The J cards in `~/git/movas/docs/bench/brief.md` between the notes markers, and 
 - Exit code 0 means the script ran, whatever the rule results are. Exit 2 means bad input. Exit 3 means an internal error. Results go to a JSON file with sorted keys and 2-space indent. Progress goes to stderr.
 - A script takes paths and ids as arguments. It never guesses an arm from a path. Values that differ by arm come only from the `--arm-json` file (rubric 8.3).
 - Frame numbers count from 0. A box is `[x0, y0, x1, y1]` in pixels, with `x1` and `y1` outside the box.
-- No script uses the network, except S25 for the downloads of section 3.4. No script deletes a file or reads reasoning text from a transcript.
+- No script uses the network, except S25 for the downloads of section 3.4. No script deletes a file or reads reasoning text from a transcript. Only `provision.py teardown trash` and the account-mode step of S05 move a file to the Trash (section 3.10).
 - A script that runs a tool's command builds the environment with `sandbox.env` and the command with `sandbox.wrap` (S00), in a folder that `prepare.py render-folder` made. It never calls a tool any other way (section 3.9).
 - Every script has `--self-test`. It builds small inputs with ffmpeg `lavfi` sources and Pillow, runs the script on them, and checks known answers, one passing case and one failing case per rule. A script is done when its self-test passes and the analyst has run it once on real input.
 - Every rule result is an object `{"rule": "T1", "pass": true, "measured": ..., "expected": ..., "detail": ...}`.
@@ -50,7 +50,7 @@ Block J, rubric 2.7. `--task J1..J6`, `--work` (the saved tree), the card.
 - J5: at each of `sample_frames`, SSIM in `box` against source frame `f - 1560` is 0.90 or more. For each film frame of the span, the best-matching source frame by mean absolute difference in `box` gives a sequence, and that sequence repeats or skips at most 1 source frame.
 - J6: five files. In each, the row's `tag` and `cta` read exactly at frame 1780 in the tagline region and the button box, and T4 passes. The tree diff shows no per-variant source file edited after the one command, which the analyst confirms from `external_commands`.
 
-Output: pass or fail per run. S21 turns runs into the 0, 1 or 2 of rubric 2.7.
+Output: pass or fail per run. S21 turns runs into the 0, 1 or 2 of rubric 2.7, with 2 runs per task and arm and a third only on a split (rubric A32).
 
 ## Your report
 
