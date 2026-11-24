@@ -351,7 +351,9 @@ def settings_for(folder, arm, phase, mode, srt):
             raise Stop("bench-path.json has no srt_keys: setup has not recorded the key names of srt")
         return to_srt(sbox, keys)
     check_reads(sbox["filesystem"]["allowRead"], deny)
-    return {"hooks": sandbox.session_hooks(normal(folder)),
+    # Setup gives Bash HOME and TMPDIR under tools/<arm>/setup-home/, never inside the template (3.4).
+    hook_root = bench() / "tools" / arm / "setup-home" if phase == "setup" else folder
+    return {"hooks": sandbox.session_hooks(normal(hook_root)),
             "permissions": {"additionalDirectories": [p for p in sbox["filesystem"]["allowRead"]
                                                       if not p.startswith(normal(folder) + "/")],
                             "blockReadsOutsideWorkingDirectories": True,
