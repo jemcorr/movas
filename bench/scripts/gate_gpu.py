@@ -113,13 +113,18 @@ def append_row(bench, row):
 
 
 def gate_sh_text(arm):
-    """The gate.sh of section 3.5 step 2: probe, preview render with no cache, note_loop checks."""
+    """The gate.sh of section 3.5 step 2: probe, a discarded warm-up render (A39), the timed preview
+    render with no cache, note_loop checks."""
     lines = ["#!/bin/sh", "# Written by gate_gpu.py (S23). Runs the GPU gate's checks in this folder.",
              "mkdir -p gate-out"]
     probe = arm["gpu"].get("probe") or ""
     if probe:
         lines.append(f"sh -c {shlex.quote(probe)} > gate-out/probe.txt 2>&1")
     render = f'{arm["render"]["preview"]} {arm["render"].get("nocache_flag", "")}'.strip()
+    # A39: one discarded warm-up render first, the same command, so the timed render of every leg
+    # starts with warm system caches (the first leg of a round paid a cold start in the 2026-11-23 gate).
+    lines.append(f"sh -c {shlex.quote(render)} > gate-out/warmup.log 2>&1")
+    lines.append("echo $? > gate-out/warmup.rc")
     lines.append(f"/usr/bin/time -p -o gate-out/time.txt sh -c {shlex.quote(render)} "
                  "> gate-out/render.log 2>&1")
     lines.append("echo $? > gate-out/render.rc")
