@@ -544,6 +544,88 @@ def cmd_gate(arm_name, mode, kind="gate"):
     return 0
 
 
+FILM_TIMEOUT_S = 1800
+
+
+def _film_leg(bench, arm, folder, inside, render):
+    """One leg of a film-share round: machine gate, a discarded warm-up render, then the timed render
+    (A39, A40). A timed render that A37 voids is kept and the leg is redone, at most VOID_REDO_MAX times."""
+    argv = ["sh", "-c", render]
+    if inside:
+        argv = sandbox.wrap(argv, folder, arm, run_mode="sandbox")
+    env = sandbox.env(arm, folder)
+    work = folder / "work"
+    voids = []
+    for _ in range(machine.VOID_REDO_MAX):
+        start = machine.gate()
+        warm = machine.timed_run(argv, work, env, folder, name=f"warmup-{len(voids) + 1}", start_state=start,
+                                 timeout=FILM_TIMEOUT_S)
+        rec = machine.timed_run(argv, work, env, folder, name="render", start_state=machine.state(),
+                                timeout=FILM_TIMEOUT_S)
+        if not rec.get("foreign_over"):
+            (folder / "render.json").write_text(json.dumps(rec, indent=2) + "\n")
+            return {"wall_s": rec["wall_s"], "rc": rec["exit_code"], "user_s": rec["user_s"], "sys_s": rec["sys_s"],
+                    "foreign_mean_cores": rec["foreign_mean_cores"], "warmup_wall_s": warm["wall_s"],
+                    "warmup_rc": warm["exit_code"], "voids": voids, "argv": [str(a) for a in argv]}
+        voids.append(machine.void_record(folder, "render", rec))
+    raise RuntimeError(f"{folder}: {machine.VOID_REDO_MAX} timed renders in a row were void for foreign CPU")
+
+
+def film_rule(rounds):
+    """G-d for a film share (A40): every render rc 0 and the median inside/outside share at most
+    125%. The one inside leg stands for both sandboxes, so `measured` names both."""
+    ran = all(r["legs"][leg]["rc"] == 0 for r in rounds for leg in ("outside", "inside"))
+    pcts = [100.0 * r["inside"] / r["outside"] for r in rounds]
+    med = statistics.median(pcts)
+    one = {"rounds": [{k: r[k] for k in ("round", "order", "inside", "outside")} for r in rounds], "median_pct": med}
+    gd = rule("G-d", ran and med <= 125.0, {"session": one, "scripted": one},
+              "every render rc 0; median share at most 125%",
+              "A40: full-length preview, warm-up first (A39), one inside leg for both sandboxes (A38)")
+    return gd, pcts, med
+
+
+def cmd_film_share(arm_name, project):
+    """Rubric A40: the run-mode share on a full-length preview of the arm's film project.
+
+    Three paired rounds (A34 order), each with an outside leg and an inside leg under the bench
+    Seatbelt profile (A38), each leg a warm-up and a timed no-cache preview render (A39), under the
+    machine gate and the foreign-CPU rule (A37). The session leg runs under the same profile, so one
+    inside leg stands for both. Appends a `film-share` row to log/gate-gpu.json.
+    """
+    import prepare  # noqa: PLC0415
+    bench = Path(benchlib.BENCH)
+    arm = load_arm(bench, arm_name)
+    if sandbox.current() != "sandbox":
+        raise ValueError("film-share measures the sandbox share: it needs the sandbox mode")
+    project = Path(project).resolve()
+    if not project.is_dir():
+        raise ValueError(f"{project} is not a folder")
+    entries, links = prepare.walk_entries(project)
+    render = f'{arm["render"]["preview"]} {arm["render"].get("nocache_flag", "")}'.strip()
+    started = now_iso()
+    root = bench / "gate" / arm_name / (stamp_of(started) + "-film")
+    rounds = []
+    with lock.held(bench / "log" / "busy.lock"):
+        for n in range(1, MODE_ROUNDS + 1):
+            order = round_order(n)
+            legs = {}
+            for leg in ("outside", "inside"):
+                make_folder(bench, arm_name, project, root / f"r{n}" / leg)
+            for leg in (("inside", "outside") if order == "inside-first" else ("outside", "inside")):
+                legs[leg] = _film_leg(bench, arm, root / f"r{n}" / leg, leg == "inside", render)
+                print(f"film-share {arm_name} r{n} {leg}: {legs[leg]['wall_s']} s rc {legs[leg]['rc']}", file=sys.stderr)
+            rounds.append({"round": n, "order": order, "inside": legs["inside"]["wall_s"],
+                           "outside": legs["outside"]["wall_s"], "legs": legs})
+    gd, pcts, med = film_rule(rounds)
+    row = {"arm": arm_name, "time": started, "kind": "film-share", "mode": "sandbox", "pass": gd["pass"],
+           "project": str(project), "project_tree_sha256": prepare.tree_hash(entries), "project_links": len(links),
+           "command": render, "rounds": rounds, "gate_folder": str(root), "rules": [gd]}
+    append_row(bench, row)
+    print(f"{arm_name} film-share: {'PASS' if row['pass'] else 'FAIL'} median {med:.1f}% "
+          f"(rounds {', '.join(f'{p:.1f}%' for p in pcts)})", file=sys.stderr)
+    return 0 if row["pass"] else 1
+
+
 def cmd_run(arm_name, mode):
     return cmd_gate(arm_name, mode, "gate")
 
@@ -707,6 +789,17 @@ def self_test():
     _check("status current when hashes equal", status_ok(row, dict(row["hashes"])))
     _check("status not current when settings changed",
            not status_ok(row, {**row["hashes"], "settings": "changed"}))
+    def film_rounds(times, rc=0):
+        return [{"round": n, "order": round_order(n), "inside": i, "outside": o,
+                 "legs": {"inside": {"rc": rc}, "outside": {"rc": 0}}} for n, (i, o) in enumerate(times, 1)]
+    gd, _, med = film_rule(film_rounds([(15.7, 15.0), (16.0, 15.1), (15.5, 15.2)]))
+    _check("A40 film share: median of three passes and names both sandboxes",
+           gd["pass"] and abs(med - 100 * 15.7 / 15.0) < 1e-9
+           and gd["measured"]["session"] == gd["measured"]["scripted"], gd)
+    gd, _, _ = film_rule(film_rounds([(20.0, 15.0), (19.5, 15.0), (15.0, 15.0)]))
+    _check("A40 film share: median over 125 percent fails", not gd["pass"], gd)
+    gd, _, _ = film_rule(film_rounds([(15.0, 15.0)] * 3, rc=1))
+    _check("A40 film share: a failed render fails", not gd["pass"], gd)
     failed = [name for name, ok, _ in CHECKS if not ok]
     for name, ok, detail in CHECKS:
         print(f"{'ok  ' if ok else 'FAIL'} {name}" + ("" if ok else f" :: {detail}"))
@@ -715,8 +808,9 @@ def self_test():
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="S23 GPU gate (harness 3.5, 3.10).")
-    parser.add_argument("command", nargs="?", choices=["run", "mode", "status"])
+    parser.add_argument("command", nargs="?", choices=["run", "mode", "status", "film-share"])
     parser.add_argument("arm", nargs="?")
+    parser.add_argument("project", nargs="?", help="film-share: the arm's full-length film project (A40)")
     parser.add_argument("--mode", choices=["sandbox", "account", "open"], default="sandbox")
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args(argv)
@@ -729,6 +823,10 @@ def main(argv=None):
             return cmd_run(args.arm, args.mode)
         if args.command == "mode":
             return cmd_gate(args.arm, "sandbox", "mode")
+        if args.command == "film-share":
+            if not args.project:
+                raise ValueError("usage: film-share <arm> <project folder>")
+            return cmd_film_share(args.arm, args.project)
         return cmd_status(args.arm)
     except machine.DiskLow as exc:
         print(f"bad input: disk gate: {exc}", file=sys.stderr)

@@ -504,13 +504,13 @@ def decide_mode(rows, arms=("movas", "remotion")):
     newest = {}
     for row in rows:
         arm = row.get("arm")
-        if row.get("kind") != "mode":
-            continue  # a single-round `gate` row never decides the mode (A34)
+        if row.get("kind") != "film-share":
+            continue  # only a full-film share decides the mode (A40); `gate` and `mode` rows do not
         if arm in arms and (arm not in newest or row_stamp(row) > row_stamp(newest[arm])):
             newest[arm] = row
     missing = [a for a in arms if a not in newest]
     if missing:
-        raise ValueError(f"no gate row for {missing}")
+        raise ValueError(f"no film-share row for {missing} (gate_gpu.py film-share, A40)")
     shares, exact = [], []
     for arm in arms:
         gd = [r for r in newest[arm].get("rules", []) if r.get("rule") == "G-d"]
@@ -530,7 +530,7 @@ def decide_mode(rows, arms=("movas", "remotion")):
                            "round_shares_pct": [round(p) for p in pcts], "median_pct": round(med)})
     # A38: the account mode needs a separate account, which this Mac cannot have; open takes its place.
     mode = "open" if any(m > BAR_PCT for m in exact) else "sandbox"
-    return {"mode": mode, "date": now(), "bar_pct": BAR_PCT, "rule": "A33, A34, A38, harness 3.10",
+    return {"mode": mode, "date": now(), "bar_pct": BAR_PCT, "rule": "A33, A34, A38, A40, harness 3.10",
             "shares": shares,
             "gate_rows": [{"arm": a, "time": row_stamp(newest[a])} for a in arms]}
 
@@ -1111,12 +1111,14 @@ def self_test():
     def rows(med_a, med_b, rounds=3):
         def legs(m):
             return {"session": {"rounds": [{"inside": m * 10.0, "outside": 10.0}] * rounds}}
-        return [{"arm": "movas", "kind": "mode", "time": "2026-11-23T09:00:00Z", "rules": [{"rule": "G-d", "measured": legs(med_a)}]},
-                {"arm": "remotion", "kind": "mode", "time": "2026-11-23T09:00:00Z", "rules": [{"rule": "G-d", "measured": legs(med_b)}]}]
+        return [{"arm": "movas", "kind": "film-share", "time": "2026-11-23T09:00:00Z", "rules": [{"rule": "G-d", "measured": legs(med_a)}]},
+                {"arm": "remotion", "kind": "film-share", "time": "2026-11-23T09:00:00Z", "rules": [{"rule": "G-d", "measured": legs(med_b)}]}]
     add("mode decision at 110%", decide_mode(rows(1.0, 1.0))["mode"] == "sandbox",
         decide_mode(rows(1.101, 1.0))["mode"] == "sandbox")
-    add("mode reads kind mode rows only", decide_mode(rows(1.0, 1.0))["mode"] == "sandbox",
-        raises(lambda: decide_mode([dict(r, kind="gate") for r in rows(1.0, 1.0)])))
+    add("mode reads film-share rows only (A40)", decide_mode(rows(1.0, 1.0))["mode"] == "sandbox"
+        and decide_mode(rows(1.2, 1.0))["mode"] == "open",
+        raises(lambda: decide_mode([dict(r, kind="mode") for r in rows(1.0, 1.0)]))
+        or raises(lambda: decide_mode([dict(r, kind="gate") for r in rows(1.0, 1.0)])))
     add("mode rounds required", raises(lambda: decide_mode(rows(1.0, 1.0))),
         raises(lambda: decide_mode(rows(1.0, 1.0, rounds=2))))
     # owner drop of the sandbox (A38)
