@@ -54,7 +54,7 @@ REMOTION = "remotion"
 SSIM_MEDIAN_MIN = 0.95
 SSIM_MIN_MIN = 0.85
 SANDBOX_NOTE_POINTS = 10
-STORED_MODE = {"sandbox": "srt", "account": "account"}
+STORED_MODE = {"sandbox": "srt", "account": "account", "open": "open"}
 PREPARE_OVERRIDE = None
 SELF_DIR = Path(__file__).resolve().parent / "testdata" / "S15"
 
@@ -147,7 +147,7 @@ def encoder_for(arm, cell) -> str:
 def stored_mode(run_mode: str) -> str:
     """The mode a row stores: srt in the sandbox mode, account in the account mode (A33)."""
     if run_mode not in STORED_MODE:
-        raise BadInput(f"run mode {run_mode!r} is not sandbox or account")
+        raise BadInput(f"run mode {run_mode!r} is not sandbox, account or open")
     return STORED_MODE[run_mode]
 
 
@@ -732,7 +732,7 @@ def build_table(rows: list, arms_meta: dict, gate: dict, run_mode: str, lost: li
             "encoder_processes": arm_rows[0]["encoder_processes"],
             "sandbox_share_pct": whole(shares.get(share_key)) if (share_key and arm != KIN) else None,
             "sandbox_note": ("not measured" if arm == KIN else
-                             "account mode" if run_mode == "account" else None),
+                             f"{run_mode} mode" if run_mode in sandbox.UNSANDBOXED else None),
         }
         for key in sorted({cell_key(r) for r in arm_rows}):
             krows = [r for r in arm_rows if cell_key(r) == key]
@@ -1059,7 +1059,7 @@ def _t_patch():
         rm_tree(root)
 
 
-@check("srt wraps the command in sandbox mode, none in account mode (3.9, A33)")
+@check("the Seatbelt profile wraps the command in sandbox mode, none in account mode (3.9, A33, A38)")
 def _t_wrap():
     root = Path(tempfile.mkdtemp(dir=SELF_DIR))
     try:
@@ -1067,14 +1067,15 @@ def _t_wrap():
         _make_bench(bench_root)
         folder = root / "f"
         folder.mkdir()
+        (folder / "seatbelt.sb").write_text("(version 1)\n(allow default)\n", encoding="utf-8")
         argv = ["echo", "hi"]
         with _Patched():
             benchlib.BENCH = str(bench_root)
             arm = _arm_json("movas")
             wrapped = sandbox.wrap(argv, folder, arm, run_mode="sandbox")
-            assert wrapped[-2:] == argv and wrapped != argv, "sandbox mode adds srt"
+            assert wrapped[:2] == ["sandbox-exec", "-f"] and wrapped[-2:] == argv, "sandbox mode adds sandbox-exec"
             assert sandbox.wrap(argv, folder, arm, run_mode="account") == argv, "account mode is unchanged"
-        return "srt prefix in sandbox mode, argv unchanged in account mode"
+        return "sandbox-exec prefix in sandbox mode, argv unchanged in account mode"
     finally:
         rm_tree(root)
 

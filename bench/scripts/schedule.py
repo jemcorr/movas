@@ -81,8 +81,8 @@ def require_mode(bench):
     if not path.is_file():
         raise BadInput(f"{path} is missing; S24 refuses to work without the run mode (harness 3.10)")
     mode = json.loads(path.read_text(encoding="utf-8")).get("mode")
-    if mode not in ("sandbox", "account"):
-        raise BadInput(f"run mode {mode!r} is not sandbox or account")
+    if mode not in ("sandbox", "account", "open"):
+        raise BadInput(f"run mode {mode!r} is not sandbox, account or open")
     return mode
 
 

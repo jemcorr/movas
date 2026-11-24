@@ -1261,7 +1261,7 @@ def uadd(a, k):
 def sandbox_note(ctx, arms, leg):
     """A25: a rule that reads a wall or render time of two arms whose shares differ by more than 10 points."""
     mode = ctx.b.mode()
-    if mode == "account":
+    if mode in ("account", "open"):
         return []
     out = []
     arms = [a for a in arms if a != KIN]
@@ -2163,7 +2163,7 @@ def beside_cost(ctx, block):
         share = ctx.b.gate_share(arm, "session")
         rows.append([arm, lay.get("where") or Unk("no install_layout"), code(lay.get("path") or ""),
                      f"{ir} of {len(ms)}", dc, round(ds, 1), dep,
-                     "account mode" if ctx.b.mode() == "account" else pct_text(share)])
+                     f"{ctx.b.mode()} mode" if ctx.b.mode() in ("account", "open") else pct_text(share)])
     return md_table(["arm", "install lives", "install path", "runs with install reads", "denied calls",
                      "denied calls s", "departures from the official setup (A27)", "sandbox share, session leg"], rows)
 
@@ -2182,8 +2182,13 @@ def render(ctx, verify, pairs, trig_rows, split, detail):
     md.append(f"# Benchmark report, round {b.round}\n")
     md.append("The analyst and the reviewer both work on movas. Blocks G and I were not blind: their commands and "
               "outputs name the tool (rubric 8.5). These are movas 0.1.0 results; no table mixes them with Reel 2 "
-              f"figures. Run mode: {mode}. The shares that decided it (A33, A34; bar 110%, median of three paired "
-              f"rounds): {share_text}. Shares in this report are one arm's median as a whole percentage of another's; "
+              + (f"figures. Run mode: open, decided by the owner (A38): {(b.run_mode or {}).get('reason')}. "
+                 "No run or render was sandboxed, and a write in the owner's home folder by a run would not be "
+                 "detected; only writes inside the bench folder are checked. "
+                 if mode == "open" else
+                 f"figures. Run mode: {mode}. The shares that decided it (A33, A34; bar 110%, median of three paired "
+                 f"rounds): {share_text}. ")
+              + "Shares in this report are one arm's median as a whole percentage of another's; "
               "a share near 100% reads as a tie unless rule 2.1 calls it.\n")
 
     # -- records
@@ -2413,7 +2418,7 @@ def g_section(ctx, csvs):
                    e.get("round_wins"),
                    f"{t[arm].get('threads_per_encoder')} threads, {t[arm].get('encoder_processes')} processes",
                    t[arm].get("encoder_default") or "x264",
-                   "account mode" if ctx.b.mode() == "account" else pct_text(share),
+                   f"{ctx.b.mode()} mode" if ctx.b.mode() in ("account", "open") else pct_text(share),
                    "; ".join(x for x in notes if x) + ("; ".join(e.get("excluded") or []) and "; excluded: " +
                                                      "; ".join(e.get("excluded") or []))]
             rows.append(row)

@@ -276,7 +276,7 @@ def policy(folder, arm, phase, mode, srt):
             allow_read.append(f"{b}/tools/{arm}")
         allow_read.append(f"{b}/tools/_bin")
         domains = list(LOOPBACK)
-        enabled = not (mode == "account")
+        enabled = mode not in sandbox.UNSANDBOXED
     else:
         allow_write = [f"{b}/tools/{arm}", f"{b}/templates/{arm}"]
         allow_read = allow_write + [f"{b}/assets", f"{b}/tools/_bin", f"{b}/skills/{arm}"]
@@ -353,7 +353,13 @@ def settings_for(folder, arm, phase, mode, srt):
     check_reads(sbox["filesystem"]["allowRead"], deny)
     # Setup gives Bash HOME and TMPDIR under tools/<arm>/setup-home/, never inside the template (3.4).
     hook_root = bench() / "tools" / arm / "setup-home" if phase == "setup" else folder
-    return {"hooks": sandbox.session_hooks(normal(hook_root)),
+    # A38: in the sandbox mode a run's Bash commands go through the bench Seatbelt profile (a
+    # PreToolUse hook), because the CLI's sandbox cannot start the browser. The CLI's own sandbox
+    # is then off for the run; its block stays as the record of the policy the profile is made from.
+    seatbelt = phase == "run" and mode == "sandbox"
+    if seatbelt:
+        sbox = dict(sbox, enabled=False)
+    return {"hooks": sandbox.session_hooks(normal(hook_root), seatbelt=seatbelt),
             "permissions": {"additionalDirectories": [p for p in sbox["filesystem"]["allowRead"]
                                                       if not p.startswith(normal(folder) + "/")],
                             "blockReadsOutsideWorkingDirectories": True,
@@ -496,7 +502,10 @@ def cmd_clone(args):
         os.chmod(folder, 0o700)
     for cache in arm_json.get("sandbox", {}).get("run_caches", []):
         clone_cache(cache, arm_json, run, arm)
-    write_json(run / "settings.json", settings_for(run, arm, "run", current_mode(), False))
+    mode = current_mode()
+    write_json(run / "settings.json", settings_for(run, arm, "run", mode, False))
+    if mode == "sandbox":
+        sandbox.write_seatbelt(run, policy(run, arm, "run", mode, False)[0])
     emit(rules)
     return 0
 
@@ -506,10 +515,12 @@ def cmd_clone(args):
 def cmd_settings(args):
     """`prepare.py settings <folder> --arm <arm> --phase run|setup --out <file> [--format srt]`."""
     mode = current_mode()
-    if args.format == "srt" and mode == "account":
-        raise Stop("--format srt is not used in the account mode")
+    if args.format == "srt" and mode in sandbox.UNSANDBOXED:
+        raise Stop(f"--format srt is not used in the {mode} mode")
     data = settings_for(args.folder, args.arm, args.phase, mode, args.format == "srt")
     write_json(args.out, data)
+    if args.phase == "run" and mode == "sandbox":
+        sandbox.write_seatbelt(Path(args.folder), policy(args.folder, args.arm, "run", mode, False)[0])
     return 0
 
 
@@ -542,9 +553,9 @@ def cmd_render_folder(args):
         os.chmod(folder, 0o700)
     mode = current_mode()
     if mode == "sandbox":
-        write_json(out / "srt-settings.json", settings_for(out, args.arm, "run", mode, True))
+        sandbox.write_seatbelt(out, policy(out, args.arm, "run", mode, False)[0])
     else:
-        print("account mode: no srt-settings.json is written", file=sys.stderr)
+        print(f"{mode} mode: no seatbelt.sb is written", file=sys.stderr)
     return 0
 
 
@@ -844,13 +855,14 @@ def check_deny_others():
 
 
 def check_account():
-    """Good: account mode writes enabled false and keeps permissions. Bad: sandbox mode keeps enabled true."""
+    """Good: account mode writes enabled false, keeps permissions and has no Seatbelt hook. Bad: the sandbox
+    mode differs only by the Seatbelt hook (A38)."""
     with fresh_bench() as root:
         data = settings_for(root / "runs" / "x", "movas", "run", "account", False)
-        good = data["sandbox"]["enabled"] is False and "permissions" in data
+        good = data["sandbox"]["enabled"] is False and "permissions" in data and "PreToolUse" not in data["hooks"]
     with fresh_bench() as root:
         data = settings_for(root / "runs" / "x", "movas", "run", "sandbox", False)
-        bad = data["sandbox"]["enabled"] is True
+        bad = "PreToolUse" in data["hooks"]
     return good, bad
 
 
@@ -895,7 +907,7 @@ def check_srt_drop():
 
 
 def check_render_folder():
-    """Good: a tar input gives work/, home/, tmp/ (0700) and srt-settings.json. Bad: an existing folder stops."""
+    """Good: a tar input gives work/, home/, tmp/ (0700) and seatbelt.sb. Bad: an existing folder stops."""
     with fresh_bench() as root:
         src = root / "src"
         write_tree(src, {"scene.txt": "scene\n"})
@@ -906,7 +918,7 @@ def check_render_folder():
         cmd_render_folder(argparse.Namespace(src=str(tar_path), arm="movas", out=str(out)))
         good = ((out / "work" / "scene.txt").is_file()
                 and oct(os.stat(out / "home").st_mode & 0o777) == "0o700"
-                and (out / "srt-settings.json").is_file())
+                and (out / "seatbelt.sb").is_file())
         proj = root / "proj"
         write_tree(proj, {"package.json": "{}\n"})
         out2 = root / "render-proj"
@@ -943,14 +955,18 @@ def check_hook():
     with fresh_bench() as root:
         folder = root / "runs" / "x"
         data = settings_for(folder, "movas", "run", "sandbox", False)
-        good = (sandbox.hooks_check(data, normal(folder)) == []
+        sandbox.write_seatbelt(folder, policy(folder, "movas", "run", "sandbox", False)[0])
+        good = (sandbox.hooks_check(data, normal(folder), "sandbox") == []
+                and data["sandbox"]["enabled"] is False and "PreToolUse" in data["hooks"]
                 and data["hooks"]["SessionStart"][0]["hooks"][0]["command"].endswith(">> \"$CLAUDE_ENV_FILE\"")
                 and "hooks" not in settings_for(folder, "movas", "run", "sandbox", True))
         arm = json.loads((root / "arms" / "movas.json").read_text(encoding="utf-8"))
         cli = sandbox.cli_env(sandbox.env(arm, folder))
         good = good and sandbox.cli_env_check(cli, folder) == []
         data["hooks"]["SessionStart"][0]["hooks"][0]["command"] += "; echo x"
-        bad_hook = sandbox.hooks_check(data, normal(folder)) != []
+        bad_hook = (sandbox.hooks_check(data, normal(folder), "sandbox") != []
+                    and sandbox.hooks_check(dict(data, hooks={"SessionStart": data["hooks"]["SessionStart"]}),
+                                            normal(folder), "sandbox") != [])
         bad_env = sandbox.cli_env_check(sandbox.env(arm, folder), folder) != []
         try:
             sandbox.session_hooks(root / "it's")

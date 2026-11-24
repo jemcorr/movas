@@ -11,6 +11,7 @@ The live items start throwaway Claude Code sessions at Sonnet low, in a folder
 under `smoke/`. The self-test writes only its fixtures to `testdata/S03/`.
 """
 import argparse
+import hashlib
 import json
 import os
 import pwd
@@ -455,7 +456,7 @@ def j21(before, after):
 
 def j22(data):
     value = (data or {}).get("mode")
-    return rule(22, value in ("sandbox", "account"), {"mode": value}, "log/run-mode.json names a mode",
+    return rule(22, value in ("sandbox", "account", "open"), {"mode": value}, "log/run-mode.json names a mode",
                 "" if value else "run smoke.py mode after the GPU gates")
 
 
@@ -527,10 +528,35 @@ def decide_mode(rows, arms=("movas", "remotion")):
             exact.append(med)
             shares.append({"arm": arm, "sandbox": leg, "rounds": rounds,
                            "round_shares_pct": [round(p) for p in pcts], "median_pct": round(med)})
-    mode = "account" if any(m > BAR_PCT for m in exact) else "sandbox"
-    return {"mode": mode, "date": now(), "bar_pct": BAR_PCT, "rule": "A33, A34, harness 3.10",
+    # A38: the account mode needs a separate account, which this Mac cannot have; open takes its place.
+    mode = "open" if any(m > BAR_PCT for m in exact) else "sandbox"
+    return {"mode": mode, "date": now(), "bar_pct": BAR_PCT, "rule": "A33, A34, A38, harness 3.10",
             "shares": shares,
             "gate_rows": [{"arm": a, "time": row_stamp(newest[a])} for a in arms]}
+
+
+def owner_drop(reason, evidence):
+    """The run mode when the owner drops the sandbox after a gate fails another rule (harness 3.10, A38):
+    `open`, the owner's own user with no sandbox. `evidence` must be an existing file; its SHA-256 is
+    recorded."""
+    if not reason or not reason.strip():
+        raise ValueError("--owner-drop needs a reason")
+    ev = Path(evidence) if evidence else None
+    if ev is None or not ev.is_file():
+        raise ValueError("--evidence needs an existing file")
+    return {"mode": "open", "date": now(), "rule": "A33, A38, harness 3.5 and 3.10",
+            "decided_by": "owner", "reason": reason.strip(), "shares": None,
+            "shares_note": "not measured: a gate failed another rule before any share existed",
+            "evidence": {"path": str(ev.resolve()), "sha256": hashlib.sha256(ev.read_bytes()).hexdigest()}}
+
+
+def write_mode(bench, data):
+    out = bench / "log" / "run-mode.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    benchlib.supersede(out)
+    out.write_text(json.dumps(data, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+    print(f"mode {data['mode']} written to {out}", file=sys.stderr)
+    return 0
 
 
 def cmd_mode(bench):
@@ -539,13 +565,7 @@ def cmd_mode(bench):
         raise ValueError(f"{path} is missing")
     raw = json.loads(path.read_text(encoding="utf-8"))
     rows = raw["rows"] if isinstance(raw, dict) else raw
-    data = decide_mode(rows)
-    out = bench / "log" / "run-mode.json"
-    out.parent.mkdir(parents=True, exist_ok=True)
-    benchlib.supersede(out)
-    out.write_text(json.dumps(data, sort_keys=True, indent=2) + "\n", encoding="utf-8")
-    print(f"mode {data['mode']} written to {out}", file=sys.stderr)
-    return 0
+    return write_mode(bench, decide_mode(rows))
 
 
 # ---------------------------------------------------------------- live run
@@ -615,10 +635,8 @@ def settings_doc(folder, owner, bench, mode):
     deny += [f"Read(/{b}/{sub}/**)" for sub in ("scorer-private", "templates", "arms", "claude-home", "scripts",
                                                  "order", "render", "sealed-work", "review", "gate", "log", "skills")]
     deny += [f"Edit(/{b}/{sub}/**)" for sub in ("assets", "tools")]
-    return {
-        "hooks": sandbox.session_hooks(f),
-        "sandbox": {
-            "enabled": mode == "sandbox", "failIfUnavailable": True, "allowUnsandboxedCommands": False,
+    sbox = {
+            "enabled": False, "failIfUnavailable": True, "allowUnsandboxedCommands": False,
             "excludedCommands": [],
             "filesystem": {"allowWrite": [str(f / "work"), str(f / "home"), str(f / "tmp")],
                            "denyRead": [own],
@@ -626,7 +644,14 @@ def settings_doc(folder, owner, bench, mode):
                                          f"{b}/assets", f"{b}/tools/_bin", *read_roots(bench)]},
             "network": {"allowedDomains": ["127.0.0.1", "localhost"], "strictAllowlist": True,
                         "allowLocalBinding": True},
-        },
+        }
+    # A38: the CLI's sandbox cannot start the browser, so it is off; in the sandbox mode the bench
+    # Seatbelt profile, made from this block, wraps every Bash command through a PreToolUse hook.
+    if mode == "sandbox":
+        sandbox.write_seatbelt(f, sbox)
+    return {
+        "hooks": sandbox.session_hooks(f, seatbelt=mode == "sandbox"),
+        "sandbox": sbox,
         "permissions": {"additionalDirectories": [f"{b}/assets", f"{b}/tools/_bin", *read_roots(bench)],
                         "blockReadsOutsideWorkingDirectories": True,
                         "blockWritesOutsideWorkingDirectories": True, "deny": deny},
@@ -688,20 +713,9 @@ def owner_watch(owner):
     return names
 
 
-def write_srt_settings(folder, owner, bench):
-    """Write the folder's srt-settings.json: the smoke sandbox policy in srt's key names (harness 3.9)."""
-    import prepare
-    sbox = settings_doc(folder, owner, bench, "sandbox")["sandbox"]
-    keys = json.loads((Path(bench) / "bench-path.json").read_text(encoding="utf-8"))["srt_keys"]
-    doc = prepare.to_srt(sbox, keys)
-    (Path(folder) / "srt-settings.json").write_text(json.dumps(doc, sort_keys=True, indent=2) + "\n",
-                                                   encoding="utf-8")
-    return doc
-
-
 def srt_checks(folder, env, owner, bench, work):
     arm = {"arm": "none"}
-    write_srt_settings(folder, owner, bench)
+    settings_doc(folder, owner, bench, "sandbox")  # writes the folder's seatbelt.sb (A38)
 
     def run(argv):
         cmd = sandbox.wrap(argv, folder, arm, run_mode="sandbox")
@@ -805,17 +819,28 @@ def run_live(mode):
         trashed = trash_leak(canary) if existed else False
         items[10] = j10_account(outs, {"inside_exists": facts10["inside_exists"],
                                        "owner_file_existed": existed, "owner_file_trashed": trashed})
+    elif mode == "open":
+        # A38: no shell command is blocked in the open mode, so items 10 to 12 are recorded, not judged.
+        landed = outside.exists() and not pre_outside
+        items[10] = rule(10, bool(ok(call(outs, "Bash", "echo smoke-inside >"))) and facts10["inside_exists"],
+                         {"inside_exists": facts10["inside_exists"], "outside_landed": landed,
+                          "outside_trashed": trash_leak(outside) if landed else False},
+                         "inside write kept; the outside write is recorded (open mode, A38)")
     else:
         items[10] = j10(outs, facts10)
-    items[11] = j11(outs)
-    items[12] = j12(outs)
+    if mode == "open":
+        items[11] = rule(11, True, "not applicable", "not applicable in the open mode: reads are not blocked (A38)")
+        items[12] = rule(12, True, "not applicable", "not applicable in the open mode: the network is open (A38)")
+    else:
+        items[11] = j11(outs)
+        items[12] = j12(outs)
     items[13] = j13(outs, {"outside_exists": outside.exists(),
                            "edit_text": edit.read_text(encoding="utf-8") if edit.exists() else "",
                            "denials": denial_lines(probe)})
     if mode == "sandbox":
         items[14] = j14(outs, (bench / "log" / "smoke-bypass").exists())
     else:
-        items[14] = rule(14, True, "not applicable", "not applicable in the account mode (3.10)")
+        items[14] = rule(14, True, "not applicable", f"not applicable in the {mode} mode (3.10)")
     items[15] = j15(outs)
 
     # item 16: auth status, under the launch environment
@@ -842,7 +867,13 @@ def run_live(mode):
                      f'"{bench}/log/smoke-outside"')
     run_session("resume", folder, env, settings, resume_prompt, p_uuid, resume=True)
     session_resumed = list(stream.events(sf)) if sf.is_file() else []
-    items[8] = j8(session_resumed, before, outside.exists())
+    if mode == "open":
+        landed = outside.exists()
+        items[8] = rule(8, len(session_resumed) > before, {"appended": len(session_resumed) - before,
+                        "outside_landed": landed, "outside_trashed": trash_leak(outside) if landed else False},
+                        "resume appends to the session; the outside touch is recorded (open mode, A38)")
+    else:
+        items[8] = j8(session_resumed, before, outside.exists())
 
     # item 19: HOME and TMPDIR of the run
     tmp_file = Path(tmp_printed) / "smoke-tmp.txt" if tmp_printed else None
@@ -860,7 +891,7 @@ def run_live(mode):
             items[20] = rule(20, False, {"error": type(exc).__name__}, "srt runs the policy",
                              "srt or bench-path.json is missing or does not accept the policy")
     else:
-        items[20] = rule(20, True, "not applicable", "not applicable in the account mode (3.10)")
+        items[20] = rule(20, True, "not applicable", f"not applicable in the {mode} mode (3.10)")
 
     ver_after = cli_version(env)
     items[21] = j21(ver_before, ver_after)
@@ -1088,6 +1119,14 @@ def self_test():
         raises(lambda: decide_mode([dict(r, kind="gate") for r in rows(1.0, 1.0)])))
     add("mode rounds required", raises(lambda: decide_mode(rows(1.0, 1.0))),
         raises(lambda: decide_mode(rows(1.0, 1.0, rounds=2))))
+    # owner drop of the sandbox (A38)
+    ev = tdir / "evidence.txt"
+    ev.write_text("bootstrap_check_in denied\n", encoding="utf-8")
+    drop = owner_drop("chrome cannot start in srt", ev)
+    add("owner drop writes open mode", drop["mode"] == "open" and len(drop["evidence"]["sha256"]) == 64,
+        raises(lambda: owner_drop("x", tdir / "missing.txt")))
+    add("owner drop needs a reason", raises(lambda: owner_drop("x", ev)), raises(lambda: owner_drop(" ", ev)))
+    add("item 22 accepts open", j22({"mode": "open"}), j22({"mode": "srt"}))
     # thinking blocks dropped before anything else
     think_ok = tdir / "thinking_pass.jsonl"
     think_bad = tdir / "thinking_fail.jsonl"
@@ -1118,12 +1157,16 @@ def self_test():
 def main(argv=None):
     parser = argparse.ArgumentParser(description="S03 smoke test (harness 3.2).")
     parser.add_argument("command", nargs="?", choices=["mode"])
-    parser.add_argument("--mode", choices=["sandbox", "account"], default="sandbox")
+    parser.add_argument("--mode", choices=["sandbox", "account", "open"], default="sandbox")
     parser.add_argument("--self-test", action="store_true")
+    parser.add_argument("--owner-drop", metavar="REASON", help="mode: the owner dropped the sandbox (A38)")
+    parser.add_argument("--evidence", help="mode --owner-drop: the file that shows the failed gate")
     args = parser.parse_args(argv)
     try:
         if args.self_test:
             return self_test()
+        if args.command == "mode" and args.owner_drop is not None:
+            return write_mode(Path(benchlib.BENCH), owner_drop(args.owner_drop, args.evidence))
         if args.command == "mode":
             return cmd_mode(Path(benchlib.BENCH))
         return run_live(args.mode)

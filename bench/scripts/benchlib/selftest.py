@@ -725,8 +725,17 @@ def check_sandbox():
     def f_wrap():
         argv = ["tool", "render"]
         with _bench_at(root):
+            profile = Path(folder) / "seatbelt.sb"
+            profile.unlink(missing_ok=True)
+            try:
+                sandbox.wrap(argv, folder, ARM, run_mode="sandbox")
+                return False  # a missing profile must refuse (A38)
+            except FileNotFoundError:
+                pass
+            Path(folder).mkdir(parents=True, exist_ok=True)
+            profile.write_text("(version 1)\n(allow default)\n", encoding="utf-8")
             wrapped = sandbox.wrap(argv, folder, ARM, run_mode="sandbox")
-        return wrapped[:2] == ["srt", "--settings"] and wrapped[-2:] == argv
+        return wrapped[:2] == ["sandbox-exec", "-f"] and wrapped[-2:] == argv
 
     rule("sandbox.wrap", p_wrap, f_wrap)
 

@@ -40,7 +40,7 @@ NOISE_MIN = 1
 K4_CLASSES = ("identical", "noise")
 RANK = {"identical": 0, "noise": 1, "differs": 2, "leak": 3, "missing": 4}
 S4_MAX = 2
-STORED_MODE = {"sandbox": "srt", "account": "account"}
+STORED_MODE = {"sandbox": "srt", "account": "account", "open": "open"}
 PREPARE = Path(__file__).resolve().parent / "prepare.py"
 TESTDATA = Path(__file__).resolve().parent / "testdata" / "S18"
 

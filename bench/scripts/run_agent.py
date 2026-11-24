@@ -800,7 +800,7 @@ def _run_locked(bench, run_id, ids, row, arm, smoke, mode, run_dir, gate, gate_c
     current, why = gate_check(bench, arm["arm"])
     if not current:
         raise Stop(EXIT_BAD_INPUT, f"the GPU gate of {arm['arm']} is not current (gate_gpu.py status): {why}")
-    if mode == "account":
+    if mode in sandbox.UNSANDBOXED:
         lock_folders(bench, [bench / name for name in ACCOUNT_LOCKS])
     try:
         machine_state = gate()
@@ -910,6 +910,11 @@ def _run_locked(bench, run_id, ids, row, arm, smoke, mode, run_dir, gate, gate_c
         if counted and void is None:
             void = "other"
             outside_void = True
+    elif mode == "open":
+        # A38: the owner's home is not snapshotted (too large); the locks of step 7 still hold.
+        lock_folders(bench, [run_dir / "work", run_dir / "home", run_dir / "tmp"])
+        run["outside_changes"] = {"count": None, "counted": None,
+                                  "file": None, "note": "open mode: writes outside $BENCH are not checked (A38)"}
     evidence = void_evidence(void, final, obs, rc, bad, session_ok) if void else None
     if outside_void:
         evidence = f"{run['outside_changes']['counted']} path(s) outside the run's folders changed (outside-changes.json)"
@@ -1067,7 +1072,8 @@ def _world(root, scenarios_rows):
         "for name in ('home', 'tmp'):\n    (run / name).mkdir(exist_ok=True)\n"
         f"sys.path.insert(0, {str(Path(__file__).resolve().parent)!r})\n"
         "from benchlib import sandbox\n"
-        "(run / 'settings.json').write_text(json.dumps({'hooks': sandbox.session_hooks(run)}) + '\\n', encoding='utf-8')\n",
+        "(run / 'settings.json').write_text(json.dumps({'hooks': sandbox.session_hooks(run, seatbelt=True)}) + '\\n', encoding='utf-8')\n"
+        "(run / 'seatbelt.sb').write_text('(version 1)\\n(allow default)\\n', encoding='utf-8')\n",
         encoding="utf-8")
     arm = {"arm": "fake", "version": "0.1", "commit": "abc", "lockfile_sha256": "00",
            "runtimes": {"node": "22"}, "env": {"DO_NOT_TRACK": "1", "FAKE_CACHE": "{RUN}/home/cache"},

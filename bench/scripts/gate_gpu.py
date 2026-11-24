@@ -229,10 +229,10 @@ def rules(legs, arm, mode, orders=None):
     orders = orders or {}
     out = []
     expects_out = mode == "sandbox" and name != KIN
-    na = "not applicable (account mode)" if mode == "account" else "not measured (srt leg only)"
+    na = f"not applicable ({mode} mode)" if mode in sandbox.UNSANDBOXED else "not measured (srt leg only)"
 
     def inside_of(rl):
-        return ["account"] if mode == "account" else [n for n in INSIDE_LEGS if n in rl]
+        return [mode] if mode in sandbox.UNSANDBOXED else [n for n in INSIDE_LEGS if n in rl]
 
     got, bad = [], []
     for rl in rounds.values():
@@ -243,7 +243,7 @@ def rules(legs, arm, mode, orders=None):
                     "every string names Metal or Apple M and none names a software renderer",
                     f"not passing: {bad}" if bad else ("no renderer string" if not got else "")))
 
-    if mode == "account" or name == KIN:
+    if mode in sandbox.UNSANDBOXED or name == KIN:
         out.append(rule("G-b", True, None, "inside equals outside", na))
     elif any("outside" not in rl for rl in rounds.values()):
         out.append(rule("G-b", False, None, "inside equals outside", "a round has no outside leg"))
@@ -267,13 +267,13 @@ def rules(legs, arm, mode, orders=None):
             if expects_out:
                 if not have_out or rl["outside"]["file"] is None or f is None or f != rl["outside"]["file"]:
                     c_ok = False
-    c_detail = "" if expects_out or mode == "account" else "srt-only arm: no outside file to compare"
-    if mode == "account":
-        c_detail = "account mode: no outside leg, so only finished and the file's probe are checked"
+    c_detail = "" if expects_out or mode in sandbox.UNSANDBOXED else "srt-only arm: no outside file to compare"
+    if mode in sandbox.UNSANDBOXED:
+        c_detail = f"{mode} mode: no outside leg, so only finished and the file's probe are checked"
     out.append(rule("G-c", c_ok, c_meas if len(rounds) > 1 else c_meas.get("r1", {}),
                     "render finished and file frames and size equal outside", c_detail))
 
-    if mode == "account" or name == KIN:
+    if mode in sandbox.UNSANDBOXED or name == KIN:
         out.append(rule("G-d", True, None, f"inside at most {BAR_PCT:g}% of outside", na))
     elif any("outside" not in rl for rl in rounds.values()):
         out.append(rule("G-d", False, None, f"inside at most {BAR_PCT:g}% of outside", "a round has no outside leg"))
@@ -298,8 +298,8 @@ def rules(legs, arm, mode, orders=None):
                 ok = False
         out.append(rule("G-d", ok, measured, f"inside at most {BAR_PCT:g}% of outside, median of the rounds"))
 
-    if mode == "account":
-        out.append(rule("G-e", True, None, "no denial line in gate.sh output", "not applicable (account mode)"))
+    if mode in sandbox.UNSANDBOXED:
+        out.append(rule("G-e", True, None, "no denial line in gate.sh output", f"not applicable ({mode} mode)"))
     else:
         den = {}
         for rn, rl in rounds.items():
@@ -312,7 +312,7 @@ def rules(legs, arm, mode, orders=None):
 
 def shares_of(legs, arm, mode):
     """Whole-number share of each sandboxed leg: the median of its round shares, rounded half up."""
-    if mode == "account" or arm["arm"] == KIN:
+    if mode in sandbox.UNSANDBOXED or arm["arm"] == KIN:
         return {}
     gd = next(r for r in rules(legs, arm, mode) if r["rule"] == "G-d")
     out = {}
@@ -476,17 +476,17 @@ def cmd_gate(arm_name, mode, kind="gate"):
             orders[rn] = order
             rdir = gate_root / rn
             sources = {}
-            if mode == "account":
+            if mode in sandbox.UNSANDBOXED:
                 folder = run / rn
                 _clone(bench, arm_name, arm, template, folder, probe_html, "run")
                 settings = settings or folder / "settings.json"
-                before = snapshot(account_roots())
-                _gate(rdir / "account.machine.json")
+                before = snapshot(account_roots()) if mode in sandbox.UNSANDBOXED else {}
+                _gate(rdir / f"{mode}.machine.json")
                 run_gate_sh(["sh", "gate.sh"], folder / "work", sandbox.env(arm, folder))
-                keep_gate_out(folder / "work", rdir / "account")
-                after = snapshot(account_roots())
+                keep_gate_out(folder / "work", rdir / mode)
+                after = snapshot(account_roots()) if mode in sandbox.UNSANDBOXED else {}
                 account_files += sorted(p for p in set(before) | set(after) if before.get(p) != after.get(p))
-                sources["account"] = (folder / "work", None)
+                sources[mode] = (folder / "work", None)
             else:
                 steps = []
                 outside = rdir / "clone-outside"
@@ -712,7 +712,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description="S23 GPU gate (harness 3.5, 3.10).")
     parser.add_argument("command", nargs="?", choices=["run", "mode", "status"])
     parser.add_argument("arm", nargs="?")
-    parser.add_argument("--mode", choices=["sandbox", "account"], default="sandbox")
+    parser.add_argument("--mode", choices=["sandbox", "account", "open"], default="sandbox")
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args(argv)
     try:
