@@ -291,7 +291,15 @@ def policy(folder, arm, phase, mode, srt):
         deny += [f"Read(/{b}/{p}/{o}/**)" for p in SETUP_OWN_READ for o in others]
     else:
         deny += [f"Read(/{b}/{p}/**)" for p in DENY_BENCH_READ]
-    deny += [f"Edit(/{b}/{p}/**)" for p in DENY_BENCH_EDIT]
+    if phase == "setup":
+        # The CLI turns Edit denies into sandbox write denies, which win over allowWrite: setup writes
+        # its own tools/<arm>/ (3.4), so only the other entries of tools/ are denied.
+        tools = bench() / "tools"
+        entries = sorted({x.name for x in tools.iterdir() if x.is_dir()} | set(others)) if tools.is_dir() else others
+        deny += [f"Edit(/{b}/{p}/**)" for p in DENY_BENCH_EDIT if p != "tools"]
+        deny += [f"Edit(/{b}/tools/{t}/**)" for t in entries if t != arm]
+    else:
+        deny += [f"Edit(/{b}/{p}/**)" for p in DENY_BENCH_EDIT]
     deny += [f"Read(/{b}/tools/{o}/**)" for o in others]
     sbox = {
         "allowUnsandboxedCommands": False,
@@ -824,7 +832,9 @@ def check_setup_stop():
                     and f"{b}/skills/movas" in data["sandbox"]["filesystem"]["allowRead"]
                     and f"Read(/{b}/templates/**)" not in deny and f"Read(/{b}/skills/**)" not in deny
                     and f"Read(/{b}/templates/remotion/**)" in deny and f"Read(/{b}/skills/remotion/**)" in deny
-                    and f"Read(/{b}/templates/**)" in run_deny and f"Read(/{b}/skills/**)" in run_deny)
+                    and f"Read(/{b}/templates/**)" in run_deny and f"Read(/{b}/skills/**)" in run_deny
+                    and f"Edit(/{b}/tools/**)" not in deny and f"Edit(/{b}/tools/movas/**)" not in deny
+                    and f"Edit(/{b}/tools/remotion/**)" in deny and f"Edit(/{b}/tools/**)" in run_deny)
         except Stop:
             good = False
     with fresh_bench() as root:
