@@ -381,8 +381,13 @@ def template_rules(arm, kind, arm_json, tpl):
     docs = docs_entries(tpl, arm_json.get("docs_globs", []))
     got = tree_hash(docs) if docs else None
     want = arm_json.get("skill_sha256")
-    rules.append(rule("1.4-4", bool(docs) and got == want, got, want,
-                      "the tool's docs or skill match the arm JSON hash"))
+    if not arm_json.get("docs_globs") and not want:
+        # An arm whose docs live only in its install (A20) names no docs glob and no hash.
+        rules.append(rule("1.4-4", not docs, got, None,
+                          "the arm keeps no docs or skill in the template (A20)"))
+    else:
+        rules.append(rule("1.4-4", bool(docs) and got == want, got, want,
+                          "the tool's docs or skill match the arm JSON hash"))
     bad = []
     for name in (".claude/settings.json", ".claude/settings.local.json"):
         p = tpl / name
@@ -405,6 +410,9 @@ def template_rules(arm, kind, arm_json, tpl):
     snap = bench() / "skills" / arm / commit if commit else None
     got_skills = tree_hash(walk_entries(tpl / ".claude" / "skills")[0])
     want_skills = tree_hash(walk_entries(snap)[0]) if snap is not None and snap.is_dir() else None
+    sk = arm_json.get("skills", {})
+    if not (commit or sk.get("repo") or sk.get("from_package")):
+        want_skills = tree_hash([])  # an arm with no skills: .claude/skills is absent or empty
     rules.append(rule("1.4-4", want_skills is not None and got_skills == want_skills, got_skills, want_skills,
                       ".claude/skills equals the arm's snapshot"))
     if kind == "empty":
@@ -712,6 +720,26 @@ def mut_docs(root):
     (root / "templates" / "movas" / "empty" / "docs" / "SKILL.md").write_text("changed\n", encoding="utf-8")
 
 
+def mut_no_docs_arm(root):
+    """An arm that keeps no docs and no skills in its template (A20)."""
+    tpl = root / "templates" / "movas" / "empty"
+    shutil.rmtree(tpl / "docs", ignore_errors=True)
+    shutil.rmtree(tpl / ".claude" / "skills", ignore_errors=True)
+    p = root / "arms" / "movas.json"
+    arm = json.loads(p.read_text(encoding="utf-8"))
+    arm["docs_globs"], arm["skill_sha256"] = [], ""
+    arm["skills"] = {"repo": "", "commit": "", "path": "", "from_package": "", "tree_sha256": ""}
+    write_json(p, arm)
+
+
+def mut_no_docs_arm_stray(root):
+    """The same arm, with a stray skill file in the template."""
+    mut_no_docs_arm(root)
+    stray = root / "templates" / "movas" / "empty" / ".claude" / "skills" / "x" / "SKILL.md"
+    stray.parent.mkdir(parents=True, exist_ok=True)
+    stray.write_text("stray\n", encoding="utf-8")
+
+
 def mut_hooks(root):
     write_json(root / "templates" / "movas" / "empty" / ".claude" / "settings.json",
                {"hooks": {"PreToolUse": []}, "permissions": {}})
@@ -987,6 +1015,12 @@ def selftest():
                                                                      template_case(mut_film, "empty", 2) is False)),
         ("1.4-4", "template docs hash", lambda: (template_case(None, "empty", 3) is True,
                                                  template_case(mut_docs, "empty", 3) is False)),
+        ("1.4-4", "arm with no docs in the template (A20)",
+         lambda: (template_case(mut_no_docs_arm, "empty", 3) is True,
+                  template_case(mut_docs, "empty", 3) is False)),
+        ("1.4-4", "arm with no skills: .claude/skills must be absent or empty",
+         lambda: (template_case(mut_no_docs_arm, "empty", 5) is True,
+                  template_case(mut_no_docs_arm_stray, "empty", 5) is False)),
         ("1.4-4", "project settings hooks and env", lambda: (template_case(None, "empty", 4) is True,
                                                              template_case(mut_hooks, "empty", 4) is False)),
         ("1.4-4", "template skills equal snapshot", lambda: (template_case(None, "empty", 5) is True,
