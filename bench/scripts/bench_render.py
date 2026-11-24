@@ -43,7 +43,7 @@ import benchlib
 from benchlib import lock, machine, media, ocr, record, sandbox, spec, vis
 
 CAP_SECONDS = 30 * 60
-WATCH_SECONDS = 5
+WATCH_SECONDS = 2  # rubric A37: foreign CPU every 2 s during a render
 CELLS = ("G1", "G1d", "G2", "G3", "G4", "G5")
 A13_CELLS = ("G3", "G4", "G5")
 PATCH_FOR = {"G3": "N1", "G4": "N3"}
@@ -330,11 +330,12 @@ def own_pids(render_pid: int) -> set:
 
 
 class Watch:
-    """Checks AC power and competing busy processes while one render runs, and records the load.
+    """Checks AC power and competing busy processes while one render runs, and records the
+    load and the foreign CPU (rubric A37).
 
-    Load does not fail a render here, because the render loads the machine itself. The load
-    test is the machine gate, which runs before each render. Each check appends
-    `[seconds since start, load1]` to `trace`.
+    Each check appends `[seconds since start, load1, foreign cores]` to `trace`. At `stop()`,
+    a mean foreign CPU above `machine.FOREIGN_LIMIT_CORES` adds a failure, so the round is
+    void and redone whole. `foreign_mean` keeps that mean.
     """
 
     def __init__(self, pid: int, period: float):
@@ -342,6 +343,8 @@ class Watch:
         self.period = period
         self.failures: list = []
         self.trace: list = []
+        self.meter = machine.ForeignCPU(roots=(pid,))
+        self.foreign_mean = None
         self._t0 = time.monotonic()
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._loop, daemon=True)
@@ -352,6 +355,12 @@ class Watch:
     def stop(self) -> None:
         self._stop.set()
         self._thread.join()
+        self.meter.sample()
+        mean = self.meter.mean()
+        self.foreign_mean = None if mean is None else round(mean, 3)
+        if machine.foreign_over(self.meter):
+            self.failures.append(f"{now_iso()}: foreign CPU {mean:.2f} cores over the render, "
+                                 f"above {machine.FOREIGN_LIMIT_CORES} (rubric A37)")
 
     def _loop(self) -> None:
         while True:
@@ -360,7 +369,9 @@ class Watch:
                 return
 
     def check(self) -> None:
-        self.trace.append([round(time.monotonic() - self._t0, 1), round(os.getloadavg()[0], 3)])
+        cores = self.meter.sample()
+        self.trace.append([round(time.monotonic() - self._t0, 1), round(os.getloadavg()[0], 3),
+                           None if cores is None else round(cores, 3)])
         reasons = []
         if not ac_power():
             reasons.append("not on AC power")
@@ -409,6 +420,7 @@ def timed_run(argv, cwd: Path, env: dict, folder: Path, cap: float, period: floa
                                if files["time"].is_file() else "")
     return {"exit_code": code, "wall_s": round(wall, 3), "capped": capped,
             "start": started, "end": now_iso(), "gate_failures": watch.failures,
+            "foreign_mean_cores": watch.foreign_mean,
             "user_s": cpu["user_s"], "sys_s": cpu["sys_s"], "max_rss_bytes": cpu["max_rss_bytes"],
             "time_scope": "/usr/bin/time -l: the render process and the descendants it waited for",
             "trace": watch.trace, **{f"{k}_file": p.name for k, p in files.items()}}

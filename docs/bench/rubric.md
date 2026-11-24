@@ -930,3 +930,14 @@ Reason: owner ruling of 2026-11-23. The benchmark Mac (11 cores) idles at a load
 Remotion is pinned at 4.0.545, the version its audit read, and may be set up from 2026-11-23, when that release is 5 days old. The 7-day rule of A27 stays for every other arm. `arms.md` records Remotion's setup date and the age of its pin, as for any arm.
 
 Reason: owner ruling of 2026-11-23. Remotion is an established project with a steady release record, and the 7 days guard mostly against a new or thinly maintained package. Setting Remotion up now lets the GPU gates of movas and Remotion, and with them the run mode of A33, go ahead.
+
+### A37. 2026-11-23. Foreign CPU replaces the load limit (2.2 rule on load, section 8 rule on the machine, A35)
+
+The load-average limit of A35 is withdrawn. The machine rule reads instead:
+
+- Before each agent run and each render, the driver waits until the CPU used by processes outside the benchmark stayed at or under 4 cores, averaged over the last 30 s. CPU used is the sum of the CPU-time deltas of every process, minus the processes of the benchmark itself.
+- During each render, the driver samples the same quantity every 2 s. A render whose mean foreign CPU exceeds 4 cores is redone, and the void render stays in the log.
+- Every render records its wall time and the user and system CPU time of its whole process tree. The report prints the CPU time beside each wall time. Wall time stays the measure of the claims.
+- Mains power and the rule of no other agent or render on the machine are unchanged. Agent runs record the foreign-CPU trace and are not redone for it, because model output is most of their wall time.
+
+Reason: owner ruling of 2026-11-23, after a calibration (`bench/log/calib-load-20261123.csv`). The 1-minute load average measures the wrong thing: during a render it reads 8 to 18 from the render's own threads, so it cannot tell foreign work from the benchmark's. On the full benchmark film at the movas pin, outside any sandbox, two renders per setting: 4 busy foreign threads added 4% to the master wall time (39.9 s to 41.4 s) and 3% to the preview (15.6 s to 16.2 s); 8 added 23% (48.9 s) and 10% (17.1 s). The master's user CPU time stayed within 210 to 217 s at every setting, and the preview's within 22 to 25 s. Two renders at the same setting differed by up to 11% in wall time (41.9 s and 37.9 s) with no foreign load, so 4 cores holds the foreign effect near that noise floor.

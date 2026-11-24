@@ -282,10 +282,9 @@ def do_render(ctx, cell: str, tag: str, folder: Path, argv: list, raw_path) -> d
     log(f"rendering {tag}")
     with lock.held(Path(benchlib.BENCH) / "log" / "busy.lock"):
         try:
-            state = ctx["gate"]()
+            rec = machine.gated_run(wrapped, work, env, folder, name=f"render-{cell}", gate_fn=ctx["gate"])
         except machine.DiskLow as exc:
             raise BadInput(f"disk gate: {exc}") from exc
-        rec = machine.timed_run(wrapped, work, env, folder, name=f"render-{cell}", start_state=state)
     produced = work / "out" / "master.mp4"
     output = produced if produced.is_file() else None
     row = {

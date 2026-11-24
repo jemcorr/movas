@@ -815,42 +815,42 @@ def check_sandbox():
 
     rule("machine.state", p_state, f_state)
 
-    def p_gate():
-        saved = (machine.QUIET_SECONDS, machine.SAMPLE_SECONDS, machine._on_ac,
-                 machine._busy_outside, os.getloadavg, time.sleep)
+    def _gate_with(snapshot, sleep):
+        names = ("FOREIGN_WINDOW_SECONDS", "SAMPLE_SECONDS", "_on_ac", "_busy_outside", "cpu_snapshot")
+        saved = [getattr(machine, n) for n in names] + [time.sleep]
         try:
-            machine.QUIET_SECONDS, machine.SAMPLE_SECONDS = 0, 0
+            machine.FOREIGN_WINDOW_SECONDS, machine.SAMPLE_SECONDS = 0, 0
             machine._on_ac = lambda: True
             machine._busy_outside = lambda: []
-            os.getloadavg = lambda: (0.5, 0.5, 0.5)
-            return isinstance(machine.gate(), dict)
+            machine.cpu_snapshot = snapshot
+            time.sleep = sleep
+            return machine.gate()
         finally:
-            (machine.QUIET_SECONDS, machine.SAMPLE_SECONDS, machine._on_ac,
-             machine._busy_outside, os.getloadavg, time.sleep) = saved
+            for n, v in zip(names, saved):
+                setattr(machine, n, v)
+            time.sleep = saved[-1]
+
+    def p_gate():
+        # A foreign process that uses no CPU: the gate passes (rubric A37).
+        return isinstance(_gate_with(lambda: {999999: (1, 5.0)}, lambda _s: None), dict)
 
     def f_gate():
-        saved = (machine.QUIET_SECONDS, machine.SAMPLE_SECONDS, machine._on_ac,
-                 machine._busy_outside, os.getloadavg, time.sleep)
-        calls = {"n": 0}
+        # A foreign process that gains 1000 CPU seconds per sample: the gate keeps waiting.
+        calls = {"n": 0, "cpu": 0.0}
+
+        def snap():
+            calls["cpu"] += 1000.0
+            return {999999: (1, calls["cpu"])}
 
         def stop(_s):
             calls["n"] += 1
             if calls["n"] > 3:
                 raise RuntimeError("still waiting")
         try:
-            machine.QUIET_SECONDS, machine.SAMPLE_SECONDS = 0, 0
-            machine._on_ac = lambda: True
-            machine._busy_outside = lambda: []
-            os.getloadavg = lambda: (5.0, 5.0, 5.0)
-            time.sleep = stop
-            try:
-                machine.gate()
-            except RuntimeError:
-                return True
-            return False
-        finally:
-            (machine.QUIET_SECONDS, machine.SAMPLE_SECONDS, machine._on_ac,
-             machine._busy_outside, os.getloadavg, time.sleep) = saved
+            _gate_with(snap, stop)
+        except RuntimeError:
+            return True
+        return False
 
     rule("machine.gate", p_gate, f_gate)
 

@@ -712,9 +712,8 @@ def make(arm_name, plant, film):
     env = tool_env(arm, render_dir)
     cmd = sandbox.wrap(render_argv(arm), render_dir, arm, run_mode=run_mode())
     with lock.held(Path(benchlib.BENCH) / "log" / "busy.lock"):
-        gate = machine.gate()
         log(f"rendering {plant} in {render_dir / 'work'}")
-        rec = machine.timed_run(cmd, render_dir / "work", env, att, name="render", start_state=gate)
+        rec = machine.gated_run(cmd, render_dir / "work", env, att, name="render")
     result = {"arm": arm_name, "plant": plant, "attempt": att.name, "patch": str(patch),
               "start": rec.get("start"), "end": rec.get("end"), "wall_s": rec.get("wall_s"),
               "exit_code": rec.get("exit_code"), "render": rec, "master": None}
@@ -746,8 +745,7 @@ def render_scene_alone(arm, arm_name, tree, pdir, first, last):
     cmd = sandbox.wrap(command_tokens(text, "render.scene_alone") + shlex.split(arm["render"].get("nocache_flag", "")),
                        out / "folder", arm, run_mode=run_mode())
     with lock.held(Path(benchlib.BENCH) / "log" / "busy.lock"):
-        gate = machine.gate()
-        rec = machine.timed_run(cmd, out / "folder" / "work", env, out, name="render", start_state=gate)
+        rec = machine.gated_run(cmd, out / "folder" / "work", env, out, name="render")
     write_json(out / "render.json", rec)
     if rec.get("exit_code") != 0:
         raise Internal(f"scene-alone render exited {rec.get('exit_code')}; see {out / 'render.stderr.log'}")

@@ -359,8 +359,7 @@ def render(arm, arm_json_name, args, label, which, out_name, nocache):
     env = sandbox.env(arm, folder)
     work = folder / "work"
     with lock.held(LOCK):
-        gate = machine.gate()
-        rec = machine.timed_run(argv, work, env, folder, name="render", start_state=gate)
+        rec = machine.gated_run(argv, work, env, folder, name="render")
     write_json(folder / "render.json", rec)
     produced = work / "out" / out_name
     ok = rec["exit_code"] == 0 and produced.is_file()

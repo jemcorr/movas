@@ -735,7 +735,7 @@ Common steps for every agent run (blocks A, C, D, E, F, J) are in `harness.md`, 
 ### Block G: render speed
 
 - No agent. S15 runs it. Five rounds per cell. A round renders every arm once, one render at a time, in an order that rotates by one place per round. Cap: 30 minutes per render.
-- Before each render: load average under 4.0 for the last minute (rubric A35), mains power, no other render or agent. A round that breaks this is redone whole and stays in the log.
+- Before each render: foreign CPU (CPU used by processes outside the benchmark) at or under 4 cores averaged over the last 30 s (rubric A37), mains power, no other render or agent. During each render, foreign CPU is sampled every 2 s; a render whose mean is above 4 cores is void, is redone, and stays in the log. A round that breaks this is redone whole. Each render records its wall time and the user and system CPU time of its process tree.
 - Every render has audio on. Each timed render starts from a new clone of the state its cell needs, so that every round sees the same cache.
 
 | Cell | State cloned | Command |

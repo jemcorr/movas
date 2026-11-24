@@ -1,8 +1,17 @@
 """Machine gate, machine state and timed renders (harness section 4, step 5; 7.1, 7.2).
 
 Owner ruling 1 of the integration pass (2026-11-23): `claude` is not a busy
-process. Load average and the other busy processes still gate, and the
-driver's own ancestors stay excluded.
+process. The other busy processes still gate, and the driver's own ancestors
+stay excluded.
+
+Rubric A37 (2026-11-23): foreign CPU replaces the load limit. Foreign CPU is
+the sum of the CPU-time deltas of every process (`ps -A`), minus the driver's
+ancestors and its descendants, in cores. The gate waits until its mean over the
+last 30 s is at or under 4 cores; a timed render samples it every 2 s and is
+void when its mean exceeds 4 cores. The 1-minute load is still recorded.
+A process that starts and exits between two samples is not counted, and work a
+system daemon does for the benchmark (for example a first-launch code check)
+counts as foreign.
 """
 import datetime as _dt
 import hashlib
@@ -18,11 +27,13 @@ from pathlib import Path
 
 import benchlib
 
-LOAD_LIMIT = 4.0
-QUIET_SECONDS = 60
-SAMPLE_SECONDS = 5
+FOREIGN_LIMIT_CORES = 4.0
+FOREIGN_WINDOW_SECONDS = 30
+SAMPLE_SECONDS = 2
 DISK_FREE_MIN_GB = 30
-TRACE_SECONDS = 5
+TRACE_SECONDS = 2
+VOID_REDO_MAX = 5
+JUDGE_MIN_SECONDS = 1.0  # under this span, ps's 0.01 s CPU-time steps swamp the mean
 BUSY_PROCESSES = ("ffmpeg", "chrome-headless-shell", "Chromium", "deno", "cargo", "rustc")
 SYSCTL_HARDWARE = ("hw.model", "hw.ncpu", "hw.memsize", "machdep.cpu.brand_string")
 SYSCTL_SLEEP = ("kern.sleeptime", "kern.waketime")
@@ -80,6 +91,108 @@ def _version(name):
         return None
     lines = _text(VERSION_COMMANDS[name]).strip().splitlines()
     return lines[0] if lines else None
+
+
+def _cpu_seconds(text):
+    """Parse a `ps` time field ("M:SS.ss", "H:MM:SS", "D-HH:MM:SS") into seconds; None when it does not parse."""
+    days, _, clock = text.strip().rpartition("-")
+    try:
+        total = 0.0
+        for part in clock.split(":"):
+            total = total * 60 + float(part)
+        return total + (int(days) * 86400 if days else 0)
+    except ValueError:
+        return None
+
+
+def cpu_snapshot():
+    """Return {pid: (ppid, cumulative CPU seconds)} of every process, from `ps -A`."""
+    snap = {}
+    for line in _text(["ps", "-A", "-o", "pid=,ppid=,time="]).splitlines():
+        parts = line.split()
+        if len(parts) != 3 or not parts[0].isdigit() or not parts[1].isdigit():
+            continue
+        cpu = _cpu_seconds(parts[2])
+        if cpu is not None:
+            snap[int(parts[0])] = (int(parts[1]), cpu)
+    return snap
+
+
+def own_tree(snap, roots):
+    """The benchmark's pids in `snap`: this process and its ancestors (the operator, ruling 1),
+    and the descendants of this process and of each pid in `roots`."""
+    own = set()
+    pid = os.getpid()
+    while pid > 1 and pid not in own:
+        own.add(pid)
+        pid = snap.get(pid, (1, 0))[0]
+    children = {}
+    for child, (ppid, _cpu) in snap.items():
+        children.setdefault(ppid, []).append(child)
+    seen = set()
+    todo = [os.getpid(), *roots]
+    while todo:
+        pid = todo.pop()
+        if pid in seen:
+            continue
+        seen.add(pid)
+        own.add(pid)
+        todo.extend(children.get(pid, []))
+    return own
+
+
+class ForeignCPU:
+    """Samples foreign CPU (rubric A37): CPU-time deltas of processes outside the benchmark, in cores.
+
+    `sample()` takes a snapshot and returns the foreign cores over the interval since the
+    previous one (None on the first call). `samples` keeps `(monotonic time, interval
+    seconds, foreign CPU seconds)`. `mean(window)` is the foreign cores over the last
+    `window` seconds of samples (all of them when None), and `covered(window)` is how many
+    seconds of samples that mean rests on.
+    """
+
+    def __init__(self, roots=()):
+        self.roots = set(roots)
+        self.prev = None
+        self.prev_t = None
+        self.samples = []
+
+    def sample(self):
+        snap = cpu_snapshot()
+        now = time.monotonic()
+        own = own_tree(snap, self.roots)
+        cores = None
+        if self.prev is not None:
+            used = 0.0
+            for pid, (_ppid, cpu) in snap.items():
+                if pid in own:
+                    continue
+                before = self.prev.get(pid)
+                base = before[1] if before is not None and before[1] <= cpu else 0.0
+                used += cpu - base
+            dt = now - self.prev_t
+            if dt > 0:
+                self.samples.append((now, dt, used))
+                cores = used / dt
+        self.prev, self.prev_t = snap, now
+        return cores
+
+    def _window(self, window):
+        if window is None or not self.samples:
+            return self.samples
+        end = self.samples[-1][0]
+        return [s for s in self.samples if s[0] >= end - window]
+
+    def covered(self, window=None):
+        return sum(s[1] for s in self._window(window))
+
+    def mean(self, window=None):
+        rows = self._window(window)
+        span = sum(s[1] for s in rows)
+        return sum(s[2] for s in rows) / span if span > 0 else None
+
+    def reset(self):
+        self.samples = []
 
 
 class DiskLow(Exception):
@@ -150,40 +263,48 @@ def gate():
     """Wait until the machine is quiet, then return `state()` with `gate_samples`.
 
     First the disk gate: under `DISK_FREE_MIN_GB` free, it raises `DiskLow`
-    at once (space does not come back by waiting). Quiet means: the 1-minute
-    load average stayed under LOAD_LIMIT (4.0, rubric A35) for 60 s (sampled every 5 s), the power
-    source is AC, and no busy process runs outside this one. The wait has no
-    timeout. Progress goes to stderr. Every sample is returned in
-    `gate_samples` as `{t, load1, ac, busy, ok}`.
+    at once (space does not come back by waiting). Quiet means (rubric A37):
+    foreign CPU averaged over the last 30 s (sampled every 2 s) is at or under
+    4 cores, the power source is AC, and no busy process runs outside this one.
+    A sample that fails AC or the busy check starts the 30 s over. The wait has
+    no timeout. Progress goes to stderr. Every sample is returned in
+    `gate_samples` as `{t, foreign_cores, foreign_mean_30s, load1, ac, busy, ok}`.
     """
     disk_check()
-    quiet_since = None
+    meter = ForeignCPU()
+    meter.sample()
     samples = []
+    last_note = None
     while True:
-        load = os.getloadavg()[0]
+        time.sleep(SAMPLE_SECONDS)
+        cores = meter.sample()
         busy = _busy_outside()
         ac = _on_ac()
-        ok = load < LOAD_LIMIT and ac and not busy
-        samples.append({"t": now_iso(), "load1": round(load, 3), "ac": ac, "busy": busy, "ok": ok})
-        now = time.monotonic()
+        if busy or not ac:
+            meter.reset()
+        mean = meter.mean(FOREIGN_WINDOW_SECONDS)
+        full = meter.covered(FOREIGN_WINDOW_SECONDS) >= FOREIGN_WINDOW_SECONDS - SAMPLE_SECONDS / 2
+        ok = ac and not busy and full and mean is not None and mean <= FOREIGN_LIMIT_CORES
+        samples.append({"t": now_iso(), "foreign_cores": None if cores is None else round(cores, 3),
+                        "foreign_mean_30s": None if mean is None else round(mean, 3),
+                        "load1": round(os.getloadavg()[0], 3), "ac": ac, "busy": busy, "ok": ok})
         if ok:
-            if quiet_since is None:
-                quiet_since = now
-            if now - quiet_since >= QUIET_SECONDS:
-                out = state()
-                out["gate_samples"] = samples
-                return out
-        else:
-            quiet_since = None
+            out = state()
+            out["gate_samples"] = samples
+            out["foreign_mean_30s"] = round(mean, 3)
+            return out
+        if full or busy or not ac:
             reason = []
-            if load >= LOAD_LIMIT:
-                reason.append(f"load {load:.2f}")
-            if not _on_ac():
+            if mean is not None and mean > FOREIGN_LIMIT_CORES:
+                reason.append(f"foreign CPU {mean:.2f} cores over 30 s")
+            if not ac:
                 reason.append("not on AC power")
             if busy:
                 reason.append("busy: " + ", ".join(busy))
-            print("machine gate waits: " + "; ".join(reason), file=sys.stderr)
-        time.sleep(SAMPLE_SECONDS)
+            note = "; ".join(reason)
+            if note and note != last_note:
+                print("machine gate waits: " + note, file=sys.stderr)
+            last_note = note
 
 
 # ---------------------------------------------------------------- timed renders
@@ -216,12 +337,14 @@ def timed_run(argv, cwd, env, out_dir, name="render", start_state=None, timeout=
     `<name>.time.txt` (`/usr/bin/time -l` of the process tree it waits for),
     `<name>.machine-start.json` (`start_state`, normally the gate's return,
     else a fresh `state()`) and `<name>.machine-end.json`. While it runs, a
-    thread samples the 1-minute load every `TRACE_SECONDS`. A file that already
-    exists is never overwritten: the call raises `FileExistsError`.
+    thread samples the 1-minute load and the foreign CPU (rubric A37) every
+    `TRACE_SECONDS`. A file that already exists is never overwritten: the call
+    raises `FileExistsError`.
 
     The record: argv, start, end, wall_s, exit_code, user_s, sys_s,
-    max_rss_bytes, time_scope, trace ([[s since start, load1], ...]), and the
-    names of the five files.
+    max_rss_bytes, time_scope, trace ([[s since start, load1, foreign cores],
+    ...]), foreign_mean_cores, foreign_over (mean above `FOREIGN_LIMIT_CORES`:
+    the render is void), and the names of the five files.
     """
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
@@ -233,12 +356,16 @@ def timed_run(argv, cwd, env, out_dir, name="render", start_state=None, timeout=
             raise FileExistsError(f"{path} exists; a render record is never overwritten")
     _write_json(files["machine_start"], start_state if start_state is not None else state())
     trace, stop = [], threading.Event()
+    meter = ForeignCPU()
     t0 = time.monotonic()
 
     def sample():
-        while not stop.is_set():
-            trace.append([round(time.monotonic() - t0, 1), round(os.getloadavg()[0], 3)])
-            stop.wait(TRACE_SECONDS)
+        while True:
+            cores = meter.sample()
+            trace.append([round(time.monotonic() - t0, 1), round(os.getloadavg()[0], 3),
+                          None if cores is None else round(cores, 3)])
+            if stop.wait(TRACE_SECONDS):
+                return
 
     sampler = threading.Thread(target=sample, daemon=True)
     start = now_iso()
@@ -257,7 +384,9 @@ def timed_run(argv, cwd, env, out_dir, name="render", start_state=None, timeout=
     finally:
         stop.set()
         sampler.join()
+    meter.sample()
     wall = round(time.monotonic() - t0, 3)
+    mean = meter.mean()
     end = now_iso()
     _write_json(files["machine_end"], state())
     parsed = parse_time_l(files["time"].read_text(encoding="utf-8", errors="replace")
@@ -265,7 +394,48 @@ def timed_run(argv, cwd, env, out_dir, name="render", start_state=None, timeout=
     return {"argv": [str(a) for a in argv], "start": start, "end": end, "wall_s": wall,
             "exit_code": rc, "timed_out": rc is None, **parsed,
             "time_scope": "/usr/bin/time -l: the process and the descendants it waited for",
-            "trace": trace, **{key: path.name for key, path in files.items()}}
+            "trace": trace, "foreign_mean_cores": None if mean is None else round(mean, 3),
+            "foreign_over": foreign_over(meter),
+            **{key: path.name for key, path in files.items()}}
+
+
+def foreign_over(meter):
+    """True when a render's mean foreign CPU is above the limit (rubric A37). A render shorter
+    than `JUDGE_MIN_SECONDS` is not judged: `ps` counts CPU time in 0.01 s steps, so over a few
+    tenths of a second that rounding alone can read as several cores."""
+    mean = meter.mean()
+    return mean is not None and meter.covered() >= JUDGE_MIN_SECONDS and mean > FOREIGN_LIMIT_CORES
+
+
+def void_record(out_dir, name, rec):
+    """Keep a void render (rubric A37) beside the redo: rename its five files to
+    `<name>.void-<k>.*` and write `<name>.void-<k>.json`. Returns the new name."""
+    out = Path(out_dir)
+    k = 1
+    while (out / f"{name}.void-{k}.json").exists():
+        k += 1
+    void = f"{name}.void-{k}"
+    for key in ("stdout", "stderr", "time", "machine_start", "machine_end"):
+        old = out / rec[key]
+        if old.exists():
+            old.rename(out / old.name.replace(name, void, 1))
+    _write_json(out / f"{void}.json", {**rec, "void": "foreign CPU over the limit (rubric A37)"})
+    return void
+
+
+def gated_run(argv, cwd, env, out_dir, name="render", gate_fn=None, timeout=None):
+    """The machine gate, then `timed_run`; a void render (rubric A37) is kept by `void_record`
+    and redone, up to `VOID_REDO_MAX` renders. Returns the valid record with `voids`, the
+    names of the void ones. Raises RuntimeError when every try was void."""
+    voids = []
+    for _ in range(VOID_REDO_MAX):
+        start = (gate_fn or gate)()
+        rec = timed_run(argv, cwd, env, out_dir, name=name, start_state=start, timeout=timeout)
+        if not rec.get("foreign_over"):
+            return {**rec, "voids": voids}
+        voids.append(void_record(out_dir, name, rec))
+        print(f"render void, foreign CPU {rec.get('foreign_mean_cores')} cores: redo", file=sys.stderr)
+    raise RuntimeError(f"{VOID_REDO_MAX} renders in a row were void for foreign CPU: {voids}")
 
 
 # ---------------------------------------------------------------- environment record (7.2)

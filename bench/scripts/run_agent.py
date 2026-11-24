@@ -629,12 +629,16 @@ def stop_process(proc):
 def supervise(proc, ctx):
     """Watch a live run until it exits or the judge stops it. Return (verdict, obs, rc, stopped).
 
-    Each poll appends `[seconds since start, load1]` to `ctx["trace"]` when the key is set.
+    Each poll appends `[seconds since start, load1, foreign cores]` to `ctx["trace"]` when the
+    key is set. Foreign CPU (rubric A37) is recorded only: an agent run is not redone for it.
     """
     t0 = time.monotonic()
+    meter = machine.ForeignCPU(roots=(proc.pid,)) if ctx.get("trace") is not None else None
     while True:
-        if ctx.get("trace") is not None:
-            ctx["trace"].append([round(time.monotonic() - t0, 1), round(os.getloadavg()[0], 3)])
+        if meter is not None:
+            cores = meter.sample()
+            ctx["trace"].append([round(time.monotonic() - t0, 1), round(os.getloadavg()[0], 3),
+                                 None if cores is None else round(cores, 3)])
         rc = proc.poll()
         obs = observe(ctx)
         verdict = judge(obs, ctx["cfg"], now_utc())
