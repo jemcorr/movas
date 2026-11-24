@@ -153,6 +153,14 @@ def tree_hash(entries):
     return hashlib.sha256(canon.encode("utf-8")).hexdigest()
 
 
+def loose_links(links, arm_json):
+    """Symbolic links outside the arm's install_globs. A package manager's own links (npm's
+    node_modules/.bin) belong to the install; rule 1.4-4 is about the project's files."""
+    from fnmatch import fnmatch  # noqa: PLC0415
+    globs = (arm_json or {}).get("install_globs", [])
+    return [ln for ln in links if not any(fnmatch(ln if isinstance(ln, str) else ln[0], g) for g in globs)]
+
+
 def docs_entries(tpl, globs):
     """Entries of the files of a template that match the arm's docs_globs."""
     found = set()
@@ -385,7 +393,8 @@ def template_rules(arm, kind, arm_json, tpl):
     write_json(bench() / "templates" / arm / f"{kind}.manifest.json",
                {"arm": arm, "entries": entries, "kind": kind, "symlinks": links,
                 "tree_sha256": tree_hash(entries)})
-    rules = [rule("1.4-4", not links, links, [], "no symbolic link in the template")]
+    loose = loose_links(links, arm_json)
+    rules = [rule("1.4-4", not loose, loose, [], "no symbolic link in the template outside the arm's install_globs")]
     ok, detail = assets_check(tpl)
     rules.append(rule("1.4-4", ok, detail, "assets/ matches assets/MANIFEST.sha256", detail))
     frozen = bench() / "frozen" / "film.md"
@@ -496,7 +505,7 @@ def cmd_clone(args):
     run.mkdir(parents=True, exist_ok=True)
     subprocess.run(["cp", "-c", "-R", f"{tpl}/", str(run / "work")], check=True)
     entries, links = walk_entries(run / "work")
-    tree_ok = entries == manifest["entries"] and not links
+    tree_ok = entries == manifest["entries"] and not loose_links(links, arm_json)
     assets_ok, detail = assets_check(run / "work")
     rules = [rule("7.1", tree_ok, len(entries), len(manifest["entries"]),
                   "the clone matches the template manifest"),
