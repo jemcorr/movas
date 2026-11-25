@@ -16,7 +16,11 @@ const THREE = THREE_ROOT ? `${THREE_ROOT}/build` : "";
 const FIX = "./movas doctor --restore";
 
 type Locked = { role: string; path: string; kind: "file"; sha256: string } | { role: string; path: string; kind: "folder"; files: Record<string, string> };
-const real = (p: string) => p;
+// Film items lock as $PUBLIC/... or $FILM/... so a copied or moved film checks its own files; machine items stay absolute.
+// PUBLIC first: it usually sits inside the film. A lock with no placeholders (older) reads verbatim.
+const ROOTS: [string, string][] = ([["$PUBLIC", PUBLIC], ["$FILM", FILM_ROOT]] as [string, string][]).filter(([, r]) => r);
+const portable = (p: string) => { for (const [k, r] of ROOTS) if (p === r || p.startsWith(`${r}/`)) return k + p.slice(r.length); return p; };
+const real = (p: string) => { for (const [k, r] of ROOTS) if (p === k || p.startsWith(`${k}/`)) return r + p.slice(k.length); return p; };
 const decode = (b: Uint8Array) => new TextDecoder().decode(b).trim();
 
 /** Finder writes .DS_Store into folders it shows, so it is never part of a locked folder. */
@@ -66,7 +70,7 @@ const freeze = async (): Promise<number> => {
     if (it.kind === "file") {
       const sha256 = await hc.of(real(it.path));
       await keep(real(it.path), sha256);
-      locked.push({ role: it.role, path: it.path, kind: "file", sha256 });
+      locked.push({ role: it.role, path: portable(it.path), kind: "file", sha256 });
     } else {
       const files: Record<string, string> = {};
       for (const rel of await listFiles(real(it.path))) {
@@ -74,7 +78,7 @@ const freeze = async (): Promise<number> => {
         await keep(`${real(it.path)}/${rel}`, sha);
         files[rel] = sha;
       }
-      locked.push({ role: it.role, path: it.path, kind: "folder", files });
+      locked.push({ role: it.role, path: portable(it.path), kind: "folder", files });
     }
   }
   hc.save();
@@ -116,7 +120,10 @@ const check = async (): Promise<number> => {
   const ps = await problems();
   if (ps === null) { console.log(`NO LOCK ${LOCK}. fix: ./movas doctor --freeze`); return 2; }
   if (ps.length) { report(ps); return 1; }
-  console.log(`doctor: OK, ${(JSON.parse(Deno.readTextFileSync(LOCK)) as { items: unknown[] }).items.length} items verified`);
+  const items = (JSON.parse(Deno.readTextFileSync(LOCK)) as { items: { path: string }[] }).items;
+  // Name the root each placeholder expanded to, so a wrong .movasrc shows.
+  const used = ROOTS.filter(([k]) => items.some((i) => i.path === k || i.path.startsWith(`${k}/`))).map(([k, r]) => `${k}=${r}`);
+  console.log(`doctor: OK, ${items.length} items verified${used.length ? ` (${used.join(", ")})` : ""}`);
   return 0;
 };
 
