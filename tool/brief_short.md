@@ -16,7 +16,7 @@ When `do` says NOT DONE or edit by hand, or the note needs a program, edit by ha
 
 `do` chooses word groups, times and panel values by a fixed policy, keeps all later events in sync, updates repeats of changed words, runs the checks and makes one frame. It prints what it did, the alternative as one command, what it did not check, and a report you can send. Use its numbers. You do not need to redo its arithmetic or read `tool/`.
 
-Give plain words: `do` picks word groups that fit the frame and keeps their count and accent. Write ` / ` or `*` only when the director spells out which words go in which group: `"First / *second group*"`.
+Give plain words: `do` picks word groups that fit the frame and keeps their count and accent. Write ` / ` or `*` only when the director spells out which words go in which group, on a punch or dock line: `"First / *second group*"`. When the groups are separate lines, run do on each line.
 
 `./movas look <event>` makes a frame and prints its path. `./movas look <a>..<b>` puts 6 frames of that range on one sheet, for about the cost of one frame: use it to see motion, since one frame cannot show which way something moved. `./movas check` lists new errors. `./movas do undo` restores the last edit. `./movas help` prints the score syntax: verbs, time syntax, film-level lines. `./movas help programs` and `./movas help rules` cover programs and a film's rules.
 

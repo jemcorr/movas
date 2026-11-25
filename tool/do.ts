@@ -4,7 +4,7 @@ import { type Clock, impact, keysPhrase, loadFilm, parseLine, solve, type Solved
 import { unchanged } from "./options.ts";
 import {
   applyAccent, atOfRaw, costSentences, formatAt, hasMarkup, isCommentLine, nextId, parseAt, parseValue, plainText, rankSplits,
-  replaceRepeats, sentencePairs, type Shape, shapeOf, STOP_DEFAULT, TEXT_KEYS, textOfRaw, unquote, withAt, withKey, withText, wordsProof,
+  accentSpan, replaceRepeats, sentencePairs, type Shape, shapeOf, STOP_DEFAULT, TEXT_KEYS, textOfRaw, unquote, withAt, withKey, withText, wordsProof,
 } from "./do_edit.ts";
 
 export type DoCtx = {
@@ -1405,6 +1405,23 @@ const runDo = async (args: string[], ctx: DoCtx): Promise<number> => {
   if ((form === "text" || form === "insert") && keys !== undefined) {
     const to = `${r.scene}.${line.id ?? line.verb}`;
     console.log(`NOT DONE: ${!keys.length ? `${line.verb} lines take no text.` : form === "text" ? `${line.verb} lines keep their words in ${keysPhrase(keys)}. Use: ./movas do ${to} ${keys.map((k) => `${k}="..."`).join(" or ")}` : `${line.verb} lines keep their words in ${keysPhrase(keys)}, so insert cannot give one new text. Add the line by hand.`}`);
+    return 1;
+  }
+  // Group markup on a line with one group: punch and dock split ` / ` and colour `*span*`; other verbs hand the words to a program
+  // as typed. Refused before any write when the words hold an accent span, the markup no program here would read; a lone `*`
+  // or a ` / ` alone is literal text ("*Terms apply", "and / or"). When the next lines share the verb, the groups are those lines, one do each.
+  const old = shapeOf(line.text ?? "");
+  if (form === "text" && line.verb !== "punch" && line.verb !== "dock" && accentSpan(text) && old.sep === null && old.accent === "none" && !old.partial) {
+    const groups = text.split(" / ").map((g) => g.replace(/\*/g, "").trim()).filter(Boolean);
+    const lines: any[] = s0.film.scenes[r.scene!]?.lines ?? [];
+    const at = lines.indexOf(line), next = lines.slice(at, at + groups.length);
+    const fits = at >= 0 && next.length === groups.length && next.every((l) => l.verb === line.verb && l.id);
+    console.log(`NOT DONE: ${r.scene}.${line.id ?? line.verb} is one ${line.verb} line with no word groups, and the new words hold ${text.includes(" / ") ? "` / `" : "`*`"}. Nothing was changed.`);
+    if (fits) {
+      console.log(groups.length > 1 ? `The groups are the next ${line.verb} lines. Run:` : "Run:");
+      next.forEach((l, i) => console.log(`  ./movas do ${r.scene}.${l.id} ${JSON.stringify(groups[i])}`));
+    } else console.log(`Give plain words, or put each group on its own line by hand.`);
+    console.log(`\`*\` is markup for punch and dock lines. On a ${line.verb} line the program draws it as typed; the accent comes from the program.`);
     return 1;
   }
   const run: Run = {

@@ -2,7 +2,7 @@
 import { hashTree, impact, impactText, loadFilm, solve, timelineMd } from "./movas.ts";
 import { sha256Hex } from "./ops.ts";
 import { doctor } from "./doctor.ts";
-import { firstErrorLine, isCommentLine } from "./do_edit.ts";
+import { accentSpan, firstErrorLine, isCommentLine } from "./do_edit.ts";
 
 // HERE is the tool. ROOT is the film: the folder the launcher names in MOVAS_FILM. Before the split they were one folder.
 const HERE = new URL("..", import.meta.url).pathname.replace(/\/$/, "");
@@ -288,6 +288,11 @@ const analyse = (s: any, c: any) => {
     }
     const name = d.id ?? d.scene ?? sceneAt(d.first) ?? "(no scene)", k = `${name}\u0000${text}`, cur = unreg.get(k);
     if (!cur || d.first < cur.first) unreg.set(k, { name, text, first: d.first });
+  }
+  // A `*` on screen from an accent span in the line's score text: markup handed to a program that draws it as typed. A lone `*` is the line's own text.
+  for (const d of c.drawn ?? []) {
+    const reg: any = d.id ? byId.get(d.id) ?? byId.get(String(d.id).split(".").slice(0, 2).join(".")) : null;
+    if (!d.decor && reg && String(d.text ?? "").includes("*") && accentSpan(String(reg.text ?? ""))) defects.set(`text.markup ${reg.id}`, `text.markup ${reg.id} f${d.first}: draws "${String(d.text).slice(0, 40)}" with its \`*\`. \`*\` is markup for punch and dock lines; on a ${reg.verb} line the accent comes from the program`);
   }
   const banned = (ruleOf("truth.banned")?.kv.words ?? "").split(",").filter(Boolean);
   // Keyed by the id and its count, not the words: changing the words of a known unregistered string is not a new defect. One more such string under the id is.

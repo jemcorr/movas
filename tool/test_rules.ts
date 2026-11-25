@@ -349,6 +349,18 @@ export async function install({ extra }) {
     const r = await movas(d, ["do", "s01.c", "at=@b+2s"]);
     return r.ok && /^DONE s01\.c/m.test(r.out) && /picture: [1-9]\d* of \d+ frames change/.test(r.out) && !r.out.includes("sync.drawn") ? null : `want DONE with frames: ${r.text.slice(0, 400)}`;
   }],
+  ["do.group-markup", async () => {
+    // ` / ` or `*` on a text line is refused before any write; a punch line still takes its groups and accent.
+    const d = await filmOf("debt", "grpmark"), path = `${d}/film/s01-notice.movas`;
+    for (const a of [["save"], ["do"]]) { const r = await movas(d, a); if (a[0] === "save" && !r.ok) return `save failed: ${r.text.slice(-300)}`; }
+    const before = await Deno.readTextFile(path);
+    const r = await movas(d, ["do", "s01.due", "Twelve days / *past the date.*"]);
+    if (r.ok || !/^NOT DONE: s01\.due is one text line with no word groups/m.test(r.out) || !/`\*` is markup for punch and dock lines/.test(r.out)) return `want NOT DONE on a text line: ${r.text.slice(0, 400)}`;
+    if (await Deno.readTextFile(path) !== before) return "the score changed after NOT DONE";
+    const p = await movas(d, ["do", "s01.p", "You owe / *R$ 300.*"]);
+    if (!/^DONE/m.test(p.out) || /no word groups/.test(p.out)) return `punch with groups: ${p.text.slice(0, 400)}`;
+    return (await Deno.readTextFile(path)).includes('"You owe / *R$ 300.*"') ? null : "the punch line did not take its groups";
+  }],
   ["do.sync-fade", async () => {
     // A words edit that moves a fade's first visible frame by one, with the cue where it was, is no retime: DONE, by do and by hand.
     const d = await filmOf("debt", "syncfade", [SEED("fade")]), path = `${d}/film/s02-accounts.movas`;
@@ -358,6 +370,16 @@ export async function install({ extra }) {
     await Deno.writeTextFile(path, (await Deno.readTextFile(path)).replace('"Rui owes R$90"', '"Rui still owes R$ 90"'));
     const h = await movas(d, ["do"]);
     return /^DONE /m.test(h.out) && !/sync\.drawn|sync:/.test(h.out) ? null : `plain do after a words-only hand edit: ${h.text.slice(0, 400)}`;
+  }],
+  ["do.literal-markup", async () => {
+    // A lone `*`, or ` / ` with no accent span, is literal text on a one-group line: DONE, and no text.markup for it.
+    const d = await filmOf("debt", "litmark");
+    for (const a of [["save"], ["do"]]) { const r = await movas(d, a); if (a[0] === "save" && !r.ok) return `save failed: ${r.text.slice(-300)}`; }
+    for (const w of ["*Terms apply", "and / or", "5 * 3"]) {
+      const r = await movas(d, ["do", "s01.due", w]);
+      if (!/^DONE s01\.due/m.test(r.out) || /markup/.test(r.out)) return `"${w}": ${r.text.slice(0, 400)}`;
+    }
+    return null;
   }],
   ["text.numeric-end", async () => {
     // A count that ends off its score number is its own defect, new against a saved count that ended right. from= also bounds the values.

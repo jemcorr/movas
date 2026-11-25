@@ -37,6 +37,8 @@ export const shapeOf = (t: string): Shape => {
 };
 
 export const hasMarkup = (t: string): boolean => t.includes("*") || t.includes(" / ") || t.includes("\\n");
+/** An accent span as the punch and dock programs colour it: a star, words that start and end on a non-space, a star. "*Terms apply" and "5 * 3" hold none. */
+export const accentSpan = (t: string): boolean => /\*[^*\s](?:[^*]*[^*\s])?\*/.test(t);
 
 /** Joins the groups with `sep` and adds the accent. An array wraps each run of consecutive indexes in one pair of stars. */
 export const applyAccent = (groups: string[], sep: string, accent: Shape["accent"]): string => {
