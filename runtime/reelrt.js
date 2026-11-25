@@ -404,8 +404,25 @@ export class Compositor {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     this.images.set(key, t); return t;
   }
+  /** Makes every texture a list draws (text and its shadow, images) before the frame's first draw. On ANGLE Metal a texture
+   *  made between two draws of a frame moved a few of that frame's pixels by 1 level, with the textures' own contents equal:
+   *  a frame whose bakes were new drew unlike the same frame drawn after them, and the result also varied with timing. So a
+   *  chunk drawn after another history than the forward render's could differ from it. Made up front, no upload falls
+   *  between a frame's draws. A GL program's own uploads are not covered. */
+  prepare(list, op = 1) {
+    for (const o of list) {
+      if (!o) continue;
+      const a = op * (o.opacity ?? 1);
+      // As draw1: an isolated group draws its children at full opacity, whatever its own.
+      if (o.op === "group") { if (o.filter || (o.isolate && (o.opacity ?? 1) < 0.999)) this.prepare(o.children ?? [], 1); else if (a > 0.0005) this.prepare(o.children ?? [], a); continue; }
+      if (a <= 0.0005) continue;
+      if (o.op === "text") { const e = this.bakeText(o); if (o.shadow) this.bakeShadow(o, e, o.shadow.blur); }
+      else if (o.op === "image") this.imageTex(o);
+    }
+  }
   /** Draws a list into the main target. */
   frame(list) {
+    this.prepare(list);
     const gl = this.gl; this.bind(this.main); gl.clearColor(0, 0, 0, 1); gl.depthMask(true); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     this.blendNormal(); this.run(list);
   }
