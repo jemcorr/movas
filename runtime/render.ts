@@ -16,7 +16,7 @@ const SHELL = args.shell ?? Deno.env.get("MOVAS_SHELL") ?? "";
 if (!SHELL) { console.error("MOVAS_SHELL is not set. Add MOVAS_SHELL=<path of the headless shell binary> to .movasrc."); Deno.exit(2); }
 const THREE = Deno.env.get("MOVAS_THREE") ?? ""; // The three.js package folder. Only a film that imports three needs it.
 const WORK = args.work ?? `${ROOT}/.work`;
-const PORT = parseInt(args.port ?? "3517"), DBG = parseInt(args.dbg ?? "9334");
+const PORT = parseInt(args.port ?? "3517");
 const filmDir = args.film ? (args.film.startsWith("/") ? args.film : `${Deno.cwd()}/${args.film}`) : `${ROOT}/film`;
 const preview = "preview" in args, scale = parseFloat(args.scale ?? (preview ? "0.5" : "1"));
 const preset = args.preset ?? (preview ? "veryfast" : "medium"), crf = args.crf ?? (preview ? "24" : "16"), threads = args.threads ?? "3", maxEnc = parseInt(args.encoders ?? "6");
@@ -77,7 +77,7 @@ const CSP = "default-src 'self' 'unsafe-inline' 'unsafe-eval' blob: data:; conne
 // A program URL resolves to the film's own programs first, then to the tool's. The film's programs are always the root's: a temp copy of the score has no programs.
 const programFile = (p: string) => { const own = `${ROOT}/film${p}`; try { Deno.statSync(own); return own; } catch { return `${HERE}${p}`; } };
 const files = (p: string) => p.startsWith("/frames/") ? `${WORK}${p}` : p.startsWith("/runtime/") ? `${HERE}${p}` : p.startsWith("/programs/") ? programFile(p) : p.startsWith("/fonts/") || p.startsWith("/assets/") ? `${PUBLIC}${p.replace("/assets", "")}` : p.startsWith("/three/") ? (THREE ? `${THREE}${p.slice(6)}` : null) : null;
-const server = Deno.serve({ port: PORT, hostname: "127.0.0.1", onListen() {} }, async (req) => {
+const handler = async (req: Request) => {
   const u = new URL(req.url);
   if (u.pathname in sockets) {
     const { socket, response } = Deno.upgradeWebSocket(req, { idleTimeout: 0 });
@@ -92,12 +92,36 @@ const server = Deno.serve({ port: PORT, hostname: "127.0.0.1", onListen() {} }, 
   if (!f) return new Response("no", { status: 404 });
   // The policy goes on every file too: a worker script runs under its own response's policy, not the page's.
   try { return new Response(await Deno.readFile(f), { headers: { "content-type": MIME[f.split(".").pop()!] ?? "application/octet-stream", "cache-control": "no-store", "content-security-policy": CSP } }); } catch { return new Response("missing", { status: 404 }); }
-});
+};
+// A port another render holds falls back to a free one: two films may render at once.
+let server: Deno.HttpServer<Deno.NetAddr>;
+try { server = Deno.serve({ port: PORT, hostname: "127.0.0.1", onListen() {} }, handler); } catch (e) {
+  if (!(e instanceof Deno.errors.AddrInUse)) throw e;
+  server = Deno.serve({ port: 0, hostname: "127.0.0.1", onListen() {} }, handler);
+  console.error(`port ${PORT} is in use; serving on ${server.addr.port}`);
+}
+const BOUND = server.addr.port;
 
 // ---------- shell ----------
 // One profile per port, since `do` draws its still beside the preview.
-const profile = `${WORK}/shell-profile-${PORT}`; await Deno.mkdir(profile, { recursive: true });
-const shell = new Deno.Command(SHELL, { args: [`--remote-debugging-port=${DBG}`, "--use-angle=metal", `--window-size=${format.w},${format.h}`, "--force-device-scale-factor=1", "--hide-scrollbars", "--no-first-run", "--disable-gpu-vsync", "--disable-accelerated-2d-canvas", "--disable-frame-rate-limit", "--disable-background-timer-throttling", "--disable-renderer-backgrounding", `--user-data-dir=${profile}`, "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1", `http://127.0.0.1:${PORT}/`], stdout: "null", stderr: "null" }).spawn();
+// A fallback port takes the first free fallback slot, so fallbacks reuse a few profiles instead of one per random port.
+// The slot's lock is a directory (mkdir is atomic); unload frees it, and a lock older than an hour is from a run that crashed.
+let profile = `${WORK}/shell-profile-${PORT}`;
+if (BOUND !== PORT) {
+  for (let k = 0; ; k++) {
+    const lock = `${WORK}/shell-profile-${PORT}-fb${k}.lock`;
+    try { Deno.mkdirSync(lock); } catch {
+      try { if (Date.now() - (Deno.statSync(lock).mtime?.getTime() ?? 0) < 3600e3) continue; Deno.removeSync(lock); Deno.mkdirSync(lock); } catch { continue; }
+    }
+    profile = `${WORK}/shell-profile-${PORT}-fb${k}`;
+    // unload covers Deno.exit; error and unhandledrejection cover a crash, so only SIGKILL leaves a stale lock.
+    const free = () => { try { shell.kill("SIGKILL"); } catch { /* gone */ } try { Deno.removeSync(lock); } catch { /* gone */ } };
+    for (const ev of ["unload", "error", "unhandledrejection"]) globalThis.addEventListener(ev, free);
+    break;
+  }
+}
+await Deno.mkdir(profile, { recursive: true });
+const shell = new Deno.Command(SHELL, { args: ["--use-angle=metal", `--window-size=${format.w},${format.h}`, "--force-device-scale-factor=1", "--hide-scrollbars", "--no-first-run", "--disable-gpu-vsync", "--disable-accelerated-2d-canvas", "--disable-frame-rate-limit", "--disable-background-timer-throttling", "--disable-renderer-backgrounding", `--user-data-dir=${profile}`, "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1", `http://127.0.0.1:${BOUND}/`], stdout: "null", stderr: "null" }).spawn();
 
 // ---------- source hash: anything that can change pixels without changing a list ----------
 const sha = async (b: BufferSource) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", b))].map((x) => x.toString(16).padStart(2, "0")).join("");
