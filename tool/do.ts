@@ -258,14 +258,18 @@ const edgeWarns = (an: Analysis, id: string): string[] => {
 };
 
 /**
- * One plan pass, and one more when it fails: a pass can fail on a good edit under load, and the second often passes. The first
- * try waits 60 s, so a page that never answers costs a minute and not three. Returns the plan, or why the pass did not run.
- * A pass that needed its second try says so in `notes`.
+ * One plan pass, and one more only when the first failed on something a second run can pass: the known first-pass flake under
+ * load (`Failed to fetch` inside three.js), a port clash, or a page that never answered. A program exception or a missing id fails
+ * the same way every time, so it fails once. The first try waits 60 s, so a page that never answers costs a minute and not three.
+ * Returns the plan, or why the pass did not run. A pass that needed its second try says so in `notes`.
  */
-const planPass = async (ctx: DoCtx, film: string | null, tag: string, notes: string[]): Promise<{ plan: any } | { fail: string }> => {
+const TRANSIENT = /Failed to fetch|AddrInUse|address already in use|page did not answer|timed out/i;
+type PlanFail = { fail: string; twice: boolean };
+const planPass = async (ctx: DoCtx, film: string | null, tag: string, notes: string[]): Promise<{ plan: any } | PlanFail> => {
   const first = await ctx.planFor(film, tag, ["--timeout=60"], true);
   if (first) return { plan: first };
   const why = ctx.planError();
+  if (!TRANSIENT.test(why)) return { fail: why, twice: false };
   await new Promise((r) => setTimeout(r, 1500));
   const again = await ctx.planFor(film, tag, [], true);
   if (again) {
@@ -274,7 +278,7 @@ const planPass = async (ctx: DoCtx, film: string | null, tag: string, notes: str
     return { plan: again };
   }
   const why2 = ctx.planError();
-  return { fail: `${why2 || why}${why2 && why2 !== why ? ` (first try: ${why})` : ""}` };
+  return { fail: `${why2 || why}${why2 && why2 !== why ? ` (first try: ${why})` : ""}`, twice: true };
 };
 
 /** The plan and analysis of a copy of film/ with the edits given plus one line replaced. Null when the plan does not run. */
@@ -768,7 +772,7 @@ const baselineKeys = async (ctx: DoCtx): Promise<Keys> => {
 };
 
 /** Step 3: one plan pass on the real tree, and the keys that are new or gone against the baseline. `fail` names why the plan did not run. */
-const checkNow = async (ctx: DoCtx, base: Keys, notes: string[]): Promise<Check | { fail: string }> => {
+const checkNow = async (ctx: DoCtx, base: Keys, notes: string[]): Promise<Check | PlanFail> => {
   const got = await planPass(ctx, null, "do", notes);
   if ("fail" in got) return got;
   const plan = got.plan;
@@ -941,10 +945,10 @@ const compileRefused = (s: Solved): number => {
 };
 
 /** The refusal for a plan pass that did not run, with its cause. The rollback is the caller's. */
-const planRefused = (why: string): number => {
+const planRefused = (f: PlanFail): number => {
   console.log("NOT DONE: the plan pass did not run");
-  if (why) console.log(`  cause: ${why}`);
-  console.log("  The pass ran twice and failed both times.");
+  if (f.fail) console.log(`  cause: ${f.fail}`);
+  console.log(f.twice ? "  The pass ran twice and failed both times." : "  The pass failed once and was not run again: this failure repeats on every run.");
   return 1;
 };
 
@@ -1137,7 +1141,7 @@ const finish = async (
   let res = await checkNow(ctx, base, run.notes);
   if ("fail" in res) {
     await run.tx.rollback();
-    return planRefused(res.fail);
+    return planRefused(res);
   }
   // Step 4: panel fit, then one more check on the real tree.
   if (o.panelOn && (await panelFit(run, base, res))) {
@@ -1145,7 +1149,7 @@ const finish = async (
     res = await checkNow(ctx, base, run.notes);
     if ("fail" in res) {
       await run.tx.rollback();
-      return planRefused(res.fail);
+      return planRefused(res);
     }
   }
   // Step 5: the words are on screen, or the edit is refused.
@@ -1289,7 +1293,7 @@ const handReport = async (ctx: DoCtx, preview: boolean): Promise<number> => {
   const base = await baselineKeys(ctx);
   const notes: string[] = [];
   const res = await checkNow(ctx, base, notes);
-  if ("fail" in res) return planRefused(res.fail);
+  if ("fail" in res) return planRefused(res);
   // The same rule as an edit: a cue that moved without its picture is a sync row; a picture that followed it within a frame is not new.
   const sync = syncSplit(res.newD.filter((k) => k.startsWith("sync.drawn ")), before, now, base, null);
   res.newD = res.newD.filter((k) => !sync.quiet.has(k));

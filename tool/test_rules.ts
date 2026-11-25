@@ -395,6 +395,17 @@ export async function install({ extra }) {
     const o = (await movas(await count("numend2", " from=50", " + 5"), ["report", "--full"])).text;
     return /s02\.total[^\n]*outside 50 to 90/.test(o) ? null : `from=50 counting past 90 passed: ${o.slice(-400)}`;
   }],
+  ["score.id", async () => {
+    // A hand edit that drops the space before the time is an error at the score line, and plain do stops on it without a plan pass.
+    const d = await filmOf("debt", "glued");
+    const s = await movas(d, ["save"]);
+    if (!s.ok) return `save failed: ${s.text.slice(-300)}`;
+    await edit(d, ["film/s01-notice.movas", "text due @p.out", "text due@p.out"]);
+    const c = await movas(d, ["check"]);
+    if (c.code !== 1 || !/error score\.id s01-notice\.movas:3 s01\.due@p\.out: an id cannot hold @\. No space before the time\? Put one: due @p\.out/.test(c.text)) return `check exit ${c.code}: ${c.text.slice(0, 300)}`;
+    const r = await movas(d, ["do"]);
+    return !r.ok && r.out.includes("score.id s01-notice.movas:3") && r.out.includes("failed once") ? null : `do: ${r.text.slice(0, 300)}`;
+  }],
   ["limits.dead-air-fps", async () => {
     // 1.7 s at 24 fps is 41 frames: over 1.5 s, and under the 45 frames the old fixed number needed.
     const gap = async (name: string, secs: string) => {

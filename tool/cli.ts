@@ -113,6 +113,32 @@ const keepPlan = (from: string, key: string) => {
 };
 /** Why the last plan pass that returned null did not run: the first useful line of its error text. */
 let planWhy = "";
+// A program that asks for an id the score lacks fails inside the program, at a line of programs/. The fix is in the score: name the
+// line it most likely meant. An id that starts or ends the asked one first (a glued time, a renamed id), then the fewest edits.
+const editDist = (a: string, b: string): number => {
+  let row = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    row = next;
+  }
+  return row[b.length];
+};
+const missingIdWhy = (why: string, dir: string): string => {
+  const m = /\bno (text|event) ([^\s.]+)\.(\S+)/.exec(why);
+  if (!m) return why;
+  const [, kind, sid] = m, name = m[3].replace(/[.,;:]+$/, ""); // an id never ends in punctuation; the error text may
+  try {
+    const s = compile(dir);
+    const rows = kind === "text"
+      ? s.texts.filter((t) => t.scene === sid && !t.id.slice(sid.length + 1).includes(".")).map((t) => ({ id: t.id.slice(sid.length + 1), loc: t.loc }))
+      : Object.values(s.events).filter((e) => e.id.startsWith(`${sid}.`)).map((e) => ({ id: e.id.slice(sid.length + 1), loc: e.srcLoc }));
+    const rank = (id: string) => (id.startsWith(name) || name.startsWith(id) ? 0 : 1000) + editDist(id, name);
+    const near = rows.sort((a, b) => rank(a.id) - rank(b.id))[0];
+    const at = near ? ` Nearest id: ${near.id}${near.loc ? ` at ${near.loc.file}:${near.loc.line}` : ""}.` : "";
+    return `the program asks for ${sid}.${name}; the score has no such ${kind} line.${at} (${why})`;
+  } catch { return why; }
+};
 // Motion runs by content: a run of frames between scene starts whose list hashes match a stored run keeps its events, so a
 // note tracks only the scenes it changed. The answer equals a full pass, so the store stays out of the plan key. Its name
 // holds the runtime and the fonts, the inputs of the tracker that the list hashes do not cover.
@@ -137,7 +163,7 @@ const planFor = async (film: string | null, tag: string, extra: string[] = [], q
   const o = await render(["--planOnly", `--checksOut=${path}`, `--planOut=${path}.pic`, "--timeout=180", ...(film ? [`--film=${film}`] : []), ...extra, `--motionBase=${store}`]);
   if (!o.success) {
     const err = new TextDecoder().decode(o.stderr);
-    planWhy = firstErrorLine(err) || `the renderer stopped with code ${o.code} and printed nothing`;
+    planWhy = missingIdWhy(firstErrorLine(err), film ?? FILM) || `the renderer stopped with code ${o.code} and printed nothing`;
     if (!quiet) console.error(err.slice(-1500));
     return null;
   }
@@ -165,7 +191,7 @@ const scanFor = async (film: string | null, extra: string[] = []): Promise<{ row
   await Deno.mkdir(WORK, { recursive: true });
   try { await Deno.stat(path); await Deno.stat(checksPath); } catch {
     const o = await render(["--planOnly", `--scanOut=${path}.tmp`, `--checksOut=${checksPath}`, "--timeout=180", ...(film ? [`--film=${film}`] : []), ...extra]);
-    if (!o.success) { await Deno.remove(`${path}.tmp`).catch(() => {}); planWhy = firstErrorLine(new TextDecoder().decode(o.stderr)) || "the scan pass stopped"; return null; }
+    if (!o.success) { await Deno.remove(`${path}.tmp`).catch(() => {}); planWhy = missingIdWhy(firstErrorLine(new TextDecoder().decode(o.stderr)), film ?? FILM) || "the scan pass stopped"; return null; }
     await Deno.rename(`${path}.tmp`, path);
   }
   const { readScan } = await import("./film.ts");

@@ -291,6 +291,14 @@ export const solve = (film: Film, publicDir?: string): Solved => {
       }
       if (!l.id) { if (l.at) P.push({ level: "error", code: "cue.noid", msg: `${l.verb} has a time but no id`, loc: l.loc }); continue; }
       const eid = `${sid}.${l.id}`;
+      // An id never holds @, = or a quote: a hand edit that drops a space glues the time or the words onto it, and the line compiles
+      // as a new id that no program asks for. Say it here, at the line, before the plan fails inside a program.
+      const bad = l.id.search(/[@="]/);
+      if (bad >= 0) {
+        const ch = l.id[bad], what = ch === "@" ? "the time" : ch === '"' ? "the words" : "the key";
+        const fix = bad > 0 ? ` No space before ${what}? Put one: ${l.id.slice(0, bad)} ${l.id.slice(bad)}` : "";
+        P.push({ level: "error", code: "score.id", msg: `${eid}: an id cannot hold ${ch}.${fix}`, loc: l.loc, id: eid });
+      }
       if (seen.has(l.id)) P.push({ level: "error", code: "cue.dup", msg: `duplicate id ${eid}`, loc: l.loc, id: eid });
       seen.add(l.id);
       lineOf[eid] = l;
