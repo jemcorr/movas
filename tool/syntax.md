@@ -8,6 +8,7 @@ Verbs:
 - `punch p @t step=0.5b size= top= accent= hits=file:vol,... "Group one / *group two*"`. Word groups split on `/`. `*x*` is the accent. Generates `p.g1..n`, `p.floor` (reading floor) and `p.out`. `out=@x` holds it until x. `with=l1` shares a floor with l1.
 - `dock d @t size= left= top= accent= out=@x resume=@y "line\nline"`. Generates `d.on`, `d.docked`, `d.undock`, `d.out`.
 - `text`, `tag`, `typed`, `credits`, `panel`, `mark` place other text. A format adds verbs: a film with `use chat` in `film/meaning.txt` has `msg` and `chat`.
+- `text n @t from=800 "3,000"`: a program that counts up to the line's number reads `from` as its start; every number it draws between the two passes the text check.
 - `cue id @t key=value` is any named moment a program reads. `end @t` ends the scene.
 - `sfx file @t vol=`, or `sfx=file:vol[+-offset],...` attached to any line. `hits=` gives one sound per word group. `pulse @t n= every= files= vol=` makes a run of sounds.
 - `vo id @t file=vo/a.wav gain=1 "spoken words"` plays speech. `clip id @t file=clips/x.mp4 in=2 dur=5s` shows video. Their length comes from the file, so `@id.out` is when it ends and a line with no time follows the one before it. Run `./movas probe` after adding a file. `duck bed gain=0.3 on=vo` lowers the music under speech.

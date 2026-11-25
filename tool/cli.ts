@@ -252,9 +252,38 @@ const analyse = (s: any, c: any) => {
   for (const sc of Object.values<any>(s.panels ?? {})) for (const k of Object.values<any>(sc)) if (k.title) scoreTexts.push(norm(String(k.title)));
   const sceneAt = (f: number) => s.scenes.find((x: any) => f >= x.startFrame && f < x.endFrame)?.id;
   const unreg = new Map<string, { name: string; text: string; first: number }>();
+  // A count-up draws many numbers under one id whose score text is a number: one defect per id, not one per value.
+  // `from=` on the line states where it counts from, and numbers between it and the score's number pass.
+  const numOf = (x: string) => {
+    if (!/^[-+−]?\d[\d,.'   ]*$/.test(x)) return NaN;
+    const y = x.replace("−", "-");
+    return parseFloat(/^[-+]?\d{1,3}([,.'   ]\d{3})+$/.test(y) ? y.replace(/[^\d+-]/g, "") : y.replace(/['   ]/g, "").replace(",", "."));
+  };
+  const numeric = new Map<string, { n: number; lo: [number, string]; hi: [number, string]; first: number; score: string; seen: Set<string>; from: number }>();
+  // The number each such id shows last: a count that stops off the score's number is its own defect, keyed by the number it ends on.
+  const ends = new Map<string, { dn: number; text: string; last: number; sn: number; score: string }>();
+  for (const d of c.drawn ?? []) {
+    const text = norm(String(d.text ?? "")), reg: any = d.id && !d.decor ? byId.get(d.id) : null;
+    const sn = reg ? numOf(norm(String(reg.text ?? ""))) : NaN, dn = numOf(text);
+    if (!isNaN(sn) && !isNaN(dn) && !(d.last < (ends.get(d.id)?.last ?? -1))) ends.set(d.id, { dn, text, last: d.last, sn, score: norm(String(reg.text)) });
+  }
   for (const d of c.drawn ?? []) {
     const text = norm(String(d.text ?? ""));
     if (d.decor || !text || scoreTexts.some((x) => x.includes(text))) continue;
+    const reg: any = d.id ? byId.get(d.id) : null, sn = reg ? numOf(norm(String(reg.text ?? ""))) : NaN, dn = numOf(text);
+    if (!isNaN(sn) && !isNaN(dn)) {
+      const from = numOf(String(reg.kv?.from ?? ""));
+      if (!isNaN(from) && dn >= Math.min(from, sn) && dn <= Math.max(from, sn)) continue;
+      // With from= the line states its range, so a number outside it is its own key, apart from a count with no from=.
+      const nk = isNaN(from) ? d.id : `${d.id}\u0000outside`;
+      const e = numeric.get(nk) ?? { n: 0, lo: [dn, text] as [number, string], hi: [dn, text] as [number, string], first: d.first, score: norm(String(reg.text)), seen: new Set<string>(), from };
+      if (!e.seen.has(text)) { e.seen.add(text); e.n++; }
+      if (dn < e.lo[0]) e.lo = [dn, text];
+      if (dn > e.hi[0]) e.hi = [dn, text];
+      e.first = Math.min(e.first, d.first);
+      numeric.set(nk, e);
+      continue;
+    }
     const name = d.id ?? d.scene ?? sceneAt(d.first) ?? "(no scene)", k = `${name}\u0000${text}`, cur = unreg.get(k);
     if (!cur || d.first < cur.first) unreg.set(k, { name, text, first: d.first });
   }
@@ -268,6 +297,13 @@ const analyse = (s: any, c: any) => {
     if (banned.some((w: string) => u.text.toLowerCase().includes(w.toLowerCase()))) defects.set(`truth.banned|${u.name}|${u.text}`, `truth.banned ${u.name} f${u.first}: "${u.text}"`);
     if (ruleOf("truth.digits") && /\d/.test(u.text)) defects.set(`truth.digits|${u.name}|${u.text}`, `truth.digits ${u.name} f${u.first}: "${u.text}"`);
   }
+  for (const [nk, e] of numeric) {
+    const [id, out] = nk.split("\u0000"), span = e.n === 1 ? `"${e.lo[1]}"` : `${e.n} numbers, ${e.lo[1]} to ${e.hi[1]}`;
+    if (out) defects.set(`text.unregistered|${id}|outside`, `text.unregistered ${id} f${e.first}: draws ${span}, outside ${e.from} to ${e.score} that its from= and score state`);
+    else defects.set(`text.unregistered|${id}|numeric`, `text.unregistered ${id} f${e.first}: draws ${span}, the score holds ${e.score}. from=<number> on the line passes a count from there`);
+    if (ruleOf("truth.digits")) defects.set(`truth.digits|${id}|${out ? "outside" : "numeric"}`, `truth.digits ${id} f${e.first}: draws ${span}`);
+  }
+  for (const [id, e] of ends) if (e.dn !== e.sn) defects.set(`text.unregistered|${id}|end|${e.text}`, `text.unregistered ${id} f${e.last}: the count ends on ${e.text}, the score holds ${e.score}`);
   // A line in the score that no frame draws: the viewer never sees it, so a note on it changes nothing on screen. Text baked into an image reads as not drawn too.
   const drawnTexts: string[] = (c.drawn ?? []).map((d: any) => norm(String(d.text ?? ""))).filter(Boolean);
   for (const t of s.texts) {

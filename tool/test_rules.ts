@@ -304,6 +304,30 @@ export async function install({ extra }) {
     const high = await movas(await filmOf("debt", "min1", [["film/rules.movas", "rule min.text px=30", "rule min.text px=48"]]), ["report", "--full"]);
     return /min\.text s02\.note/.test(high.text) ? null : `48 px did not fire: ${high.text.slice(-300)}`;
   }],
+  ["text.numeric", async () => {
+    // A count-up under one id is one defect, not one per number. from= on the line passes the count.
+    const count = (name: string, from: string) => filmOf("debt", name, [SEED("count"), ["film/s02-accounts.movas", "cue flipA", `text total on=C @noteA${from} "90"\ncue flipA`]]);
+    const r0 = (await movas(await count("num0", ""), ["report", "--full"])).text;
+    const lines = r0.split("\n").filter((l) => /text\.unregistered s02\.total/.test(l));
+    if (lines.length !== 1 || !/\|numeric/.test(lines[0]) || !/draws \d+ numbers, \d+ to 8\d/.test(lines[0])) return `want one numeric defect: ${lines.join(" / ") || r0.slice(-300)}`;
+    const r1 = (await movas(await count("num1", " from=0"), ["report", "--full"])).text;
+    if (/text\.unregistered s02\.total/.test(r1)) return "from=0 did not pass the count";
+    return /key\.dead s02\.total from/.test(r1) ? "from= read by the program warns key.dead" : null;
+  }],
+  ["text.numeric-end", async () => {
+    // A count that ends off its score number is its own defect, new against a saved count that ended right. from= also bounds the values.
+    const count = (name: string, from: string, cap: string) => filmOf("debt", name, [SEED("count"), ["film/s02-accounts.movas", "cue flipA", `text total on=C @noteA${from} "90"\ncue flipA`], ["film/programs/scenes/accounts.js", "Math.min(+t.text,", `Math.min(+t.text${cap},`]]);
+    const d = await count("numend", "", "");
+    const s = await movas(d, ["save"]);
+    if (!s.ok) return `save failed: ${s.text.slice(-300)}`;
+    await edit(d, ["film/programs/scenes/accounts.js", "Math.min(+t.text,", "Math.min(+t.text - 5,"]);
+    const r = (await movas(d, ["report"])).text;
+    if (!/^1 new defect|[^\d]1 new defect/m.test(r) || !/s02\.total.*85/.test(r)) return `want one new end defect: ${r.slice(-500)}`;
+    const f = (await movas(await count("numend1", " from=0", " - 5"), ["report", "--full"])).text;
+    if (!/s02\.total[^\n]*ends on 85/.test(f)) return `from=0 ending at 85 passed: ${f.slice(-400)}`;
+    const o = (await movas(await count("numend2", " from=50", " + 5"), ["report", "--full"])).text;
+    return /s02\.total[^\n]*outside 50 to 90/.test(o) ? null : `from=50 counting past 90 passed: ${o.slice(-400)}`;
+  }],
   ["limits.dead-air-fps", async () => {
     // 1.7 s at 24 fps is 41 frames: over 1.5 s, and under the 45 frames the old fixed number needed.
     const gap = async (name: string, secs: string) => {

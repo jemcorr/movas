@@ -42,6 +42,11 @@ export async function install({ gl, programs, extra, fmt }) {
     }
     if (SEED === "snap") for (let i = 0; i < 8; i++) ops.push({ op: "rect", decor: true, x: 20 + i * 150, y: 690 - f * 0.5 + (f >= 120 ? 28 : 0), w: 120, h: 20, color: "#39424f" });
     if (SEED === "gl") ops.push({ op: "gl", program: "plain", params: {} });
+    if (SEED === "count") {
+      // A count-up under one score id, from the line's from= (else 0) to its number.
+      const t = v.texts.find((q) => q.id === `${v.id}.total`), at = v.ev("total");
+      if (f >= at) ops.push({ op: "text", id: t.id, text: String(Math.min(+t.text, +(t.kv.from ?? 0) + (f - at) * 3)), size: 60, weight: 800, color: "#ffffff", x: W / 2, y: H - 40, align: "center" });
+    }
     if (SEED === "cover") {
       for (let i = 0; i < 12; i++) ops.push({ op: "text", decor: true, text: `word${i}`, size: 30, weight: 600, color: "#ffffff", x: 40 + i * 100, y: 60, align: "left" });
       if (f > 10) ops.push({ op: "rect", x: 0, y: 0, w: W, h: 80, color: "#202833" });
