@@ -188,7 +188,7 @@ export type Solved = {
   film: Film; clock: Clock; events: Record<string, Ev>; texts: TextRow[]; sfx: SfxRow[]; floors: FloorRow[]; problems: Problem[]; scenes: SceneRow[]; durationFrames: number; snaps: SnapRow[]; ducks: number[]; duckSpans: { from: number; to: number }[]; media: any[]; style: Record<string, Record<string, string>>; defaultFormat: string; trimBeats: number; flashes: { id: string; frame: number; color: string; peak: number; len: number }[]; kvOf: Record<string, Record<string, string>>; panels: Record<string, Record<string, Record<string, string>>>;
 };
 export type TextRow = { id: string; scene: string; verb: string; text: string; words: number; at: string; out?: string; kv: Record<string, string>; loc: Loc };
-export type SfxRow = { key: string; scene: string; at: string; beat: number; frame: number; file: string; vol: number; cls: string; loc: Loc };
+export type SfxRow = { key: string; scene: string; at: string; beat: number; frame: number; file: string; vol: number; cls: string; loc: Loc; cause: string; offsetFrames: number };
 export type FloorRow = { id: string; rule: string; words: number; needFrame: number; gotFrame: number; slackFrames: number };
 export type SceneRow = { id: string; title: string; startFrame: number; endFrame: number; startBeat: number; endBeat: number; program?: string; pre: number; post: number };
 export type SnapRow = { id: string; addedBeats: number; snap: string };
@@ -426,9 +426,10 @@ export const solve = (film: Film, publicDir?: string): Solved => {
     const root = i > 0 ? film.soundRoots[tok.slice(0, i)] : undefined;
     return root ? `${root.dir}/${tok.slice(i + 1)}${root.ext}` : tok;
   };
-  const pushRow = (key: string, scene: string, at: string, b: number, tok: string, vol: number, loc: Loc) => {
+  // cause: the event the row's time counts from. offsetFrames: how far the score puts it from that event, so a moved cause keeps it.
+  const pushRow = (key: string, scene: string, at: string, b: number, tok: string, vol: number, loc: Loc, cause: string, causeBeat: number) => {
     const file = pathOf(tok);
-    sfx.push({ key, scene, at, beat: b, frame: frameOf(c, b), file, vol, cls: classOfFile(file), loc });
+    sfx.push({ key, scene, at, beat: b, frame: frameOf(c, b), file, vol, cls: classOfFile(file), loc, cause, offsetFrames: Math.round((b - causeBeat) * c.fpb) });
     if (publicDir && !existsSync(join(publicDir, file))) P.push({ level: "error", code: "asset.missing", msg: `${key}: sound file ${file} does not exist`, loc });
   };
   const evalVol = (spec: string, i: number): number => {
@@ -447,13 +448,18 @@ export const solve = (film: Film, publicDir?: string): Solved => {
       if (!m) { P.push({ level: "error", code: "sfx.syntax", msg: `bad sound "${one}"`, loc }); return; }
       if (beats[eid] === undefined) return;
       const off = m[3] ? (m[3] === "+" ? 1 : -1) * durToBeats(c, m[4]) : 0;
-      pushRow(`${eid}#${i}`, sid, `@${eid}`, beats[eid] + off, m[1], parseFloat(m[2]), loc);
+      pushRow(`${eid}#${i}`, sid, `@${eid}`, beats[eid] + off, m[1], parseFloat(m[2]), loc, eid, beats[eid]);
     });
   };
   for (const { scene, l, prev, idx } of sfxLines) {
     let base = NaN;
     try { base = evalAt(scene, l.at ?? "+0b", prev, `${scene}.${l.verb}${idx}`); } catch (e) { P.push({ level: "error", code: "time.eval", msg: `${scene}.${l.verb}${idx}: ${(e as Error).message}`, loc: l.loc }); continue; }
-    if (l.verb === "sfx") { pushRow(`${scene}.sfx${idx}`, scene, l.at ?? "", base, l.id ?? "", parseFloat(l.kv.vol ?? "1"), l.loc); continue; }
+    // The event the line's time names; a relative time counts from the line before, a max() from the scene start.
+    const ref = /^@([^+\-~]+)/.exec(l.at ?? "")?.[1];
+    const cause = !l.at?.startsWith("@") ? prev : ref && !ref.startsWith("max(") ? resolveRef(scene, ref) : `${scene}.start`;
+    let causeBeat = base;
+    try { causeBeat = get(cause); } catch { /* an unknown name already failed evalAt above */ }
+    if (l.verb === "sfx") { pushRow(`${scene}.sfx${idx}`, scene, l.at ?? "", base, l.id ?? "", parseFloat(l.kv.vol ?? "1"), l.loc, cause, causeBeat); continue; }
     const files = (l.kv.files ?? "").split(",").filter(Boolean);
     const times: number[] = [];
     if (l.kv.offs) for (const o of l.kv.offs.split(",")) times.push(base + parseFloat(o));
@@ -468,7 +474,7 @@ export const solve = (film: Film, publicDir?: string): Solved => {
       } catch (e) { P.push({ level: "error", code: "time.eval", msg: `pulse: ${(e as Error).message}`, loc: l.loc }); continue; }
       for (let i = 0; i < n && (inclusive ? base + i * every <= lim + 1e-9 : base + i * every < lim - 1e-9) && i < 4096; i++) times.push(base + i * every);
     }
-    times.forEach((b, i) => pushRow(`${scene}.pulse${idx}.${i}`, scene, l.at ?? "", b, files[i % files.length], evalVol(l.kv.vol ?? "1", i), l.loc));
+    times.forEach((b, i) => pushRow(`${scene}.pulse${idx}.${i}`, scene, l.at ?? "", b, files[i % files.length], evalVol(l.kv.vol ?? "1", i), l.loc, cause, causeBeat));
   }
   for (const sid of film.order) {
     for (const l of film.scenes[sid]?.lines ?? []) {
@@ -521,7 +527,7 @@ export const solve = (film: Film, publicDir?: string): Solved => {
   const duckSpans: { from: number; to: number }[] = [];
   for (const m of media.filter((x) => x.verb === "vo")) {
     const b = beats[m.id]; if (b === undefined) continue;
-    pushRow(`${m.id}#vo`, m.scene, `@${m.id}`, b, m.file, parseFloat(m.kv.gain ?? "1"), lineOf[m.id].loc);
+    pushRow(`${m.id}#vo`, m.scene, `@${m.id}`, b, m.file, parseFloat(m.kv.gain ?? "1"), lineOf[m.id].loc, m.id, b);
     if (film.duck?.on.includes("vo")) duckSpans.push({ from: frameOf(c, b), to: frameOf(c, b) + m.durFrames });
   }
 
@@ -691,13 +697,21 @@ export const impact = (a: Solved, b: Solved) => {
   const textChanged = b.texts.filter((t) => { const o = a.texts.find((x) => x.id === t.id); return o && o.text !== t.text; }).map((t) => ({ id: t.id, from: a.texts.find((x) => x.id === t.id)!.text, to: t.text }));
   const textAdded = b.texts.filter((t) => !a.texts.find((x) => x.id === t.id)).map((t) => t.id);
   const textRemoved = a.texts.filter((t) => !b.texts.find((x) => x.id === t.id)).map((t) => t.id);
-  // Sound rows compare by scene, file and volume: a row's key holds a line index, which renumbers when a line is added.
-  const sfxSig = (r: SfxRow) => `${r.scene} ${r.file} ${r.vol}`;
-  const extra = (x: SfxRow[], y: SfxRow[]) => { const left = new Map<string, number>(); for (const r of y) left.set(sfxSig(r), (left.get(sfxSig(r)) ?? 0) + 1); return x.filter((r) => { const n = left.get(sfxSig(r)) ?? 0; if (n) left.set(sfxSig(r), n - 1); return !n; }).map(sfxSig); };
-  const sfxAdded = extra(b.sfx, a.sfx), sfxRemoved = extra(a.sfx, b.sfx);
+  // Sound rows compare by scene, file, volume and cause: a row's key holds a line index, which renumbers when a line is added.
+  // Rows of one signature pair in time order. A pair whose offset from its cause changed moved against it; one that follows its cause did not.
+  const sfxSig = (r: SfxRow) => `${r.scene} ${r.file} ${r.vol} ${r.cause}`;
+  const group = (x: SfxRow[]) => { const g = new Map<string, SfxRow[]>(); for (const r of x) g.set(sfxSig(r), [...(g.get(sfxSig(r)) ?? []), r]); for (const v of g.values()) v.sort((p, q) => p.beat - q.beat); return g; };
+  const ga = group(a.sfx), gb = group(b.sfx), sfxAdded: string[] = [], sfxRemoved: string[] = [];
+  const sfxMoved: { key: string; file: string; cause: string; from: number; to: number; offset: number }[] = [];
+  for (const [k, rb] of gb) {
+    const ra = ga.get(k) ?? [];
+    rb.forEach((r, i) => { const o = ra[i]; if (!o) sfxAdded.push(k); else if (o.offsetFrames !== r.offsetFrames) sfxMoved.push({ key: r.key, file: r.file, cause: r.cause, from: o.frame, to: r.frame, offset: r.offsetFrames }); });
+    for (let i = rb.length; i < ra.length; i++) sfxRemoved.push(k);
+  }
+  for (const [k, ra] of ga) if (!gb.has(k)) sfxRemoved.push(...ra.map(() => k));
   const slack = b.floors.map((f) => { const o = a.floors.find((x) => x.id === f.id); return o && o.slackFrames !== f.slackFrames ? { id: f.id, from: o.slackFrames, to: f.slackFrames } : null; }).filter(Boolean);
   const sceneDur = b.scenes.map((s) => { const o = a.scenes.find((x) => x.id === s.id); const d = s.endFrame - s.startFrame; const od = o ? o.endFrame - o.startFrame : 0; return { id: s.id, durFrom: od, durTo: d, shift: o ? s.startFrame - o.startFrame : 0 }; }).filter((s) => s.durFrom !== s.durTo || s.shift !== 0);
-  return { durationFrom: a.durationFrames, durationTo: b.durationFrames, moved, phaseChanged, added, removed, textChanged, textAdded, textRemoved, sfxAdded, sfxRemoved, slack, sceneDur };
+  return { durationFrom: a.durationFrames, durationTo: b.durationFrames, moved, phaseChanged, added, removed, textChanged, textAdded, textRemoved, sfxAdded, sfxRemoved, sfxMoved, slack, sceneDur };
 };
 
 /** The answer an agent needs before an edit: what it costs, what moves, and which musical phase changes. */
@@ -708,6 +722,9 @@ export const impactText = (i: ReturnType<typeof impact>) => {
   if (i.textAdded.length) L.push(`  text added: ${i.textAdded.join(", ")}`);
   if (i.textRemoved.length) L.push(`  text removed: ${i.textRemoved.join(", ")}`);
   if (i.sfxAdded.length || i.sfxRemoved.length) L.push(`  sound rows: +${i.sfxAdded.length} -${i.sfxRemoved.length}`);
+  const off = (n: number, c: string) => (n ? `${Math.abs(n)}f ${n > 0 ? "after" : "before"} ${c}` : `on ${c}`);
+  for (const m of i.sfxMoved.slice(0, 8)) L.push(`  sound ${m.key} ${m.file}: f${m.from} -> f${m.to} (${m.to - m.from >= 0 ? "+" : ""}${m.to - m.from}f), now ${off(m.offset, m.cause)}`);
+  if (i.sfxMoved.length > 8) L.push(`  and ${i.sfxMoved.length - 8} more sounds moved against their cause`);
   if (i.added.length || i.removed.length) L.push(`  events: +${i.added.length} -${i.removed.length}`);
   for (const f of i.slack as any[]) L.push(`  reading slack ${f.id}: ${f.from}f -> ${f.to}f`);
   const onKick = i.moved.filter((m) => m.phaseFrom === 0 && m.phaseTo !== 0).map((m) => m.id);

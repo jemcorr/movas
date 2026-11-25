@@ -220,6 +220,21 @@ const T: [string, () => Promise<string | null>][] = [
     const r = await report(d, [`--file=${d}/.work/out/preview.mp4`]);
     return fires(r, "craft.sync", "s02.payA#0") && /s02\.payA#0 \S+ f\d+ \+(3\.\d+|4|4\.\d+|5)\b/.test(r.text) ? null : `flags: ${r.flags.map((f) => f.text).join(" | ").slice(0, 400)}`;
   }],
+  ["sound.offset", async () => {
+    // A sound written off its cue after a save: check names the moved row, report names the offset. A moved cue its sound follows prints no sound line.
+    const d = await filmOf("debt", "offset");
+    const s = await movas(d, ["save"]);
+    if (!s.ok) return `save failed: ${s.text.slice(-300)}`;
+    await edit(d, ["film/s02-accounts.movas", "sfx=ui/drop_003:.5", "sfx=ui/drop_003:.5+4f"]);
+    const c = await movas(d, ["check"]);
+    if (!/sound s02\.payA#0 \S+: f\d+ -> f\d+ \(\+4f\), now 4f after s02\.payA/.test(c.out)) return `check: ${c.out.slice(-400)}`;
+    const r = await movas(d, ["report"]);
+    if (!/new warning sound\.offset s02\.payA#0: \S+ lands 4f after its cause s02\.payA/.test(r.out)) return `report: ${r.out.slice(-400)}`;
+    await edit(d, ["film/s02-accounts.movas", "sfx=ui/drop_003:.5+4f", "sfx=ui/drop_003:.5"]);
+    await edit(d, ["film/s02-accounts.movas", "payA on=A @noteB+1s", "payA on=A @noteB+2s"]);
+    const m = await movas(d, ["check"]);
+    return !m.out.includes("  sound ") && /\b[1-9]\d* events move/.test(m.out) ? null : `moved cue: ${m.out.slice(-400)}`;
+  }],
   ["refuse.no-beat", async () => {
     const d = await debtFilm();
     const r = await report(d, [`--file=${d}/.work/out/preview.mp4`]);

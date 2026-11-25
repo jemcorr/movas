@@ -245,6 +245,8 @@ const analyse = (s: any, c: any) => {
   for (const d of c.deadKeys ?? []) warns.set(`key.dead ${d.id} ${d.key}`, `key.dead ${d.id} ${d.key}`);
   // A quoted string on a verb that takes no text comes from the compile. A hand edit shows it here too.
   for (const p of s.problems) if (p.code === "text.stray") warns.set(`text.stray ${p.id ?? `${p.loc?.file}:${p.loc?.line}`}`, `${p.code} ${p.msg}`);
+  // A sound attached to a cue but written off it. Keyed by row and offset: known once saved, new when an edit adds or changes one.
+  for (const r of s.sfx) if (r.at === `@${r.cause}` && r.offsetFrames) warns.set(`sound.offset ${r.key} ${r.offsetFrames}`, `sound.offset ${r.key}: ${r.file} lands ${Math.abs(r.offsetFrames)}f ${r.offsetFrames > 0 ? "after" : "before"} its cause ${r.cause}`);
   // Every string the frames draw must be a piece of a score text once markup and spacing are gone. Decor is exempt.
   const norm = (x: string) => x.replace(/[*/]/g, "").replace(/\s+/g, " ").trim();
   const scoreTexts: string[] = s.texts.map((t: any) => norm(String(t.text ?? ""))).filter(Boolean);
