@@ -23,6 +23,19 @@ const preview = "preview" in args, scale = parseFloat(args.scale ?? (preview ? "
 const preset = args.preset ?? (preview ? "veryfast" : "medium"), crf = args.crf ?? (preview ? "24" : "16"), threads = args.threads ?? "3", maxEnc = parseInt(args.encoders ?? "6");
 // Each frame is queued on its chunk's ffmpeg stdin and acked at once, with at most --feedq frames (default 60, ~187 MB at 1080x1920) not yet written.
 const FEEDQ = parseInt(args.feedq ?? "60"), inq: Promise<void>[] = [];
+// --hashonly draws and hashes raw frames (into --pixhash) with no encoder, cache write, concat or audio: purity's renders.
+const HASHONLY = "hashonly" in args;
+if (HASHONLY && !("pixhash" in args && "nocache" in args)) { console.error("--hashonly needs --pixhash and --nocache"); Deno.exit(2); }
+// --shuffle=<seed> draws the chunks in a seeded random order on one page, so each chunk follows a history the forward order
+// never gives it: purity's test for state that leaks across chunk starts. Only for --hashonly, whose hashes are by frame.
+const SHUFFLE = args.shuffle === undefined ? null : parseInt(args.shuffle);
+if (SHUFFLE !== null && (!HASHONLY || !Number.isFinite(SHUFFLE))) { console.error("--shuffle=<seed> needs --hashonly and a number"); Deno.exit(2); }
+// --firsts=<f0,f1,...> --group=<k>, with --shuffle: purity's fresh-page renders. The chunk holding firsts[j] belongs to group j,
+// every other chunk to a group drawn from the seed, so the groups split the film. Group k's page draws its own first chunk
+// first, then the rest of its chunks in shuffled order.
+const FIRSTS: number[] | null = args.firsts ? args.firsts.split(",").map(Number) : null, GROUP = parseInt(args.group ?? "-1");
+if (FIRSTS && (SHUFFLE === null || !(GROUP >= 0 && GROUP < FIRSTS.length))) { console.error("--firsts needs --shuffle and --group=<k> below its count"); Deno.exit(2); }
+const mulberry = (seed: number) => { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
 const CHUNK = parseInt(args.chunk ?? "30"), outPath = args.out ?? `${WORK}/out/${preview ? "preview" : "master"}.mp4`;
 const t = { start: performance.now() } as Record<string, number>;
 const lap = (k: string) => { t[k] = performance.now() - t.start; };
@@ -131,7 +144,7 @@ const sha = async (b: BufferSource) => [...new Uint8Array(await crypto.subtle.di
 // The mix is a pure function of the sound rows, the clip files and these options. The same inputs reuse the same file, so a note that moves no sound does not mix again.
 // A miss mixes in a worker thread, started once the page has its job: it runs beside the page's plan, after the shell's start-up
 // and before the encoders need the cores. Only the mux waits for it.
-const hasAudio = !("noaudio" in args) && !args.scenes && !args.range && !stills && !("planOnly" in args);
+const hasAudio = !HASHONLY && !("noaudio" in args) && !args.scenes && !args.range && !stills && !("planOnly" in args);
 const audioOut = `${WORK}/audio.m4a`;
 const startAudio = async () => {
   if (!hasAudio) return { ms: 0, hit: false, samples: 0, level: null };
@@ -243,11 +256,11 @@ const result = await new Promise<any>((resolve, reject) => {
   // One frame's pixels, in the order the page drew them: into the open chunk's encoder, then an ack on the protocol socket.
   const onFrame = (buf: Uint8Array<ArrayBuffer>) => {
     chain = chain.then(async () => {
-      if (!cur) await open();
+      if (!cur && !HASHONLY) await open();
       if ("pixhash" in args) pixHashes[chunks[ci].frames[fi]] = (await sha(buf)).slice(0, 16);
-      while (inq.length >= FEEDQ) await inq.shift(); const wp = cur!.writer.write(buf); wp.catch(reject); inq.push(wp);
+      if (!HASHONLY) { while (inq.length >= FEEDQ) await inq.shift(); const wp = cur!.writer.write(buf); wp.catch(reject); inq.push(wp); }
       frameCount++;
-      fi++; if (fi >= chunks[ci].frames.length) { close(); fi = 0; ci++; }
+      fi++; if (fi >= chunks[ci].frames.length) { if (!HASHONLY) close(); fi = 0; ci++; }
       ctl!.send('{"t":"ack"}');
     }).catch(reject);
   };
@@ -289,8 +302,18 @@ const result = await new Promise<any>((resolve, reject) => {
             if (seen.has(id)) continue; seen.add(id); // Identical frames share one chunk file.
             try { if ("nocache" in args) throw 0; await Deno.stat(path); } catch { need.push(chunk); }
           }
+          if (FIRSTS) {
+            const pick = mulberry(SHUFFLE! ^ 0x9e3779b9), holds = (c: any, f: number) => c.frames[0] <= f && f <= c.frames[c.frames.length - 1];
+            const groupOf = need.map((c) => { const j = FIRSTS.findIndex((f) => holds(c, f)); const r = pick(); return j >= 0 ? j : Math.floor(r * FIRSTS.length); });
+            const mine = need.filter((_, i) => groupOf[i] === GROUP); need.length = 0; need.push(...mine);
+          }
           report.chunks = all.length; report.chunksDrawn = need.length; report.framesDrawn = need.reduce((a, c) => a + c.frames.length, 0); report.framesTotal = m.frames.length;
           report.drawnRanges = mergeFrames(need.flatMap((c) => c.frames));
+          if (SHUFFLE !== null) { // Fisher-Yates on mulberry32(seed)
+            const rnd = mulberry(SHUFFLE + (FIRSTS ? GROUP + 1 : 0));
+            for (let i = need.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [need[i], need[j]] = [need[j], need[i]]; }
+            if (FIRSTS) { const i = need.findIndex((c) => c.frames[0] <= FIRSTS[GROUP] && FIRSTS[GROUP] <= c.frames[c.frames.length - 1]); if (i > 0) need.unshift(...need.splice(i, 1)); }
+          }
           chunks = need; report.all = all;
           ws.send(JSON.stringify({ t: "need", chunks: need.map((c) => ({ frames: c.frames })) }));
         })().catch(reject);
@@ -312,6 +335,19 @@ try { shell.kill("SIGKILL"); } catch { /* gone */ }
 server.shutdown();
 
 const checks = plan.checks;
+if (HASHONLY) {
+  // Every frame the plan lists gets a hash: a chunk skipped as a duplicate takes its drawn twin's, position by position.
+  const pix: Record<number, string> = report.pixHashes, drawn = new Map<string, number[]>();
+  for (const c of report.all) if (c.frames.every((f: number) => f in pix)) drawn.set(c.id, c.frames);
+  for (const c of report.all) { const twin = drawn.get(c.id); if (twin) c.frames.forEach((f: number, i: number) => { if (!(f in pix)) pix[f] = pix[twin[i]]; }); }
+  const mine = FIRSTS ? report.all.filter((c: any) => drawn.has(c.id)) : report.all;
+  const missing = mine.flatMap((c: any) => c.frames).filter((f: number) => !(f in pix));
+  if (missing.length) { console.error(`error hashonly: ${missing.length} frames have no hash, first ${missing[0]}`); Deno.exit(5); }
+  await Deno.writeTextFile(args.pixhash === "1" ? `${WORK}/pixhash.json` : args.pixhash, JSON.stringify(pix));
+  console.log(JSON.stringify({ frames: Object.keys(pix).length, ms: Math.round(t.frames) }));
+  traceOut("hashonly", { framesDrawn: report.framesDrawn, planMs: Math.round(report.planMs ?? 0), page: report.draw ? { drawMs: Math.round(report.draw.drawMs), readMs: Math.round(report.draw.readMs), waitMs: Math.round(report.draw.waitMs ?? 0) } : null });
+  Deno.exit(0);
+}
 if (args.checksOut) await Deno.writeTextFile(args.checksOut, JSON.stringify(checks, null, 1));
 if (stills) {
   const dir = args.out ?? `${WORK}/stills`; await Deno.mkdir(dir, { recursive: true });

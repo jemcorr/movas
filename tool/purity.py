@@ -2,25 +2,31 @@
 """./movas purity: checks that a frame draws the same whatever the render started with.
 
 The chunk cache serves a frame drawn in one render to every later render. That is only safe when a frame's pixels depend on
-its display list alone, not on what the page drew before it (GL state, a bake, an image load). This check renders the whole
-film once, then every scene alone, all with --nocache in a work folder of their own, and compares the raw frames' hashes,
-taken before the encoder. A scene drawn alone that differs from the same frames in the full render is a defect: a note that
-starts there would cache frames a full render never draws.
+its display list alone, not on what the page drew before it (GL state, a bake, an image load). A note render can start at any
+chunk, on a fresh page, so a frame whose pixels depend on its history poisons the cache with frames a full render never draws.
+
+This check renders the whole film once, in order, as the reference. Then it renders one fresh page per scene: each page draws
+its scene's first chunk first, then a seeded random share of the other chunks in a random order. The pages split the film, so
+every chunk is drawn once more, on a fresh page and after a history the forward order never gives it; every scene start is
+drawn first on a page of its own. The raw frames' hashes, taken before any encoder, are compared with the reference.
 
 Renders oscillate a little: now and then one frame draws differently from one run to the next. So a scene with at most
 --noise frames that differ (default 2) is reported as noise and passes; a state leak shows as a run of frames (the avatar
-flip it was written for was 462 of 465). Exit 1 on any defect. --scenes=s03,s07 checks only those scenes against the
-full render. It takes about as long as two full renders, with ultrafast encoding, and touches neither the film's cache nor
-its outputs.
+flip it was written for was 462 of 465). Exit 1 on any defect. --seed picks the split and the order (printed; a new one each
+run unless given), so a leak that only some orders show can pass one run and fail the next. --scenes=s03,s07 starts fresh
+pages only at those scenes; the pages still split the whole film. Renders hash raw frames with no encoder (--hashonly), at
+--scale (default 0.5), --jobs at a time (default 3), each lane in a work folder of its own. It touches neither the film's
+cache nor its outputs.
 """
 import argparse
 import json
 import os
-import re
+import queue
 import shutil
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MOVAS = os.path.dirname(HERE)
@@ -31,54 +37,89 @@ PORT = os.environ.get("MOVAS_PORT") or "3517"
 
 
 def scenes():
-    out = []
-    for name in sorted(os.listdir(os.path.join(FILM, "film"))):
-        if name.endswith(".movas"):
-            for line in open(os.path.join(FILM, "film", name), encoding="utf-8"):
-                m = re.match(r"scene\s+(\S+)", line)
-                if m:
-                    out.append(m.group(1))
-    return out
+    """{scene id: start frame}, from the compiler, so the ids and frames are the render's own."""
+    src = (f"import {{ loadFilm, solve }} from {json.dumps('file://' + os.path.join(MOVAS, 'tool', 'movas.ts'))};"
+           f"const s: any = solve(await loadFilm({json.dumps(os.path.join(FILM, 'film'))}), {json.dumps(PUBLIC)});"
+           "console.log(JSON.stringify(s.scenes.map((x: any) => [x.id, x.startFrame])));")
+    p = subprocess.run(["deno", "eval", "--no-prompt", src], capture_output=True, text=True)
+    if p.returncode != 0:
+        sys.exit(f"purity: the score did not compile:\n{p.stderr[-2000:]}")
+    return dict(json.loads(p.stdout.strip().splitlines()[-1]))
 
 
-def render(dir, tag, flags):
-    """One --nocache render into dir. Returns {frame: raw-frame hash} for every frame in its manifest."""
-    pix, out = os.path.join(dir, f"{tag}.pix.json"), os.path.join(dir, "out", f"{tag}.mp4")
-    args = [os.path.join(MOVAS, "render.sh"), f"--port={PORT}", f"--work={dir}", f"--public={PUBLIC}", "--preset=ultrafast",
-            "--nocache", "--noaudio", f"--pixhash={pix}", f"--out={out}", *flags]
+def render(dir, tag, flags, port, scale):
+    """One --hashonly --nocache render into dir. Returns {frame: raw-frame hash} for every frame it drew."""
+    pix = os.path.join(dir, f"{tag}.pix.json")
+    args = [os.path.join(MOVAS, "render.sh"), f"--port={port}", f"--work={dir}", f"--public={PUBLIC}", "--hashonly", f"--scale={scale}",
+            "--nocache", "--noaudio", f"--pixhash={pix}", *flags]
     t0 = time.time()
     p = subprocess.run(args, cwd=MOVAS, env={**os.environ, "MOVAS_WORK": dir, "MOVAS_FILM": FILM}, capture_output=True, text=True)
     if p.returncode != 0:
         sys.exit(f"purity: the {tag} render failed (exit {p.returncode}):\n{p.stderr[-2000:]}")
     hashes = {int(f): h for f, h in json.load(open(pix)).items()}
-    frames = [f for c in json.load(open(out + ".manifest.json"))["chunks"] for f in range(c["from"], c["from"] + c["frames"])]
-    if sorted(frames) != sorted(hashes):
-        sys.exit(f"purity: the {tag} render hashed {len(hashes)} frames but its manifest lists {len(frames)}.")
     print(f"{tag}: {len(hashes)} frames hashed in {time.time() - t0:.1f} s", flush=True)
     return hashes
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Render every scene alone and compare its raw frames with a full render.")
-    ap.add_argument("--scenes", help="comma-separated scene ids; default all")
+    ap = argparse.ArgumentParser(description="Draw every chunk again on fresh pages in a random order and compare its raw frames with a full render.")
+    ap.add_argument("--scenes", help="comma-separated scene ids whose starts get a fresh page; default all")
     ap.add_argument("--noise", type=int, default=2, help="differing frames per scene still read as run-to-run noise")
+    ap.add_argument("--seed", type=int, help="split and order of the fresh pages; default a new one each run")
+    ap.add_argument("--scale", default="0.5", help="frame scale of every purity render")
+    ap.add_argument("--jobs", type=int, default=3, help="renders at a time, each in a lane of its own")
     a = ap.parse_args()
-    ids = a.scenes.split(",") if a.scenes else scenes()
+    starts = scenes()
+    ids = a.scenes.split(",") if a.scenes else list(starts)
+    unknown = [s for s in ids if s not in starts]
+    if unknown:
+        sys.exit(f"purity: no scene {', '.join(unknown)}. Scenes: {', '.join(starts)}")
+    ids.sort(key=lambda s: starts[s])
+    firsts = ",".join(str(starts[s]) for s in ids)
+    seed = a.seed if a.seed is not None else int.from_bytes(os.urandom(3), "big")
+    jobs = max(1, a.jobs)
     dir = os.path.join(WORK, "purity")
     shutil.rmtree(dir, ignore_errors=True)
-    os.makedirs(os.path.join(dir, "out"))
-    full = render(dir, "full", [])
+    lanes = queue.Queue()
+    for k in range(jobs):
+        os.makedirs(os.path.join(dir, f"lane{k}"))
+        lanes.put(k)
+
+    def job(tag, flags):
+        k = lanes.get()
+        try:
+            return render(os.path.join(dir, f"lane{k}"), tag, flags, str(int(PORT) + k), a.scale)
+        finally:
+            lanes.put(k)
+
+    with ThreadPoolExecutor(jobs) as ex:
+        full_f = ex.submit(job, "full", [])
+        page_f = [ex.submit(job, f"from-{s}", [f"--shuffle={seed}", f"--firsts={firsts}", f"--group={k}"]) for k, s in enumerate(ids)]
+        full = full_f.result()
+        pages = [f.result() for f in page_f]
+    drawn = {}
+    for p in pages:
+        drawn.update(p)
+    if set(drawn) != set(full):
+        sys.exit(f"purity: the fresh pages drew {len(drawn)} frames, the full render {len(full)}.")
+    order = sorted(starts.items(), key=lambda kv: kv[1])
+    scene_of = lambda f: max((s for s, st in order if st <= f), key=lambda s: starts[s], default=order[0][0])
+    by = {}
+    for f, h in drawn.items():
+        if full[f] != h:
+            by.setdefault(scene_of(f), []).append(f)
+    print(f"  fresh pages from {len(ids)} scene starts, --seed={seed}")
     bad = 0
-    for s in ids:
-        alone = render(dir, s, [f"--scenes={s}"])
-        diff = sorted(f for f, h in alone.items() if full.get(f) != h)
-        if diff and len(diff) <= a.noise:
+    for s, _ in order:
+        if s not in by:
+            continue
+        diff = sorted(by[s])
+        if len(diff) <= a.noise:
             print(f"  noise {s}: {len(diff)} frame(s) differ, {', '.join(map(str, diff))}; at most --noise={a.noise}, so not a defect")
             continue
         bad += len(diff)
-        if diff:
-            print(f"  DEFECT {s}: {len(diff)} of {len(alone)} frames differ from the full render, frames {diff[0]}..{diff[-1]}")
-    print(f"{'FAIL' if bad else 'PASS'} purity: {len(ids)} scenes, {bad} frames differ")
+        print(f"  DEFECT {s}: {len(diff)} frames differ from the full render, frames {diff[0]}..{diff[-1]}")
+    print(f"{'FAIL' if bad else 'PASS'} purity: {len(full)} frames, {len(ids)} fresh pages, {bad} frames differ")
     shutil.rmtree(dir, ignore_errors=True)
     sys.exit(1 if bad else 0)
 
