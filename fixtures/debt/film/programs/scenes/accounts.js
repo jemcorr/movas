@@ -17,7 +17,6 @@ export async function install({ gl, programs, extra, fmt }) {
   extra.s02 = (v, f) => {
     const flipAt = v.ev("flipA");
     const ops = [{ op: "fill", stops: [[0, "#10141c"], [1, "#04060a"]], g: [0, 0, 0, H] }];
-    if (SEED === "flow") for (let i = 0; i < 16; i++) ops.push({ op: "rect", x: i * 80 + (f % 2 ? 3 : -3), y: 0, w: 40, h: H, color: i % 2 ? "#cccccc" : "#333333" });
     for (const [p, x] of Object.entries(CARD)) {
       const kids = [{ op: "rect", id: `${v.id}.${p}.bg`, x, y: Y, w: cardW, h: cardH, r: 28, color: "#f4f1ea" }];
       let y = Y + 150;
@@ -57,6 +56,8 @@ export async function install({ gl, programs, extra, fmt }) {
       if (f > 10) ops.push({ op: "rect", x: 0, y: 0, w: W, h: 80, color: "#202833" });
     }
     // "blank" cuts to black for 6 frames mid-scene (local f60-65) and back: the cards vanish and return.
+    // "flow" lays stripes that step 6 px back and forth every frame over the whole picture, cards included.
+    if (SEED === "flow") for (let i = 0; i < 16; i++) ops.push({ op: "rect", decor: true, x: i * 80 + (f % 2 ? 3 : -3), y: 0, w: 40, h: H, color: i % 2 ? "#cccccc" : "#333333" });
     if (SEED === "blank" && f >= 60 && f < 66) ops.push({ op: "rect", decor: true, x: 0, y: 0, w: W, h: H, color: "#000000" });
     // "dip" cuts to black for the scene's last 8 frames (it ends 3 s after flipA, 24 fps), into the next scene's opening background.
     if (SEED === "dip" && f >= flipAt + 64) ops.push({ op: "rect", decor: true, x: 0, y: 0, w: W, h: H, color: "#000000" });
