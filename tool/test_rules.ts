@@ -441,6 +441,27 @@ export async function install({ extra }) {
     }
     return null;
   }],
+  ["known.migrate", async () => {
+    // A known list saved before count-ups collapsed holds one key per drawn number. Read, it is the one numeric key: no false delta in report or do.
+    const d = await filmOf("debt", "kmig", [SEED("count"), ["film/s02-accounts.movas", "cue flipA", `text total on=C @noteA "90"\ncue flipA`]]);
+    const s = await movas(d, ["save"]);
+    if (!s.ok) return `save failed: ${s.text.slice(-300)}`;
+    const kf = `${d}/.movas/known_issues.json`, k = JSON.parse(await Deno.readTextFile(kf));
+    let olds: string[] = [];
+    for (const v of Object.values<any>(k.versions)) {
+      if (!v.defects?.["text.unregistered|s02.total|numeric"]) continue;
+      delete v.defects["text.unregistered|s02.total|numeric"];
+      ["0", "12", "47"].forEach((n, i) => { v.defects[`text.unregistered|s02.total|${i}`] = `text.unregistered s02.total f${200 + i}: "${n}"`; });
+      olds = Object.keys(v.defects);
+    }
+    if (!olds.length) return "the saved list has no numeric key to turn old";
+    await Deno.writeTextFile(kf, JSON.stringify(k));
+    const r = await movas(d, ["report"]);
+    if (!/: 0 new defects, 0 gone/.test(r.out)) return `report on an old list: ${r.out.split("\n")[0]}`;
+    await Deno.writeTextFile(`${d}/.movas/do-last.json`, JSON.stringify({ defects: olds, warnings: [] }));
+    const h = await movas(d, ["do"]);
+    return /0 new defects, 0 new warnings, 0 gone/.test(h.out) ? null : `do on an old do-last: ${h.text.slice(0, 400)}`;
+  }],
   ["text.numeric-end", async () => {
     // A count that ends off its score number is its own defect, new against a saved count that ended right. from= also bounds the values.
     const count = (name: string, from: string, cap: string) => filmOf("debt", name, [SEED("count"), ["film/s02-accounts.movas", "cue flipA", `text total on=C @noteA${from} "90"\ncue flipA`], ["film/programs/scenes/accounts.js", "Math.min(+t.text,", `Math.min(+t.text${cap},`]]);

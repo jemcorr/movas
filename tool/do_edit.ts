@@ -336,3 +336,25 @@ export const wordsProof = (o: {
   const lit = o.literals.find((l) => news.some((t) => lower(l.line).includes(t)) || (l.changed && tos.some((t) => lower(l.line).includes(t))));
   return lit ? { state: "literal", where: lit.where } : { state: "none" };
 };
+
+/** A drawn or score string read as a number: digits with thousands separators, or NaN. */
+export const numOf = (x: string) => {
+  if (!/^[-+−]?\d[\d,.'   ]*$/.test(x)) return NaN;
+  const y = x.replace("−", "-");
+  return parseFloat(/^[-+]?\d{1,3}([,.'   ]\d{3})+$/.test(y) ? y.replace(/[^\d+-]/g, "") : y.replace(/['   ]/g, "").replace(",", "."));
+};
+/** Known keys saved before count-ups collapsed (one `text.unregistered|<id>|<n>` per drawn number) read as the id's one `|numeric` key,
+ * as the check keys them now: the id's score text is a number and, when the message is kept, so is the drawn string. Read path only:
+ * the file on disk changes when the film is saved. */
+export const migrateKnown = (keys: Map<string, string>, texts: { id: string; text: string }[]): Map<string, string> => {
+  const num = new Set(texts.filter((t) => !isNaN(numOf(t.text.replace(/[*/]/g, "").replace(/\s+/g, " ").trim()))).map((t) => t.id));
+  const out = new Map<string, string>();
+  for (const [k, msg] of keys) {
+    const m = /^text\.unregistered\|(.+)\|(\d+)$/.exec(k), drawn = /: "([^"]*)"/.exec(msg ?? "")?.[1];
+    if (m && num.has(m[1]) && (msg === "" || (drawn !== undefined && !isNaN(numOf(drawn))))) {
+      const nk = `text.unregistered|${m[1]}|numeric`;
+      if (!out.has(nk)) out.set(nk, `text.unregistered ${m[1]}: a count-up, saved before its numbers were one key`);
+    } else out.set(k, msg);
+  }
+  return out;
+};

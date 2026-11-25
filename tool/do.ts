@@ -5,7 +5,7 @@ import { unchanged } from "./options.ts";
 import type { Level } from "../runtime/mix.ts";
 import {
   applyAccent, atOfRaw, costSentences, formatAt, hasMarkup, isCommentLine, nextId, parseAt, parseValue, plainText, rankSplits,
-  accentSpan, replaceRepeats, sentencePairs, type Shape, shapeOf, STOP_DEFAULT, TEXT_KEYS, textOfRaw, unquote, withAt, withKey, withText, wordsProof,
+  accentSpan, migrateKnown, replaceRepeats, sentencePairs, type Shape, shapeOf, STOP_DEFAULT, TEXT_KEYS, textOfRaw, unquote, withAt, withKey, withText, wordsProof,
 } from "./do_edit.ts";
 
 export type DoCtx = {
@@ -766,11 +766,11 @@ type Form = "text" | "insert" | "remove" | "keys" | "hold" | "hand";
 const baselineKeys = async (ctx: DoCtx): Promise<Keys> => {
   try {
     const j = JSON.parse(await Deno.readTextFile(`${ctx.HERE}/.movas/do-last.json`));
-    return { defects: new Set(j.defects ?? []), warns: new Set(j.warnings ?? []) };
+    return { defects: new Set(migrateKnown(new Map((j.defects ?? []).map((k: string) => [k, ""])), ctx.compile().texts).keys()), warns: new Set(j.warnings ?? []) };
   } catch { /* no do yet in this tree */ }
   const head = (await ctx.git("rev-parse", "--short=12", "--verify", "--quiet", "HEAD")).out.trim();
   const v = head ? ctx.readKnown()?.versions?.[head] : undefined;
-  return { defects: new Set(Object.keys(v?.defects ?? {})), warns: new Set(Object.keys(v?.warnings ?? {})) };
+  return { defects: new Set(migrateKnown(new Map(Object.entries<string>(v?.defects ?? {})), ctx.compile().texts).keys()), warns: new Set(Object.keys(v?.warnings ?? {})) };
 };
 
 /** Step 3: one plan pass on the real tree, and the keys that are new or gone against the baseline. `fail` names why the plan did not run. */

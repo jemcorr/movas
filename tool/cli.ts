@@ -2,7 +2,7 @@
 import { hashTree, impact, impactText, loadFilm, solve, timelineMd } from "./movas.ts";
 import { sha256Hex } from "./ops.ts";
 import { doctor } from "./doctor.ts";
-import { accentSpan, firstErrorLine, isCommentLine } from "./do_edit.ts";
+import { accentSpan, firstErrorLine, isCommentLine, migrateKnown, numOf } from "./do_edit.ts";
 import { type Level, levelFor } from "../runtime/mix.ts";
 
 // HERE is the tool. ROOT is the film: the folder the launcher names in MOVAS_FILM. Before the split they were one folder.
@@ -291,11 +291,6 @@ const analyse = (s: any, c: any, lv: Level | null = null) => {
   const unreg = new Map<string, { name: string; text: string; first: number }>();
   // A count-up draws many numbers under one id whose score text is a number: one defect per id, not one per value.
   // `from=` on the line states where it counts from, and numbers between it and the score's number pass.
-  const numOf = (x: string) => {
-    if (!/^[-+−]?\d[\d,.'   ]*$/.test(x)) return NaN;
-    const y = x.replace("−", "-");
-    return parseFloat(/^[-+]?\d{1,3}([,.'   ]\d{3})+$/.test(y) ? y.replace(/[^\d+-]/g, "") : y.replace(/['   ]/g, "").replace(",", "."));
-  };
   const numeric = new Map<string, { n: number; lo: [number, string]; hi: [number, string]; first: number; score: string; seen: Set<string>; from: number }>();
   // The number each such id shows last: a count that stops off the score's number is its own defect, keyed by the number it ends on.
   const ends = new Map<string, { dn: number; text: string; last: number; sn: number; score: string }>();
@@ -605,7 +600,7 @@ else if (cmd === "at") {
   if (full || !head) listAll([]);
   else {
     let base: any = null, note = "";
-    if (rec) base = { defects: new Map<string, string>(Object.entries<string>(rec.defects)), warns: new Map<string, string>(Object.entries<string>(rec.warnings)), rows: new Map<string, any>(Object.entries<any>(rec.texts)) };
+    if (rec) base = { defects: migrateKnown(new Map<string, string>(Object.entries<string>(rec.defects)), sNow.texts), warns: new Map<string, string>(Object.entries<string>(rec.warnings)), rows: new Map<string, any>(Object.entries<any>(rec.texts)) };
     else {
       const dir = await scoreAt(head), bp = await planFor(dir, "base", flags, true);
       if (bp) { const sb = compile(dir); base = analyse(sb, bp, await soundLevel(sb)); }
