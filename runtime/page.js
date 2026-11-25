@@ -1,6 +1,6 @@
 // Runs in the pinned headless shell. It holds no state between runs: the server sends the plan, the page computes display
 // lists, reports their hashes and text boxes, then draws only the chunks the server asks for.
-import { Compositor, coveredBy, flatten } from "./reelrt.js";
+import { Compositor, coveredBy, flatten, parseColor } from "./reelrt.js";
 import { makeFilm } from "/programs/film.js";
 import { scanFrame } from "./scan.js";
 import { Motion } from "./motion.js";
@@ -128,7 +128,25 @@ const drawsSomething = (list, op = 1) => list.some((o) => {
 });
 const deadAir = []; let emptyFrom = null;
 const DEAD_MIN = Math.round(1.5 * job.solved.clock.fps); // Shorter gaps read as a beat.
+// A flat frame: the last opaque op that covers the whole frame (a fill, or a full-frame rect, decor or not) has nothing visible after it.
+// Ops under a transform or a clip never count as a cover: their reach is not the frame. Returns the state after the list.
+const flatAfter = (list, op = 1, plain = true, st = false) => {
+  for (const o of list) {
+    if (!o) continue;
+    const a = op * (o.opacity ?? 1);
+    if (o.op === "group") { st = flatAfter(o.children ?? [], o.filter?.brightness ? a * Math.min(1, o.filter.brightness) : a, plain && !o.m && !o.clip && !o.filter, st); continue; }
+    const cover = plain && !o.m && a >= 0.99 && !o.screen && (o.op === "fill" ? (o.stops ?? [[0, o.color]]).every(([, c]) => parseColor(c)[3] >= 0.99)
+      : o.op === "rect" && o.x <= 0 && o.y <= 0 && o.x + o.w >= fmt.w && o.y + o.h >= fmt.h && parseColor(o.color)[3] >= 0.99 && !(o.r > 0) && !(o.radii ?? []).some((r) => r > 0));
+    // A fill that does not cover (a vignette, a wash, a flash) shades the frame and adds no picture, as in drawsSomething.
+    if (cover) st = true; else if (a > 0.05 && o.op !== "fill") st = false;
+  }
+  return st;
+};
+// Runs of flat frames, with whether a non-flat frame bounds each side and how many text ids show on both sides. Gaps: per text id, absent then back within 1 s.
+const blank = []; let flatRun = null, prevIds = null, prevF = null, fi = -1;
+const gaps = []; const GAP_MAX = Math.round(job.solved.clock.fps);
 for (const f of frames) {
+  fi++;
   const list = film.frame(f);
   const j = JSON.stringify(list);
   let salt = ""; for (const k in job.programHash) if (j.includes(`"program":"${k}"`)) salt += job.programHash[k];
@@ -148,7 +166,8 @@ for (const f of frames) {
     items.forEach((it, idx) => {
       if (it.k !== "text" || it.a < 0.5 || it.vis < 0.05) return;
       const s = (textStats[it.id] ??= { id: it.id, text: it.text, scene: it.scene, first: f, last: f, frames: 0, full: 0, clipped: 0, covered: 0, off: 0, minPx: 1e9, maxPx: 0, margin: 1e9 });
-      s.last = f; s.frames++; s.minPx = Math.min(s.minPx, it.px); s.maxPx = Math.max(s.maxPx, it.px);
+      if (s.lastI !== undefined && fi - s.lastI > 1 && fi - s.lastI - 1 <= GAP_MAX && f - s.last === fi - s.lastI) gaps.push({ id: it.id, first: s.last + 1, n: f - s.last - 1 });
+      s.lastI = fi; s.last = f; s.frames++; s.minPx = Math.min(s.minPx, it.px); s.maxPx = Math.max(s.maxPx, it.px);
       const [x0, y0, x1, y1] = it.box;
       // Only once the text has come in: a slam-in overshoots the frame for a frame or two while it is still fading up.
       const off = it.a >= 0.9 && (x0 < -2 || y0 < -2 || x1 > fmt.w + 2 || y1 > fmt.h + 2);
@@ -170,8 +189,16 @@ for (const f of frames) {
       const ix = Math.min(A.box[2], B.box[2]) - Math.max(A.box[0], B.box[0]), iy = Math.min(A.box[3], B.box[3]) - Math.max(A.box[1], B.box[1]);
       if (ix > 4 && iy > 4) { const k = `${A.id} x ${B.id}`; const e = pairs.get(k) ?? { a: A.id, b: B.id, frames: 0, first: f, transition: A.scene !== B.scene }; e.frames++; pairs.set(k, e); }
     }
+    const ids = new Set(texts.map((t) => t.id)), near = prevF === f - 1;
+    if (flatRun && !near) { blank.push(flatRun); flatRun = null; }
+    if (flatAfter(list)) { if (flatRun) flatRun.n++; else flatRun = { first: f, n: 1, before: near && prevIds !== null, after: false, vanish: 0, ids: near ? prevIds : null }; prevIds = null; }
+    else { if (flatRun) { flatRun.after = true; flatRun.vanish = flatRun.ids ? [...flatRun.ids].filter((id) => ids.has(id)).length : 0; blank.push(flatRun); flatRun = null; } prevIds = ids; }
+    prevF = f;
   }
 }
+if (flatRun) blank.push(flatRun);
+for (const b of blank) delete b.ids;
+for (const s of Object.values(textStats)) delete s.lastI;
 if (emptyFrom !== null && frames.length && frames[frames.length - 1] + 1 - emptyFrom >= DEAD_MIN) deadAir.push({ first: emptyFrom, n: frames[frames.length - 1] + 1 - emptyFrom });
 const planMs = realNow() - t0;
 // Motion: steps and spikes per element, tracked over runs of frames between scene starts. A run whose frames hash as a run
@@ -212,7 +239,7 @@ if (job.checks !== false && job.motion) {
 if (job.scan) { let batch = []; for (const f of frames) { batch.push([f, scanFrame(film.frame(f), comp)]); if (batch.length >= 120) { say({ t: "scan", rows: batch }); batch = []; await settle(); } } if (batch.length) say({ t: "scan", rows: batch }); }
 const list = frames.map((f) => hashes.get(f));
 await settle();
-say({ t: "plan", kvReads: Object.fromEntries(Object.entries(kvReads).map(([k, s]) => [k, [...s]])), kvEnum: [...kvEnum], planMs, frames, hashes: list, checks: { texts: Object.values(textStats), collisions: [...pairs.values()], occluded: occl, offFrame: Object.fromEntries(Object.entries(offFrame).map(([k, v]) => [k, { n: v.length, first: v[0] }])), drawn: [...drawn.values()], landBoxes, deadAir, seen, ...(motion ? { motion } : {}) }, bakes: comp.bakes });
+say({ t: "plan", kvReads: Object.fromEntries(Object.entries(kvReads).map(([k, s]) => [k, [...s]])), kvEnum: [...kvEnum], planMs, frames, hashes: list, checks: { texts: Object.values(textStats), collisions: [...pairs.values()], occluded: occl, offFrame: Object.fromEntries(Object.entries(offFrame).map(([k, v]) => [k, { n: v.length, first: v[0] }])), drawn: [...drawn.values()], landBoxes, deadAir, blank, gaps, seen, ...(motion ? { motion } : {}) }, bakes: comp.bakes });
 
 // ---------- Draw only what is missing. ----------
 const need = await next();

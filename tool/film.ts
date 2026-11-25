@@ -261,7 +261,7 @@ export const buildReport = (o: { s: any; checks: any; rows: Map<number, Item[]>;
         ...(px && !x ? { "flow_jitter.why": "the pixel pass of the encoded file has no row for this scene" } : {}),
       } });
   }
-  const au = px?.audio, haveSound = au && !au.none;
+  const au = px?.audio, haveSound = au && !au.none, blanks: number[][] = px?.blank ?? [];
   const silent = haveSound ? (au.silence ?? []).filter((q: number[]) => (q[1] - q[0]) / fps >= lim("silence.seconds")) : [];
   const noSound = au?.none ? "the encoded file has no audio" : "no encoded file was given, so this was not measured";
   // Event sounds found at a confident peak, worst offset first. Unfound ones are listed apart: a buried sound is not a late one.
@@ -273,6 +273,7 @@ export const buildReport = (o: { s: any; checks: any; rows: Map<number, Item[]>;
       silence_s: haveSound ? Math.max(0, ...silent.map((q: number[]) => Math.round((q[1] - q[0]) / fps * 10) / 10)) : null,
       cue_lag_frames: sure.length ? Math.abs(sure[0].off) : null,
       bed_off_ms: haveSound && au.bedPhaseMs !== undefined ? (au.bedPhasePeak >= lim("bed.peak") ? Math.abs(au.bedPhaseMs) : 0) : null,
+      blank_frames: px?.blank ? blanks.reduce((n: number, r: number[]) => n + r[1] - r[0] + 1, 0) : null,
     },
     details: {
       "clip_samples.why": noSound, "silence_s.why": noSound, "cue_lag_frames.why": !haveSound ? noSound : cues.length ? `no event sound was found at a correlation of ${lim("sync.peak")} or more` : "the film has no event sounds", "bed_off_ms.why": haveSound ? "the film has no beat grid, so the bed's beat has nothing to sit on" : noSound,
@@ -280,6 +281,8 @@ export const buildReport = (o: { s: any; checks: any; rows: Map<number, Item[]>;
       silence_s: silent.map((q: number[]) => `f${q[0]} to f${q[1]} in ${sceneOf(q[0])?.id ?? "?"}`).join(", "),
       cue_lag_frames: sure.length ? `${sure.length} of ${cues.length} events found${sure[0].off ? `; worst, in frames: ${sure.filter((q) => q.off).slice(0, 3).map(cueName).join(", ")}` : ", all on their cues"}` : "",
       bed_off_ms: haveSound && au.bedPhaseMs !== undefined ? `peak ${au.bedPhasePeak}x` : "",
+      "blank_frames.why": px ? "the pixel pass of the encoded file has no flat-frame runs" : "no encoded file was given, so this was not measured",
+      blank_frames: blanks.map((r: number[]) => `f${r[0]}-${r[1]} in ${sceneOf(r[0])?.id ?? "?"}`).join(", "),
     } };
   facts.push(filmRow);
 

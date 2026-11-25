@@ -54,6 +54,10 @@ export async function install({ gl, programs, extra, fmt }) {
       for (let i = 0; i < 12; i++) ops.push({ op: "text", decor: true, text: `word${i}`, size: 30, weight: 600, color: "#ffffff", x: 40 + i * 100, y: 60, align: "left" });
       if (f > 10) ops.push({ op: "rect", x: 0, y: 0, w: W, h: 80, color: "#202833" });
     }
+    // "blank" cuts to black for 6 frames mid-scene (local f60-65) and back: the cards vanish and return.
+    if (SEED === "blank" && f >= 60 && f < 66) ops.push({ op: "rect", decor: true, x: 0, y: 0, w: W, h: H, color: "#000000" });
+    // "dip" cuts to black for the scene's last 8 frames (it ends 3 s after flipA, 24 fps), into the next scene's opening background.
+    if (SEED === "dip" && f >= flipAt + 64) ops.push({ op: "rect", decor: true, x: 0, y: 0, w: W, h: H, color: "#000000" });
     return ops;
   };
 }

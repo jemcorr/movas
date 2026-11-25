@@ -210,6 +210,41 @@ const T: [string, () => Promise<string | null>][] = [
     const none = await report(d, ["--nofile"]);
     return none.cannot.some((l) => l.startsWith("- craft.clipping") && l.includes("no encoded file")) ? null : `no refusal without a file: ${none.cannot.join(" | ").slice(0, 300)}`;
   }],
+  ["blank.span", async () => {
+    // A cut to black mid-scene is a defect of the plan; the scene's own first frames on its background are not.
+    const full = async (d: string) => { const r = await movas(d, ["report", "--full"]); if (!r.ok) throw new Error(`report failed: ${r.text.slice(-300)}`); return r.out; };
+    const seeded = await full(await filmOf("debt", "blk", [SEED("blank")]));
+    if (!/blank\.span s02 f204-209 \(6 frames\)/.test(seeded)) return `seeded: ${seeded.split("\n").filter((l) => l.includes("blank")).join(" | ") || "no blank.span"}`;
+    const clean = await full(await debtFilm());
+    return /blank\.span|text\.gap/.test(clean) ? `clean: ${clean.split("\n").filter((l) => /blank|gap/.test(l)).join(" | ")}` : null;
+  }],
+  ["blank.span-vignette", async () => {
+    // The page's vignette is a fill drawn over everything: it is not picture, so the cut to black still reads as one.
+    const r = await movas(await filmOf("debt", "blkv", [SEED("blank"), ["film/rules.movas", "style dock line=8f stagger=3f dock=10f", "style dock line=8f stagger=3f dock=10f\nstyle page vignette=0.5"]]), ["report", "--full"]);
+    return /blank\.span s02 f204-209 \(6 frames\)/.test(r.out) ? null : `vignette: ${r.out.split("\n").filter((l) => l.includes("blank")).join(" | ") || "no blank.span"}`;
+  }],
+  ["blank.span-boundary", async () => {
+    // A dip to black over a scene's last frames into the next scene is a transition: a warning, not a defect.
+    const r = await movas(await filmOf("debt", "blkb", [SEED("dip")]), ["report", "--full"]), [d, w = ""] = r.out.split("## warnings");
+    return !d.includes("blank.span") && /blank\.span s02 f\d+-\d+ \(\d+ frames\) into s03/.test(w) ? null : `boundary: ${r.out.split("\n").filter((x) => x.includes("blank.span")).join(" | ") || "no blank.span"}`;
+  }],
+  ["craft.blank", async () => {
+    // Flat frames between two hard cuts fire; the same dip with 10-frame ramps does not, nor does the clean preview.
+    const d = await debtFilm();
+    const clean = `${d}/.work/out/preview.mp4`;
+    const seeded = async (name: string, k: string) => {
+      const out = `${d}/.work/out/${name}.mp4`;
+      const f = await sh("ffmpeg", ["-v", "error", "-y", "-i", clean, "-vf", `geq=lum='lum(X,Y)*${k}':cb='128+(cb(X,Y)-128)*${k}':cr='128+(cr(X,Y)-128)*${k}'`, "-c:a", "copy", out]);
+      if (!f.ok) throw new Error(f.err);
+      return report(d, [`--file=${out}`]);
+    };
+    const cut = await seeded("cut", "(1-between(N,200,209))");
+    if (!fires(cut, "craft.blank", "f200-209")) return `cut: ${ids(cut)}`;
+    const dip = await seeded("dip", "clip((abs(N-204.5)-5)/11,0,1)");
+    if (fires(dip, "craft.blank")) return `a ramped dip fired: ${ids(dip)}`;
+    const none = await report(d, [`--file=${clean}`]);
+    return fires(none, "craft.blank") ? `clean: ${ids(none)}` : null;
+  }],
   ["craft.sync", async () => {
     // Each event sound is found by its clip: the clean preview reads on cue, one sound written 4 frames late is named.
     const clean = await report(await debtFilm(), [`--file=${(await debtFilm())}/.work/out/preview.mp4`]);

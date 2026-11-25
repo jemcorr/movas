@@ -67,7 +67,7 @@ def video():
                 # A cell with no change has no flow to read.
                 if cellmad[f, j, i] < 0.02: continue
                 dx, dy, k = phase(a, b, win); flow[f, j, i] = (dx, dy); conf[f, j, i] = k
-    return n, mad, cellmad, flow, conf, keyframes()
+    return n, mad, cellmad, flow, conf, keyframes(), fr.std(axis=(1, 2))
 
 
 def scene_video(a, b, n, mad, cellmad, flow, conf, kf):
@@ -120,6 +120,22 @@ def scene_video(a, b, n, mad, cellmad, flow, conf, kf):
                 stepped += float(sum(mag[k - a] for k in keys if slow[k - a]))
         out["stepShare"] = round(stepped / total, 2) if total > 1 else None
         out["stepEven"] = round(len(ks) / (b - a), 3)
+    return out
+
+
+def blanks(n, mad, std):
+    """Runs of flat frames (spread under 1.5 levels) shorter than 1 s that start and end on a hard cut: the frame-to-frame change
+    at each edge is over 5 levels and over three times the change just outside it. A ramp to black changes about as much before
+    its last step as on it, so a dip does not count. A run at either end of the file has no cut on that side."""
+    flat = std < 1.5; out = []; f = 0
+    while f < n:
+        if not flat[f]: f += 1; continue
+        a = f
+        while f < n and flat[f]: f += 1
+        b = f  # first frame after the run
+        if a < 4 or b > n - 4 or b - a >= FPS: continue
+        cut = lambda k, side: mad[k] > 5 and mad[k] > 3 * float(np.median(side))
+        if cut(a, mad[a - 3:a]) and cut(b, mad[b + 1:b + 4]): out.append([a, b - 1])
     return out
 
 
@@ -316,7 +332,7 @@ def sound(fps):
 
 def main():
     fps = spec.get("fps", 30)
-    n, mad, cellmad, flow, conf, kf = video()
+    n, mad, cellmad, flow, conf, kf, std = video()
     scenes = spec.get("scenes")
     a = sound(fps)
     per = a.pop("per", None)
@@ -325,7 +341,7 @@ def main():
         v = scene_video(s["from"], s["to"], n, mad, cellmad, flow, conf, kf) or {}
         table.append({"id": s["id"], "from": s["from"], "to": s["to"], **v, **(per(s["from"], s["to"]) if per else {})})
     gaps = np.diff(kf).tolist() if len(kf) > 1 else []
-    res = {"file": FILE, "frames": n, "kfGap": int(np.median(gaps)) if gaps else None, "scenes": table, "audio": a, "cellGrid": [CX, CY]}
+    res = {"file": FILE, "frames": n, "kfGap": int(np.median(gaps)) if gaps else None, "scenes": table, "audio": a, "cellGrid": [CX, CY], "blank": blanks(n, mad, std)}
     if opt("out"): json.dump(res, open(opt("out"), "w"))
 
 

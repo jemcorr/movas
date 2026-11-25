@@ -19,7 +19,7 @@ export type Meaning = {
 export const FIXED_FACTS = ["verb", "id", "scene", "text", "words", "panel", "speaker", "at", "first", "last", "seen", "full", "need", "read_ratio", "clip_frames"];
 export const DRAWN_FACTS = ["align", "family", "fill", "ink", "inkFamily", "contrast", "px", "text", "boxed", "inPanel"];
 export const SCENE_FACTS = ["words_cut", "jitter_elements", "spikes", "flow_jitter", "group_snap"];
-export const FILM_FACTS = ["clip_samples", "silence_s", "cue_lag_frames", "bed_off_ms"];
+export const FILM_FACTS = ["clip_samples", "silence_s", "cue_lag_frames", "bed_off_ms", "blank_frames"];
 
 // ---------- parsing ----------
 const FORMS = 'Lines: use <pack>; limit <name> <number> [note="..."]; words <name> /regex/flags; fact <name> <key>=<value> <result>; rule <id> where <terms> expect|forbid|need <terms> [links] [say="..."] [note="..."]; alike <id> <terms> vs <terms> [say="..."] [note="..."]; exempt <rule> where <terms> [say="..."]; off <rule>; claims where <terms>; verb <name> ... (tool format packs only)';

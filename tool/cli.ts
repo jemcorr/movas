@@ -360,6 +360,28 @@ const analyse = (s: any, c: any) => {
     deadPer.set(sc, nth + 1);
     warns.set(`dead.air ${sc} ${nth}`, `dead.air ${sc}: nothing on screen for ${(d.n / fps).toFixed(1)} s from f${d.first}`);
   }
+  // A flat span inside a scene, shorter than the dead-air floor, with picture on both sides: a cut to nothing and back.
+  // A scene that opens on its background is excluded, so is a span the frames do not bound. Keyed by scene and count, like dead air.
+  const deadMin = Math.round(1.5 * fps), starts = new Set(s.scenes.map((x: any) => x.startFrame)), blankPer = new Map<string, number>();
+  const spans = (c.blank ?? []).filter((b: any) => b.before && b.after && b.n < deadMin && !starts.has(b.first));
+  // A span over the outgoing scene's last frames that runs up to the next scene's first drawn frame is a dip between scenes:
+  // a warning. Its window is the dead-air floor, the longest span this check reads at all.
+  const nextAfter = (b: any) => s.scenes.find((x: any) => [x.startFrame, x.startFrame - (x.pre ?? 0)].some((g) => b.first < g && g <= b.first + b.n && b.first >= g - deadMin));
+  for (const b of spans) {
+    const sc = sceneAt(b.first) ?? "(no scene)", nth = blankPer.get(sc) ?? 0, nx = nextAfter(b);
+    blankPer.set(sc, nth + 1);
+    if (nx) { warns.set(`blank.span ${sc} ${nth}`, `blank.span ${sc} f${b.first}-${b.first + b.n - 1} (${b.n} frames) into ${nx.id}: a dip to the background between scenes`); continue; }
+    defects.set(`blank.span ${sc} ${nth}`, `blank.span ${sc} f${b.first}-${b.first + b.n - 1} (${b.n} frames) inside the scene${b.vanish ? `, ${b.vanish} texts vanish and return` : ""}`);
+  }
+  // A text that leaves and returns within 1 s on frames that are not flat. Gaps inside a flat span are the span's.
+  const flatAt = (f: number) => (c.blank ?? []).some((b: any) => f >= b.first && f < b.first + b.n);
+  const gapPer = new Map<string, number>();
+  for (const g of c.gaps ?? []) {
+    if (Array.from({ length: g.n }, (_, k) => g.first + k).every(flatAt)) continue;
+    const nth = gapPer.get(g.id) ?? 0;
+    gapPer.set(g.id, nth + 1);
+    warns.set(`text.gap ${g.id} ${nth}`, `text.gap ${g.id}: absent f${g.first}-f${g.first + g.n - 1}`);
+  }
   // Steps and spikes on element paths, one defect per frame of each owner (the first two id segments, the GL program, or -).
   // Keyed by kind, scene, owner and count, like dead air: a retime keeps the key, one more such frame is new.
   for (const [k, line] of motionLines(c.motion)) defects.set(k, line);

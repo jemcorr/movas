@@ -54,7 +54,7 @@ A link anywhere else is an error, and so is a term that reads as a link but has 
 - A declared meaning: a `fact` name. `fact role side=out sent` makes `role=sent` true on a line with `side=out`.
 - Any other bare key reads the line's own key=value in the score.
 - One row per scene, `verb=scene`: `words_cut jitter_elements spikes group_snap flow_jitter`.
-- One row for the film, `verb=film`: `clip_samples silence_s cue_lag_frames bed_off_ms`.
+- One row for the film, `verb=film`: `clip_samples silence_s cue_lag_frames bed_off_ms blank_frames`.
 
 `drawn.boxed` is 1 when the text sits on its own filled box no larger than 6 times the text's area, and 0 otherwise. Drawn facts are read on a frame where the line is in focus, and a box dimmed or blurred past the readable bounds is backdrop, not the text's own box. `drawn.inPanel` is true when the text is drawn inside a panel.
 

@@ -22,6 +22,7 @@ rule craft.flow where verb=scene expect flow_jitter<=39 say="Picture flow revers
 rule craft.clipping where verb=film expect clip_samples<=200 say="Samples at full scale" note="set on one film"
 rule craft.silence where verb=film expect silence_s<=0 say="Stretches below -55 dBFS" note="set on one film"
 rule craft.sync where verb=film expect cue_lag_frames<=1.99 say="Event sounds land off their score cues" note="set on one film"
+rule craft.blank where verb=film expect blank_frames<=0 say="Flat frames between two hard cuts, under 1 s: a cut to nothing and back" note="flat below 1.5 levels of spread, set by design; a fade does not count"
 rule craft.bed where verb=film expect bed_off_ms<=60 say="The bed's low-band beat sits off the film's beat grid" note="set on one film"
 
 rule craft.contrast where drawn.boxed=1 expect drawn.contrast>=3 say="Text on its own filled box needs a contrast of 3 to 1 or more" note="the WCAG floor for large text"
