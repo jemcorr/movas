@@ -270,6 +270,14 @@ const T: [string, () => Promise<string | null>][] = [
     const m = await movas(d, ["check"]);
     return !m.out.includes("  sound ") && /\b[1-9]\d* events move/.test(m.out) ? null : `moved cue: ${m.out.slice(-400)}`;
   }],
+  ["sound.clip", async () => {
+    // A re-volumed sound row mixes in process: the clean mix peaks under full scale, the loud one names its frame run as a new defect.
+    const d = await filmOf("debt", "clip");
+    const s = await movas(d, ["save"]);
+    if (!s.ok) return `save failed: ${s.text.slice(-300)}`;
+    const r = await movas(d, ["do", "s02.payA", "sfx=ui/drop_003:60"]);
+    return /DONE WITH NEW DEFECTS/.test(r.out) && /sound: peak -\d+\.\d -> \+\d+\.\d dBFS; clips f\d+-\d+/.test(r.out) && /new: sound\.clip f\d+-\d+ in s02/.test(r.out) ? null : `do: ${r.out.slice(-500)}`;
+  }],
   ["refuse.no-beat", async () => {
     const d = await debtFilm();
     const r = await report(d, [`--file=${d}/.work/out/preview.mp4`]);

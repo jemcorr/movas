@@ -3,6 +3,7 @@ import { hashTree, impact, impactText, loadFilm, solve, timelineMd } from "./mov
 import { sha256Hex } from "./ops.ts";
 import { doctor } from "./doctor.ts";
 import { accentSpan, firstErrorLine, isCommentLine } from "./do_edit.ts";
+import { type Level, levelFor } from "../runtime/mix.ts";
 
 // HERE is the tool. ROOT is the film: the folder the launcher names in MOVAS_FILM. Before the split they were one folder.
 const HERE = new URL("..", import.meta.url).pathname.replace(/\/$/, "");
@@ -250,7 +251,7 @@ const motionLines = (m: any): [string, string][] => {
 
 // The two verbs whose reading floor the renderer holds, so a miss is a defect. Other verbs read their floor in the score.
 const READ_VERBS = ["punch", "dock"];
-const analyse = (s: any, c: any) => {
+const analyse = (s: any, c: any, lv: Level | null = null) => {
   const fps = s.clock.fps, defects = new Map<string, string>(), warns = new Map<string, string>(), rows = new Map<string, any>();
   const byId = new Map(s.texts.map((t: any) => [t.id, t]));
   const ruleOf = (id: string) => s.film.rules.find((r: any) => r.id === id);
@@ -385,11 +386,26 @@ const analyse = (s: any, c: any) => {
   // Steps and spikes on element paths, one defect per frame of each owner (the first two id segments, the GL program, or -).
   // Keyed by kind, scene, owner and count, like dead air: a retime keeps the key, one more such frame is new.
   for (const [k, line] of motionLines(c.motion)) defects.set(k, line);
+  // The float mix at or over full scale is a fact of the format, not a taste limit: a defect, keyed by its frame run.
+  // Just under full scale the encoder can still overshoot (EBU R128 sets -1 dBTP): a warning.
+  if (lv) {
+    for (const [a, b] of lv.clipRuns) defects.set(`sound.clip f${a}-${b}`, `sound.clip f${a}-${b} in ${sceneAt(a) ?? "(no scene)"}: the mix reaches full scale; it peaks at ${dbText(lv.peakDb)} dBFS, ${lv.clipSamples} samples at or over 1.0 in the film. Lower the sounds that land here`);
+    if (!lv.clipRuns.length && lv.peakDb !== null && lv.peakDb > -1) warns.set("sound.peak", `sound.peak: the mix peaks at ${dbText(lv.peakDb)} dBFS, above -1 dBFS: the encoder can clip it`);
+  }
   return { defects, warns, rows };
+};
+const dbText = (d: number | null) => (d === null ? "silence" : `${d > 0 ? "+" : ""}${d.toFixed(1)}`);
+const mixOptsOf = (s: any) => ({ root: PUBLIC, cache: `${WORK}/clips`, music: s.film.music, sfxGain: s.film.sfxGain, duckFloor: s.film.duck?.gain ?? 0.6, release: 8, capFrames: 90 });
+/** The float mix's level for a score: kept by its key, else mixed in process when `force` or when a render has decoded the clips. Null when neither. */
+const soundLevel = async (s: any, force = false): Promise<Level | null> => {
+  if (!s.sfx.length && !s.film.music) return null;
+  let run = force; if (!run) try { await Deno.stat(`${WORK}/clips`); run = true; } catch { /* no render yet */ }
+  const t0 = performance.now();
+  try { return await levelFor(s, mixOptsOf(s), `${WORK}/mix-level`, run); } catch { return null; } finally { stamp({ step: "mix.level", ms: Math.round(performance.now() - t0) }); }
 };
 
 /** The analysis of the working tree: what `report --full` prints, and what `save` records with the version. Null when the plan does not run. */
-const analysisNow = async () => { const c = await planFor(null, "now", [], true); return c ? analyse(compile(), c) : null; };
+const analysisNow = async () => { const c = await planFor(null, "now", [], true); if (!c) return null; const s = compile(); return analyse(s, c, await soundLevel(s)); };
 
 const sceneFile = (id: string) => [...Deno.readDirSync(FILM)].map((e) => e.name).find((n) => n.startsWith(`${id}-`));
 // Helpers for changed, compare, rebuild and apply.
@@ -565,7 +581,7 @@ else if (cmd === "at") {
   const full = rest.includes("--full"), flags = rest.filter((a) => a !== "--full");
   const planNow = await planFor(null, "now", flags);
   if (!planNow) { console.error("the plan pass did not run: fix the errors first (./movas check)"); Deno.exit(1); }
-  const now = analyse(compile(), planNow);
+  const sNow = compile(), now = analyse(sNow, planNow, await soundLevel(sNow));
   await ensureHistory();
   const head = (await git("rev-parse", "--short=12", "--verify", "--quiet", "HEAD")).out.trim();
   const known = readKnown();
@@ -584,7 +600,7 @@ else if (cmd === "at") {
     if (rec) base = { defects: new Map<string, string>(Object.entries<string>(rec.defects)), warns: new Map<string, string>(Object.entries<string>(rec.warnings)), rows: new Map<string, any>(Object.entries<any>(rec.texts)) };
     else {
       const dir = await scoreAt(head), bp = await planFor(dir, "base", flags, true);
-      if (bp) base = analyse(compile(dir), bp);
+      if (bp) { const sb = compile(dir); base = analyse(sb, bp, await soundLevel(sb)); }
       await Deno.remove(dir.replace(/\/film$/, ""), { recursive: true });
       note = !bp ? `the saved version ${head} does not compile under the current rules, so there is no baseline: everything is listed.`
         : `${known ? `no known issues recorded for ${head}` : `no ${KNOWN}`}: the baseline is re-derived from the working programs (old behaviour).`;
@@ -741,7 +757,7 @@ else if (cmd === "undo") {
     if (fileOk) {
       // A sound attached to an event is measured against the event's frame, so an offset written on the sound counts as off its cue.
       // The bed alone, from the render's own mix and options (runtime/render.ts startAudio), so the onset pass can subtract it. Cached by its inputs.
-      const mixOpts = { root: PUBLIC, cache: `${WORK}/clips`, music: s.film.music, sfxGain: s.film.sfxGain, duckFloor: s.film.duck?.gain ?? 0.6, release: 8, capFrames: 90 };
+      const mixOpts = mixOptsOf(s);
       let bed: string | undefined;
       if (s.film.music) {
         const bedKey = (await sha256Hex(new TextEncoder().encode(JSON.stringify({ ducks: s.ducks, duckSpans: s.duckSpans ?? [], clock: s.clock, trim: s.trimBeats, n: s.durationFrames, o: { ...mixOpts, root: "", cache: "" }, bed: await sha256File(`${PUBLIC}/${s.film.music.file}`), mix: await sha256File(`${HERE}/runtime/mix.ts`) })))).slice(0, 24);
@@ -768,5 +784,5 @@ else if (cmd === "undo") {
   console.error(`film report: ${text.length} characters, about ${Math.round(text.length / 3.5)} tokens by characters over 3.5.`);
 } else if (cmd === "do") {
   const { doCmd } = await import("./do.ts");
-  Deno.exit(await doCmd(rest, { HERE: ROOT, TOOL: HERE, FILM, WORK, PUBLIC, PORT, render, planFor, planError: () => planWhy, analyse, compile, readDirection, readKnown, git, ensureHistory, pictureNow: () => planFor(null, "pic0", [], true), meaningDelta: () => meaningDeltaLines([]) }));
+  Deno.exit(await doCmd(rest, { HERE: ROOT, TOOL: HERE, FILM, WORK, PUBLIC, PORT, render, planFor, planError: () => planWhy, analyse, soundLevel, compile, readDirection, readKnown, git, ensureHistory, pictureNow: () => planFor(null, "pic0", [], true), meaningDelta: () => meaningDeltaLines([]) }));
 } else console.log("usage: movas version | brief [scene] | help [scene|programs|rules] | check [--full] | report | probe | timeline | at <q> | look <q>... | render | save <msg> | log | undo | diff <a> [b] | do <scene>.<id> [words|key=value|--why] | compare <ref> <event>... | rebuild <ref> <out> [--expect=sha256] | doctor [--freeze|--restore] | windows | film [--section=] [--file=] | leak | test-rules | test-ops");

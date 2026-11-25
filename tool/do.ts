@@ -2,6 +2,7 @@
 // Edit, time fit, checks, panel fit, one frame, optional preview, decisions, one output block.
 import { type Clock, impact, keysPhrase, loadFilm, parseLine, solve, type Solved, WORD_KEYS } from "./movas.ts";
 import { unchanged } from "./options.ts";
+import type { Level } from "../runtime/mix.ts";
 import {
   applyAccent, atOfRaw, costSentences, formatAt, hasMarkup, isCommentLine, nextId, parseAt, parseValue, plainText, rankSplits,
   accentSpan, replaceRepeats, sentencePairs, type Shape, shapeOf, STOP_DEFAULT, TEXT_KEYS, textOfRaw, unquote, withAt, withKey, withText, wordsProof,
@@ -14,7 +15,8 @@ export type DoCtx = {
   planFor: (film: string | null, tag: string, extra?: string[], quiet?: boolean) => Promise<any | null>;
   planError: () => string; // why the last plan pass that returned null did not run
   meaningDelta?: () => Promise<{ lines: string[]; newValidated: number }>; // the film's meaning-rule misses against the last save
-  analyse: (s: Solved, c: any) => { defects: Map<string, string>; warns: Map<string, string>; rows: Map<string, any> };
+  analyse: (s: Solved, c: any, lv?: Level | null) => { defects: Map<string, string>; warns: Map<string, string>; rows: Map<string, any> };
+  soundLevel?: (s: Solved, force?: boolean) => Promise<Level | null>; // the float mix's peak and clip runs; mixes in process when forced
   compile: (dir?: string) => Solved;
   readDirection: () => { date: string; id: string; appliesTo: string[]; decision: string; words?: string }[];
   readKnown: () => any | null;
@@ -772,11 +774,11 @@ const baselineKeys = async (ctx: DoCtx): Promise<Keys> => {
 };
 
 /** Step 3: one plan pass on the real tree, and the keys that are new or gone against the baseline. `fail` names why the plan did not run. */
-const checkNow = async (ctx: DoCtx, base: Keys, notes: string[]): Promise<Check | PlanFail> => {
+const checkNow = async (ctx: DoCtx, base: Keys, notes: string[], lv: Level | null = null): Promise<Check | PlanFail> => {
   const got = await planPass(ctx, null, "do", notes);
   if ("fail" in got) return got;
   const plan = got.plan;
-  const an = ctx.analyse(ctx.compile(), plan);
+  const an = ctx.analyse(ctx.compile(), plan, lv);
   return {
     an, plan,
     newD: [...an.defects.keys()].filter((k) => !base.defects.has(k)),
@@ -794,6 +796,16 @@ const commit = async (run: Run): Promise<void> => {
 };
 
 const errorsOf = (s: Solved) => s.problems.filter((p) => p.level === "error");
+/** The mix before and after when the score diff adds, moves or re-volumes a sound row (a new volume is a new row). Else only the stored level. */
+const soundPair = async (ctx: DoCtx, before: Solved, now: Solved) => {
+  const i = impact(before, now), rows = i.sfxAdded.length + i.sfxRemoved.length + i.sfxMoved.length > 0;
+  const lv = ctx.soundLevel ? await ctx.soundLevel(now, rows) : null;
+  const was = rows && lv && ctx.soundLevel ? await ctx.soundLevel(before, true) : null;
+  const db = (d: number | null | undefined) => (d === null || d === undefined ? "?" : `${d > 0 ? "+" : ""}${d.toFixed(1)}`);
+  const line = rows && lv ? `  sound: peak ${db(was?.peakDb)} -> ${db(lv.peakDb)} dBFS; ${lv.clipRuns.length ? `clips ${lv.clipRuns.map(([a, b]) => `f${a}-${b}`).join(", ")}` : "no clips"}.` : null;
+  return { lv, line };
+};
+const notChecked = (lv: Level | null) => (lv ? NOT_CHECKED.replace("sound", "sound other than mix clipping") : NOT_CHECKED);
 const NOT_CHECKED = "sound, motion other than steps and spikes, how it reads to a person";
 const MOTION_FIX = "  motion: a step is an element that jumps off its own smooth path in one frame; a spike leaves it for one frame. The fix is usually in the program the line names: ease the move over a few frames (a scroll eases its offset), keep a wrap or a reset off screen, or make the jump a cut.";
 /** One row per GL program with no track() hook in the scenes this plan tracked: the motion check cannot see inside it. */
@@ -1138,7 +1150,8 @@ const finish = async (
     }
   }
   const base = await baselineKeys(ctx);
-  let res = await checkNow(ctx, base, run.notes);
+  const snd = await soundPair(ctx, run.before, now0);
+  let res = await checkNow(ctx, base, run.notes, snd.lv);
   if ("fail" in res) {
     await run.tx.rollback();
     return planRefused(res);
@@ -1146,7 +1159,7 @@ const finish = async (
   // Step 4: panel fit, then one more check on the real tree.
   if (o.panelOn && (await panelFit(run, base, res))) {
     await commit(run);
-    res = await checkNow(ctx, base, run.notes);
+    res = await checkNow(ctx, base, run.notes, snd.lv);
     if ("fail" in res) {
       await run.tx.rollback();
       return planRefused(res);
@@ -1215,12 +1228,13 @@ const finish = async (
   if (run.also.length) out.push(`  also changed: ${run.also.join(", ")}`);
   out.push(...words.rows);
   if (pic) out.push(`  picture: ${pic.count} of ${pic.total} frames change${pic.count ? `: ${rangesText(pic.ranges)}` : ", only the sound does"}.`);
+  if (snd.line) out.push(snd.line);
   out.push(`  checks: ${errorsOf(now).length} errors. ${newD.length} new defects, ${newW.length} new warnings, ${res.gone} gone.`);
   if (md) out.push(...md.lines.map((l) => `  ${l}`));
   const newMsgs = [...newD.map((k) => res.an.defects.get(k)!), ...newW.map((k) => res.an.warns.get(k)!)];
   for (const m of newMsgs.slice(0, 3)) out.push(`  new: ${m}`);
   if (newD.some((k) => k.startsWith("motion."))) out.push(MOTION_FIX);
-  out.push(`  not checked: ${NOT_CHECKED}.`, ...blindRows(res.plan));
+  out.push(`  not checked: ${notChecked(snd.lv)}.`, ...blindRows(res.plan));
   if (await programsChanged(ctx)) out.push("programs changed since the last save: run ./movas purity before you report done.");
   const current = (await linesOf(run, run.path))[run.idx];
   const plain = plainText(textOfRaw(current)?.text ?? "");
@@ -1254,7 +1268,7 @@ const finish = async (
     if (newW.length) R.push(`${newW.length} new warnings: ${newW[0]}.`);
     if (newD.length) R.push(`${newD.length} new defects: ${newD[0]}.`);
   }
-  R.push(...dec.report, "Sound and motion other than steps and spikes not checked.");
+  R.push(...dec.report, `${snd.lv ? "Sound other than mix clipping" : "Sound"} and motion other than steps and spikes not checked.`);
   out.push(`report (send it after you read the frame): ${reportText(R)}`);
   console.log(out.join("\n"));
   return newD.length || md?.newValidated ? 1 : 0;
@@ -1292,7 +1306,8 @@ const handReport = async (ctx: DoCtx, preview: boolean): Promise<number> => {
   const i = impact(before, now);
   const base = await baselineKeys(ctx);
   const notes: string[] = [];
-  const res = await checkNow(ctx, base, notes);
+  const snd = await soundPair(ctx, before, now);
+  const res = await checkNow(ctx, base, notes, snd.lv);
   if ("fail" in res) return planRefused(res);
   // The same rule as an edit: a cue that moved without its picture is a sync row; a picture that followed it within a frame is not new.
   const sync = syncSplit(res.newD.filter((k) => k.startsWith("sync.drawn ")), before, now, base, null);
@@ -1308,13 +1323,14 @@ const handReport = async (ctx: DoCtx, preview: boolean): Promise<number> => {
   const md = ctx.meaningDelta ? await ctx.meaningDelta() : null;
   const out: string[] = [`${(newD.length || md?.newValidated) ? "DONE WITH NEW DEFECTS" : "DONE"} ${firstId} hand edits checked`];
   out.push(`  length: film ${before.durationFrames}f -> ${now.durationFrames}f (${signed(cost.frames)}f). ${cost.moved} events move, ${cost.phase} change bar phase, ${cost.kick.length} leave the kick${cost.kick.length ? `: ${cost.kick.slice(0, 3).join(", ")}` : ""}`);
+  if (snd.line) out.push(snd.line);
   out.push(`  checks: ${errorsOf(now).length} errors. ${newD.length} new defects, ${newW.length} new warnings, ${res.gone} gone.`);
   if (md) out.push(...md.lines.map((l) => `  ${l}`));
   const newMsgs = [...newD.map((k) => res.an.defects.get(k)!), ...newW.map((k) => res.an.warns.get(k)!)];
   for (const m of newMsgs.slice(0, 3)) out.push(`  new: ${m}`);
   if (newD.some((k) => k.startsWith("motion."))) out.push(MOTION_FIX);
   for (const r of await syncRows({ ctx }, sync.refuse, now)) out.push(`  sync: ${r.say}. Read the time with v.ev("${r.local}"), then run plain ./movas do.`);
-  out.push(`  not checked: ${NOT_CHECKED}. To see motion: ./movas look <a>..<b> puts 6 frames of a range on one sheet.`, ...blindRows(res.plan));
+  out.push(`  not checked: ${notChecked(snd.lv)}. To see motion: ./movas look <a>..<b> puts 6 frames of a range on one sheet.`, ...blindRows(res.plan));
   if (await programsChanged(ctx)) out.push("programs changed since the last save: run ./movas purity before you report done.");
   if (notes.length) out.push(`  note: ${notes.join("; ")}`);
   if (frame1) out.push(`  ${frame1}`);
@@ -1327,7 +1343,7 @@ const handReport = async (ctx: DoCtx, preview: boolean): Promise<number> => {
     if (newW.length) R.push(`${newW.length} new warnings: ${newW[0]}.`);
     if (newD.length) R.push(`${newD.length} new defects: ${newD[0]}.`);
   }
-  R.push("Sound and motion other than steps and spikes not checked.");
+  R.push(`${snd.lv ? "Sound other than mix clipping" : "Sound"} and motion other than steps and spikes not checked.`);
   out.push(`report (send it after you read the frame): ${reportText(R)}`);
   console.log(out.join("\n"));
   return newD.length || md?.newValidated ? 1 : 0;

@@ -40,5 +40,38 @@ export async function mix(solved: any, o: MixOpts) {
     for (let i = 0; i < len * 2; i++) T[s * 2 + i] += c[i] * g;
   }
   const sum = new Float32Array(L * 2); for (const k in stems) { const t = stems[k]; for (let i = 0; i < L * 2; i++) sum[i] += t[i]; }
-  return { stems, sum, L };
+  return { stems, sum, L, ...levelOf(sum, fps) };
 }
+export type Level = { peakDb: number | null; clipRuns: number[][]; clipSamples: number };
+/** The sum's peak in dBFS and the frame runs where it reaches full scale. The format cannot carry |x| >= 1, so the encoder clips there. */
+export const levelOf = (sum: Float32Array, fps: number): Level => {
+  const spf = SR / fps, clipRuns: number[][] = []; let p = 0, clipSamples = 0;
+  for (let i = 0; i < sum.length; i++) {
+    const a = Math.abs(sum[i]); if (a > p) p = a;
+    if (a >= 1) { clipSamples++; const f = Math.floor((i >> 1) / spf), r = clipRuns[clipRuns.length - 1]; if (r && f <= r[1] + 1) r[1] = f; else clipRuns.push([f, f]); }
+  }
+  return { peakDb: p ? Math.round(200 * Math.log10(p)) / 10 : null, clipRuns, clipSamples };
+};
+/** What the sum reads, as a key: rows by frame, file, volume and class (not by line), the bed's ducks, the options, the files' sizes, this code. */
+export const mixKey = async (solved: any, o: MixOpts) => {
+  const files = [...new Set([...solved.sfx.map((r: any) => r.file), o.music?.file].filter(Boolean))].sort();
+  const sized = await Promise.all(files.map(async (f) => `${f}:${(await Deno.stat(`${o.root}/${f}`)).size}`));
+  const code = await Deno.readFile(new URL(import.meta.url));
+  const j = JSON.stringify({ sfx: solved.sfx.map((r: any) => [r.frame, r.file, r.vol, r.cls]), ducks: solved.ducks, duckSpans: solved.duckSpans ?? [], clock: solved.clock, trim: solved.trimBeats, n: solved.durationFrames, o: { ...o, root: "", cache: "" }, sized });
+  const hex = async (b: BufferSource) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", b))].map((x) => x.toString(16).padStart(2, "0")).join("");
+  return (await hex(new TextEncoder().encode(j + await hex(code)))).slice(0, 24);
+};
+/** A mix's level, kept by its key in `dir`. A miss mixes in process only when `run` allows it: the clips' first decode costs ffmpeg calls. */
+export const levelFor = async (solved: any, o: MixOpts, dir: string, run: boolean): Promise<Level | null> => {
+  const path = `${dir}/${await mixKey(solved, o)}.json`;
+  try { return JSON.parse(await Deno.readTextFile(path)); } catch { /* mix below */ }
+  if (!run) return null;
+  const { peakDb, clipRuns, clipSamples } = await mix(solved, o);
+  await putLevel(path, { peakDb, clipRuns, clipSamples });
+  return { peakDb, clipRuns, clipSamples };
+};
+/** Written by rename, so a reader never sees half a file. */
+export const putLevel = async (path: string, lv: Level) => {
+  await Deno.mkdir(path.slice(0, path.lastIndexOf("/")), { recursive: true });
+  await Deno.writeTextFile(`${path}.tmp`, JSON.stringify(lv)); await Deno.rename(`${path}.tmp`, path);
+};

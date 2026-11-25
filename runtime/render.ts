@@ -5,6 +5,7 @@
 import { compilerKeys, loadFilm, solve } from "../tool/movas.ts";
 import { HashCache, unreadKeys } from "../tool/ops.ts";
 import { joinChunks } from "./concat.ts";
+import { type Level, mixKey, putLevel } from "./mix.ts";
 
 const args = Object.fromEntries(Deno.args.filter((a) => a.startsWith("--")).map((a) => { const m = /^--([^=]+)(?:=(.*))?$/.exec(a)!; return [m[1], m[2] ?? "1"]; }));
 const HERE = new URL("..", import.meta.url).pathname.replace(/\/$/, "");
@@ -133,7 +134,7 @@ const sha = async (b: BufferSource) => [...new Uint8Array(await crypto.subtle.di
 const hasAudio = !("noaudio" in args) && !args.scenes && !args.range && !stills && !("planOnly" in args);
 const audioOut = `${WORK}/audio.m4a`;
 const startAudio = async () => {
-  if (!hasAudio) return { ms: 0, hit: false, samples: 0 };
+  if (!hasAudio) return { ms: 0, hit: false, samples: 0, level: null };
   const a0 = performance.now();
   const f32 = `${WORK}/mix.f32`;
   const mixOpts = { root: PUBLIC, cache: `${WORK}/clips`, music: film.music, sfxGain: parseFloat(args.sfxgain ?? String(film.sfxGain)), duckFloor: film.duck?.gain ?? 0.6, release: 8, capFrames: 90 };
@@ -141,19 +142,27 @@ const startAudio = async () => {
   const audioKey = (await sha(new TextEncoder().encode(JSON.stringify({ sfx: solved.sfx, ducks: solved.ducks, duckSpans: solved.duckSpans ?? [], clock: solved.clock, trim: solved.trimBeats, n: solved.durationFrames, o: { ...mixOpts, root: "", cache: "" }, preview, sized, mix: await sha(await Deno.readFile(`${HERE}/runtime/mix.ts`)) })))).slice(0, 24);
   const keptAudio = `${WORK}/audio-cache/${audioKey}.m4a`;
   const samples = Math.round(solved.durationFrames * (48000 / (solved.clock.fps ?? 30)));
-  try { await Deno.copyFile(keptAudio, audioOut); return { ms: performance.now() - a0, hit: true, samples }; } catch { /* mix below */ }
+  // The float sum's level, kept by the mix's own key: `report` and `do` read it for the score that made it.
+  const levelPath = `${WORK}/mix-level/${await mixKey(solved, mixOpts)}.json`;
+  try {
+    await Deno.copyFile(keptAudio, audioOut);
+    let level: Level | null = null; try { level = JSON.parse(await Deno.readTextFile(levelPath)); } catch { /* none kept */ }
+    return { ms: performance.now() - a0, hit: true, samples, level };
+  } catch { /* mix below */ }
   const w = new Worker(new URL("./audio_worker.ts", import.meta.url).href, { type: "module" });
+  let level: Level | null = null;
   try {
     const r: any = await new Promise((resolve, reject) => {
       w.onmessage = (e) => resolve(e.data); w.onerror = (e) => { e.preventDefault(); reject(new Error(`audio worker: ${e.message}`)); };
       w.postMessage({ solved, mixOpts, f32, out: audioOut, bitrate: preview ? "128k" : "320k", samples });
     });
     if (!r.ok) throw new Error(r.error);
+    level = r.level; await putLevel(levelPath, r.level);
   } finally { w.terminate(); }
   // Into the cache by rename, so a render stopped mid-copy never leaves a short file under a good key.
   await Deno.mkdir(`${WORK}/audio-cache`, { recursive: true });
   await Deno.copyFile(audioOut, `${keptAudio}.tmp`); await Deno.rename(`${keptAudio}.tmp`, keptAudio);
-  return { ms: performance.now() - a0, hit: false, samples };
+  return { ms: performance.now() - a0, hit: false, samples, level };
 };
 let audioTask: ReturnType<typeof startAudio> | null = null;
 const audioStart = () => { if (!audioTask) { audioTask = startAudio(); audioTask.catch(() => {}); } }; // awaited before the mux, which reports any failure
@@ -377,6 +386,7 @@ const manifest = {
   encoder: { format: formatId, w: tw, h: th, fps: film.fps, scale, preset, crf, threads, chunk: CHUNK, pixFmt: "yuv420p", encKey, keyBase, audio: hasAudio ? "aac_at" : "none", audioBitrate: preview ? "128k" : "320k" },
   range: args.range ?? null, nocache: "nocache" in args, frames: report.framesTotal, framesDrawn: report.framesDrawn,
   chunks: report.all.map((c: any) => ({ id: c.id, from: c.frames[0], frames: c.frames.length })),
+  ...(audioRes.level ? { peakDb: audioRes.level.peakDb, clipRuns: audioRes.level.clipRuns } : {}),
 };
 await Deno.writeTextFile(`${outPath}.manifest.json`, JSON.stringify(manifest, null, 1));
 if ("pixhash" in args) {
