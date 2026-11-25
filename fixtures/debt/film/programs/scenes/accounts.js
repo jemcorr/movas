@@ -37,6 +37,8 @@ export async function install({ gl, programs, extra, fmt }) {
           if (SEED === "jitter") lx += (f % 2 ? 2 : -2);
           if (SEED === "spike" && f === at + 30) ly += 200;
           const line = { op: "text", id: t.id, text: t.text, size: 34, weight: 600, color: "#14181f", x: lx, y: ly, align: "left", opacity: o };
+          // "highlight" marks the second word of noteA with a rect behind it: a highlight, not the line's container.
+          if (SEED === "highlight" && name === "noteA") { const [w1, w2] = t.text.split(" "), m = (s) => v.comp.measure({ text: s, size: 34, weight: 600 }).width; kids.push({ op: "rect", x: lx + m(`${w1} `) - 4, y: ly - 32, w: m(w2) + 8, h: 42, r: 6, color: "#ffe58a", opacity: o }); }
           kids.push(SEED === "clip" ? { op: "group", clip: { x, y: ly - 14, w: cardW, h: 40 }, children: [line] } : line);
           y += 70;
         }

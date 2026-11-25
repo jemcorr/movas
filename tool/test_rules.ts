@@ -228,6 +228,19 @@ const T: [string, () => Promise<string | null>][] = [
     const r = await movas(await filmOf("debt", "blkb", [SEED("dip")]), ["report", "--full"]), [d, w = ""] = r.out.split("## warnings");
     return !d.includes("blank.span") && /blank\.span s02 f\d+-\d+ \(\d+ frames\) into s03/.test(w) ? null : `boundary: ${r.out.split("\n").filter((x) => x.includes("blank.span")).join(" | ") || "no blank.span"}`;
   }],
+  ["text.overflow", async () => {
+    // A tag word wider than its 260 px plate names the plate and the size that fits; the clean film's tags fit theirs.
+    const full = async (d: string) => { const r = await movas(d, ["report", "--full"]); if (!r.ok) throw new Error(`report failed: ${r.text.slice(-300)}`); return r.out; };
+    const long = await full(await filmOf("debt", "wide", [["film/s02-accounts.movas", 'tag statusB on=B @statusA+0.5s "Overdue"', 'tag statusB on=B @statusA+0.5s "Overdue since March"']]));
+    if (!/text\.overflow s02\.statusB: \d+ px wide in a 260x72 plate, over by \d+ px left and right, f\d+-\d+; widen the plate to at least \d+ px or use size \d+ px or less/.test(long)) return `wide: ${long.split("\n").filter((l) => l.includes("overflow")).join(" | ") || "no text.overflow"}`;
+    const clean = await full(await debtFilm());
+    return /text\.overflow/.test(clean) ? `clean: ${clean.split("\n").filter((l) => l.includes("overflow")).join(" | ")}` : null;
+  }],
+  ["text.overflow-highlight", async () => {
+    // A rect behind one word of a line is a highlight, not the line's container.
+    const r = await movas(await filmOf("debt", "hil", [SEED("highlight")]), ["report", "--full"]);
+    return /text\.overflow/.test(r.out) ? `highlight: ${r.out.split("\n").filter((l) => l.includes("overflow")).join(" | ")}` : null;
+  }],
   ["craft.blank", async () => {
     // Flat frames between two hard cuts fire; the same dip with 10-frame ramps does not, nor does the clean preview.
     const d = await debtFilm();

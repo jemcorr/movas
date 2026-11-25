@@ -103,6 +103,7 @@ const frames = []; for (const s of job.segments) for (let f = s.from; f < s.to; 
 const t0 = realNow();
 const hashes = new Map(); const textStats = {}; const pairs = new Map(); const occl = {}; const offFrame = {};
 const drawn = new Map();
+const overflow = {}; const pxPrev = new Map();
 // The first frame each text id shows at all, fading in or not: `sync.drawn` reads it against the id's cue.
 const seen = {};
 // Punch-group boxes in the frame where each punch lands, for the stability windows of `./movas windows`.
@@ -162,7 +163,7 @@ for (const f of frames) {
     }
     const items = flatten(list, comp);
     for (const it of items) if (it.k === "text" && /\.g\d+$/.test(it.id)) { const eid = it.id.replace(/\.g\d+$/, ""); if (landOf.get(eid) === f) landBoxes[it.id] = { frame: f, box: it.box.map((v) => Math.round(v * 100) / 100) }; }
-    const texts = [];
+    const texts = [], seenNow = {};
     items.forEach((it, idx) => {
       if (it.k !== "text" || it.a < 0.5 || it.vis < 0.05) return;
       const s = (textStats[it.id] ??= { id: it.id, text: it.text, scene: it.scene, first: f, last: f, frames: 0, full: 0, clipped: 0, covered: 0, off: 0, minPx: 1e9, maxPx: 0, margin: 1e9 });
@@ -182,6 +183,31 @@ for (const f of frames) {
       }
       if (cover) { s.covered++; const e = (occl[it.id] ??= { by: cover.by, frames: [], maxShare: 0, transition: cover.transition }); e.frames.push(f); e.maxShare = Math.max(e.maxShare, cover.share); }
       if (!off && !cover && it.vis >= 0.98 && it.a >= 0.9) { s.full++; s.margin = Math.min(s.margin, x0, y0, fmt.w - x1, fmt.h - y1); }
+      // Text against its container: the last plate drawn before it in the same list that is smaller than a quarter of the frame,
+      // holds the text's centre and anchor and is at least as tall. Only on frames where the text keeps last frame's size: a pop overshoots for a few frames.
+      // Keyed by the id's nth draw in the frame, so lines that share an id each compare with themselves.
+      const nth = (seenNow[it.id] = (seenNow[it.id] ?? -1) + 1), pk = `${it.id}#${nth}`, pp = pxPrev.get(pk);
+      const still = pp?.[0] === fi - 1 && Math.abs(pp[1] - it.px) < 0.01;
+      pxPrev.set(pk, [fi, it.px]);
+      if (still && it.a >= 0.9) {
+        const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+        const [ax, ay] = it.anchor;
+        for (let k = idx - 1; k >= 0; k--) {
+          const p = items[k]; if (p.k !== "plate") continue;
+          const [px0, py0, px1, py1] = p.box;
+          // A container shares the text's list and holds its anchor too: a mark behind a later word of a left-set line does neither.
+          if (p.grp !== it.grp || ax < px0 || ax > px1 || ay < py0 || ay > py1) continue;
+          if ((px1 - px0) * (py1 - py0) >= fmt.w * fmt.h / 4 || cx < px0 || cx > px1 || cy < py0 || cy > py1 || py1 - py0 < y1 - y0) continue;
+          const over = [px0 - x0, py0 - y0, x1 - px1, y1 - py1];
+          if (over.some((v) => v > 4)) {
+            const e = (overflow[it.id] ??= { n: 0, first: f, last: f, worst: 0 });
+            e.n++; e.last = f;
+            const w = Math.max(...over);
+            if (w > e.worst) Object.assign(e, { worst: w, over: over.map(Math.round), plate: p.box.map(Math.round), box: it.box.map(Math.round), px: Math.round(it.px * 10) / 10, at: f });
+          }
+          break;
+        }
+      }
       texts.push(it);
     });
     for (let a = 0; a < texts.length; a++) for (let b = a + 1; b < texts.length; b++) {
@@ -239,7 +265,7 @@ if (job.checks !== false && job.motion) {
 if (job.scan) { let batch = []; for (const f of frames) { batch.push([f, scanFrame(film.frame(f), comp)]); if (batch.length >= 120) { say({ t: "scan", rows: batch }); batch = []; await settle(); } } if (batch.length) say({ t: "scan", rows: batch }); }
 const list = frames.map((f) => hashes.get(f));
 await settle();
-say({ t: "plan", kvReads: Object.fromEntries(Object.entries(kvReads).map(([k, s]) => [k, [...s]])), kvEnum: [...kvEnum], planMs, frames, hashes: list, checks: { texts: Object.values(textStats), collisions: [...pairs.values()], occluded: occl, offFrame: Object.fromEntries(Object.entries(offFrame).map(([k, v]) => [k, { n: v.length, first: v[0] }])), drawn: [...drawn.values()], landBoxes, deadAir, blank, gaps, seen, ...(motion ? { motion } : {}) }, bakes: comp.bakes });
+say({ t: "plan", kvReads: Object.fromEntries(Object.entries(kvReads).map(([k, s]) => [k, [...s]])), kvEnum: [...kvEnum], planMs, frames, hashes: list, checks: { texts: Object.values(textStats), collisions: [...pairs.values()], occluded: occl, offFrame: Object.fromEntries(Object.entries(offFrame).map(([k, v]) => [k, { n: v.length, first: v[0] }])), drawn: [...drawn.values()], landBoxes, overflow, deadAir, blank, gaps, seen, ...(motion ? { motion } : {}) }, bakes: comp.bakes });
 
 // ---------- Draw only what is missing. ----------
 const need = await next();

@@ -268,6 +268,14 @@ const analyse = (s: any, c: any, lv: Level | null = null) => {
   }
   for (const [id, e] of Object.entries<any>(c.occluded)) (e.transition ? warns : defects).set(`${e.transition ? "cover" : "occluded"} ${id} ${e.by}`, `${e.transition ? "transition cover" : "occluded"} ${id} by ${e.by}: ${e.frames.length} frames from f${e.frames[0]}, up to ${(e.maxShare * 100).toFixed(0)}% covered`);
   for (const [id, e] of Object.entries<any>(c.offFrame)) defects.set(`off ${id}`, `off-frame ${id}: ${e.n ?? ""} frames from f${e.first ?? ""}`);
+  // A text wider or taller than the plate it sits in, measured on its worst frame, with the plate width or the size that fits.
+  for (const [id, e] of Object.entries<any>(c.overflow ?? {})) {
+    const [l, t, r, b] = e.over, [px0, py0, px1, py1] = e.plate, tw = e.box[2] - e.box[0], th = e.box[3] - e.box[1], pw = px1 - px0, ph = py1 - py0;
+    const sides = [[l, "left"], [r, "right"], [t, "top"], [b, "bottom"]].filter(([v]) => (v as number) > 4);
+    const by = sides.length === 2 && Math.abs((sides[0][0] as number) - (sides[1][0] as number)) <= 1 ? `${sides[0][0]} px ${sides[0][1]} and ${sides[1][1]}` : sides.map(([v, n]) => `${v} px ${n}`).join(", ");
+    const fix = l > 4 || r > 4 ? `widen the plate to at least ${Math.ceil((tw + 4) / 10) * 10} px or use size ${Math.floor(e.px * pw / tw)} px or less` : `make the plate at least ${Math.ceil(th)} px tall around the text, or move the text inside it`;
+    defects.set(`text.overflow ${id}`, `text.overflow ${id}: ${Math.round(tw)} px wide in a ${Math.round(pw)}x${Math.round(ph)} plate, over by ${by}, f${e.first}-${e.last}; ${fix}`);
+  }
   for (const p of c.collisions) (p.transition ? warns : defects).set(`pair ${p.a} ${p.b}`, `${p.transition ? "transition overlap" : "collision"} ${p.a} x ${p.b}: ${p.frames} frames from f${p.first}`);
   for (const d of c.deadKeys ?? []) warns.set(`key.dead ${d.id} ${d.key}`, `key.dead ${d.id} ${d.key}`);
   // A quoted string on a verb that takes no text comes from the compile. A hand edit shows it here too.

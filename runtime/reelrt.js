@@ -445,16 +445,17 @@ const inv3 = (m) => {
 const aabb = (pts) => { const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]); return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; };
 const overlap = (a, b) => Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0])) * Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1]));
 
+let groupN = 0; // A serial per group op flatten enters: items with the same grp sit in one list.
 /**
  * What a frame's list puts on screen, for checks that need no pixels. Each text gets its screen box, its true projected
  * size at the worse edge, the share left after its clips, and its scene. Text marked `decor` is skipped.
  */
-export function flatten(list, comp, M = I3, op = 1, clips = [], out = [], scene = null) {
+export function flatten(list, comp, M = I3, op = 1, clips = [], out = [], scene = null, grp = 0) {
   for (const o of list) {
     if (!o) continue;
     const m = o.m ? mul3(M, o.m) : M, a = op * (o.opacity ?? 1);
     if (o.op === "group") {
-      flatten(o.children, comp, m, o.filter?.brightness ? a * Math.min(1, o.filter.brightness) : a, o.clip ? [...clips, { ...o.clip, m }] : clips, out, o.scene ?? scene);
+      flatten(o.children, comp, m, o.filter?.brightness ? a * Math.min(1, o.filter.brightness) : a, o.clip ? [...clips, { ...o.clip, m }] : clips, out, o.scene ?? scene, ++groupN);
       continue;
     }
     if (o.op === "html" && !o.decor) {
@@ -471,7 +472,8 @@ export function flatten(list, comp, M = I3, op = 1, clips = [], out = [], scene 
           const clipBox = [c.x, c.y + (c.fadeTop ?? 0), c.x + c.w, c.y + c.h], area = (box[2] - box[0]) * (box[3] - box[1]);
           vis = Math.min(vis, area > 0 ? overlap(box, clipBox) / area : 0);
         }
-        out.push({ k: "text", id: r.id, text: r.text, box: aabb(pts), corners: pts, px, a: a * r.a, vis, scene, html: true });
+        const bb = aabb(pts);
+        out.push({ k: "text", id: r.id, text: r.text, box: bb, corners: pts, px, a: a * r.a, vis, scene, html: true, grp, anchor: [(bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2] });
       }
     } else if (o.op === "text" && o.id && !o.decor) {
       const w = comp.measure(o).width, ax = o.align === "center" ? w / 2 : o.align === "right" ? w : 0;
@@ -486,10 +488,16 @@ export function flatten(list, comp, M = I3, op = 1, clips = [], out = [], scene 
         const clipBox = [c.x, c.y + (c.fadeTop ?? 0), c.x + c.w, c.y + c.h], area = (box[2] - box[0]) * (box[3] - box[1]);
         vis = Math.min(vis, area > 0 ? overlap(box, clipBox) / area : 0);
       }
-      out.push({ k: "text", id: o.id, text: o.text, box: aabb(pts), corners: pts, px, a: o.blur > 2 ? a * 0.3 : a, vis, scene });
-    } else if (o.op === "rect" && o.id && (parseColor(o.color)[3] * a) > 0.9) {
+      // grp and anchor (the align point at the box's middle height) let the overflow check tell a container from a mark behind a word.
+      out.push({ k: "text", id: o.id, text: o.text, box: aabb(pts), corners: pts, px, a: o.blur > 2 ? a * 0.3 : a, vis, scene, grp, anchor: apply3(m, o.x, o.y - o.size * 0.28) });
+    } else if (o.op === "rect") {
+      const al = parseColor(o.color)[3] * a;
+      // A rect whose fill or outline is half opaque or more, id or not, is a plate a text may sit in: the overflow check reads these.
+      const plate = Math.max(al, o.stroke?.w ? parseColor(o.stroke.color)[3] * a : 0) >= 0.5;
+      if (!plate) continue;
       const local = [o.x, o.y, o.x + o.w, o.y + o.h], pts = [[local[0], local[1]], [local[2], local[1]], [local[2], local[3]], [local[0], local[3]]].map((p) => apply3(m, p[0], p[1]));
-      out.push({ k: "rect", id: o.id, box: aabb(pts), local, inv: inv3(m), a, scene });
+      out.push({ k: "plate", box: aabb(pts), grp });
+      if (o.id && al > 0.9) out.push({ k: "rect", id: o.id, box: aabb(pts), local, inv: inv3(m), a, scene });
     } else if (o.op === "inventory") { for (const it of o.items ?? []) out.push({ vis: 1, scene, ...it }); }
   }
   return out;
