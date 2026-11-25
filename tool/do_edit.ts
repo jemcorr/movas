@@ -288,14 +288,16 @@ export const costSentences = (c: { frames: number; moved: number; kick: string[]
 export type Drawn = { id?: string | null; scene?: string | null; text: string };
 export type WordsProof = { state: "refused"; where: string[] } | { state: "drawn" | "literal"; where: string } | { state: "none" };
 
-const lower = (s: string): string => s.replace(/[*/]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+// `|` breaks a line in the score; a program draws each line as its own text, so it compares as a space.
+const lower = (s: string): string => s.replace(/[*/]/g, "").replace(/\|/g, " ").replace(/\s+/g, " ").trim().toLowerCase();
 const wordsIn = (s: string): number => (s === "" ? 0 : s.split(" ").length);
 
-/** One string per drawn text and scene: a text drawn in pieces (`s06.c7`, `s06.c7.2`, `s09.l2.g1`) is joined in the order the plan met them. Texts with no id stay apart. */
+/** One string per drawn text and scene: a text drawn in pieces (`s06.c7`, `s06.c7.2`, `s09.l2.g1`) is joined in the order the plan met them. Texts with no id stay apart.
+ * Only a third part is a piece: `s1.g1` is a score id itself, and folding it into `s1` hid its words from `do`. */
 export const drawnWhole = (drawn: Drawn[]): { id: string | null; scene: string; text: string }[] => {
   const out = new Map<string, { id: string | null; scene: string; text: string }>();
   drawn.forEach((d, i) => {
-    const id = d.id ? d.id.replace(/\.(?:\d+|[gl]\d+)$/, "") : null, scene = d.scene ?? "";
+    const id = d.id ? d.id.replace(/^([^.]+\..+)\.(?:\d+|[gl]\d+)$/, "$1") : null, scene = d.scene ?? "";
     const key = id === null ? `\u0001${i}` : `${id}\u0000${scene}`;
     const cur = out.get(key);
     if (cur) cur.text = `${cur.text} ${d.text}`;

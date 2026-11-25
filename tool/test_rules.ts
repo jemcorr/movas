@@ -1,6 +1,7 @@
 // Tests for the rule language and its packs. Run with ./movas test-rules. Every rule has a seeded case that must fire and a clean case that must not, on real output of the two films in fixtures/.
 // Each test works on a new film under .work/, and never on this tree's film/. Prints PASS name, or FAIL name: reason.
 import { evaluate, MeaningError, readMeaning, tokens, type Meaning, type Row } from "./rules.ts";
+import { wordsProof } from "./do_edit.ts";
 
 const ROOT = new URL("..", import.meta.url).pathname.replace(/\/$/, "");
 const WORK = Deno.env.get("MOVAS_WORK") ?? `${ROOT}/.work`;
@@ -137,6 +138,9 @@ const G: [string, () => Promise<string | null>][] = [
   ["eval.partial", async () => { const M = await meaningOf(""); const scene = row({ id: "s01", verb: "scene", facts: { jitter_elements: 0, spikes: 3, words_cut: 0, flow_jitter: 0 }, partial: { jitter_elements: "gl", spikes: "gl" } }); const e = evaluate(M, [scene], 30); return e.stats.find((x) => x.id === "craft.jitter")!.cannot === 1 && e.stats.find((x) => x.id === "craft.spike")!.miss === 1 ? null : "a partial fact must refuse a pass and let a miss fire"; }],
   ["eval.fact-undeclared", async () => { const M = await meaningOf("use chat\n"); const e = evaluate(M, [row({ verb: "msg", kv: { side: "bot", in: "c" }, text: "a b c", words: 3 })], 30); return e.refused.some((x) => x.why.includes("Add: fact role side=bot")) ? null : `no refusal naming the fix: ${JSON.stringify(e.refused.map((x) => x.why))}`; }],
   ["eval.same-text-panel", async () => { const M = await meaningOf("use chat\n"); const a = row({ id: "s01.a", verb: "msg", kv: { side: "out", in: "c" }, text: "one two three", words: 3, at: 0, panel: "c@s01" }), b = row({ id: "s01.b", verb: "msg", kv: { side: "out", in: "c" }, text: "One two  three", words: 3, at: 30, panel: "c@s01" }), o = row({ id: "s01.o", verb: "msg", kv: { side: "out", in: "d" }, text: "one two three", words: 3, at: 60, panel: "d@s01" }); const e = evaluate(M, [a, b, o], 30); const h = e.hits.filter((x) => x.rule === "chat.repeat"); return h.length === 1 && h[0].row.id === "s01.b" ? null : `chat.repeat: ${h.map((x) => x.row.id)}`; }],
+  // `do` words: a program draws a `|` text as one text per line, and a two-part id such as s01.g1 is a score id, not a piece of s01.
+  ["do.words-drawn", async () => { const P = (id: string, n: string, drawn: { id: string; scene: string; text: string }[]) => wordsProof({ id, oldWords: "x y", newWords: n, pairs: [], here: false, drawn, literals: [] }).state; const a = P("s01.a", "One two|three four.", [{ id: "s01.a", scene: "s01", text: "One two" }, { id: "s01.a", scene: "s01", text: "three four." }]), b = P("s01.g1", "Five six", [{ id: "s01.g1", scene: "s01", text: "Five six" }, { id: "s01.g2", scene: "s01", text: "seven" }]); return a === "drawn" && b === "drawn" ? null : `lines ${a}, group id ${b}`; }],
+  ["do.words-not-drawn", async () => { const r = wordsProof({ id: "s01.a", oldWords: "x y", newWords: "One two|three four.", pairs: [], here: false, drawn: [{ id: "s01.a", scene: "s01", text: "A fixed line" }, { id: "s01.b", scene: "s01", text: "one two three four." }], literals: [] }).state; return r === "none" ? null : `a program that draws other words must not confirm: ${r}`; }],
 ];
 
 // ---------- the debt reminder: no chat, its own rules, real output ----------
