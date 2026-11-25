@@ -42,7 +42,7 @@ def scenes():
 
 
 def render(dir, tag, flags):
-    """One --nocache render into dir. Returns {frame: raw-frame hash} for the frames it drew."""
+    """One --nocache render into dir. Returns {frame: raw-frame hash} for every frame in its manifest."""
     pix, out = os.path.join(dir, f"{tag}.pix.json"), os.path.join(dir, "out", f"{tag}.mp4")
     args = [os.path.join(MOVAS, "render.sh"), f"--port={PORT}", f"--work={dir}", f"--public={PUBLIC}", "--preset=ultrafast",
             "--nocache", "--noaudio", f"--pixhash={pix}", f"--out={out}", *flags]
@@ -50,12 +50,12 @@ def render(dir, tag, flags):
     p = subprocess.run(args, cwd=MOVAS, env={**os.environ, "MOVAS_WORK": dir, "MOVAS_FILM": FILM}, capture_output=True, text=True)
     if p.returncode != 0:
         sys.exit(f"purity: the {tag} render failed (exit {p.returncode}):\n{p.stderr[-2000:]}")
-    hashes = json.load(open(pix))
+    hashes = {int(f): h for f, h in json.load(open(pix)).items()}
     frames = [f for c in json.load(open(out + ".manifest.json"))["chunks"] for f in range(c["from"], c["from"] + c["frames"])]
-    if len(frames) != len(hashes):
+    if sorted(frames) != sorted(hashes):
         sys.exit(f"purity: the {tag} render hashed {len(hashes)} frames but its manifest lists {len(frames)}.")
-    print(f"{tag}: {len(hashes)} frames drawn in {time.time() - t0:.1f} s", flush=True)
-    return dict(zip(frames, hashes))
+    print(f"{tag}: {len(hashes)} frames hashed in {time.time() - t0:.1f} s", flush=True)
+    return hashes
 
 
 def main():

@@ -191,7 +191,7 @@ const result = await new Promise<any>((resolve, reject) => {
   let ctl: WebSocket | null = null; // the protocol socket: acks go back on it
   let chunks: { id: string; frames: number[]; path: string }[] = [], ci = 0, fi = 0;
   let cur: { child: Deno.ChildProcess; writer: WritableStreamDefaultWriter<Uint8Array>; tmp: string; path: string } | null = null;
-  const running: Promise<void>[] = []; let frameCount = 0; const pixHashes: string[] = [];
+  const running: Promise<void>[] = []; let frameCount = 0; const pixHashes: Record<number, string> = {};
   const open = async () => {
     while (running.length >= maxEnc) await Promise.race(running);
     const c = chunks[ci], tmp = `${c.path}.tmp.mp4`, child = encoder(tmp), writer = child.stdin.getWriter();
@@ -211,7 +211,7 @@ const result = await new Promise<any>((resolve, reject) => {
   const onFrame = (buf: Uint8Array<ArrayBuffer>) => {
     chain = chain.then(async () => {
       if (!cur) await open();
-      if ("pixhash" in args) pixHashes.push((await sha(buf)).slice(0, 16));
+      if ("pixhash" in args) pixHashes[chunks[ci].frames[fi]] = (await sha(buf)).slice(0, 16);
       while (inq.length >= FEEDQ) await inq.shift(); const wp = cur!.writer.write(buf); wp.catch(reject); inq.push(wp);
       frameCount++;
       fi++; if (fi >= chunks[ci].frames.length) { close(); fi = 0; ci++; }
@@ -355,7 +355,13 @@ const manifest = {
   chunks: report.all.map((c: any) => ({ id: c.id, from: c.frames[0], frames: c.frames.length })),
 };
 await Deno.writeTextFile(`${outPath}.manifest.json`, JSON.stringify(manifest, null, 1));
-if ("pixhash" in args) await Deno.writeTextFile(args.pixhash === "1" ? `${WORK}/pixhash.json` : args.pixhash, JSON.stringify(report.pixHashes));
+if ("pixhash" in args) {
+  // {frame: hash} for every manifest frame. A chunk skipped as a duplicate takes its drawn twin's hashes, position by position.
+  const pix: Record<number, string> = report.pixHashes, drawn = new Map<string, number[]>();
+  for (const c of report.all) if (c.frames.every((f: number) => f in pix)) drawn.set(c.id, c.frames);
+  for (const c of report.all) { const twin = drawn.get(c.id); if (twin) c.frames.forEach((f: number, i: number) => { if (!(f in pix)) pix[f] = pix[twin[i]]; }); }
+  await Deno.writeTextFile(args.pixhash === "1" ? `${WORK}/pixhash.json` : args.pixhash, JSON.stringify(pix));
+}
 console.log(JSON.stringify(summary, null, 1));
 if (!conformance.ok) { for (const m of conformance.problems) console.error(`error output.conformance ${m}`); Deno.exit(5); }
 traceOut("render", { framesDrawn: report.framesDrawn, frames: report.framesTotal, chunksDrawn: report.chunksDrawn, audioMs: Math.round(audioMs), audioTaskMs: Math.round(audioRes.ms), audioHit: audioRes.hit, planMs: Math.round(report.planMs ?? 0), page: summary.page });
