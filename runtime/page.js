@@ -103,6 +103,8 @@ const frames = []; for (const s of job.segments) for (let f = s.from; f < s.to; 
 const t0 = realNow();
 const hashes = new Map(); const textStats = {}; const pairs = new Map(); const occl = {}; const offFrame = {};
 const drawn = new Map();
+// The first frame each text id shows at all, fading in or not: `sync.drawn` reads it against the id's cue.
+const seen = {};
 // Punch-group boxes in the frame where each punch lands, for the stability windows of `./movas windows`.
 const landOf = new Map(); for (const [id, e] of Object.entries(S.events ?? {})) if (id.endsWith(".land")) landOf.set(id.slice(0, -5), e.frame);
 const landBoxes = {};
@@ -134,6 +136,7 @@ for (const f of frames) {
   if (job.checks !== false) {
     if (drawsSomething(list)) { if (emptyFrom !== null && f - emptyFrom >= DEAD_MIN) deadAir.push({ first: emptyFrom, n: f - emptyFrom }); emptyFrom = null; } else if (emptyFrom === null) emptyFrom = f;
     for (const t of textOps(list)) {
+      if (t.id && t.a > 0.01 && t.text.trim() && !(seen[t.id] <= f)) seen[t.id] = f;
       if (t.a < 0.5 || !t.text.trim()) continue;
       const k = JSON.stringify([t.id, t.scene, t.decor, t.text]);
       const d = drawn.get(k) ?? { id: t.id, scene: t.scene, decor: t.decor, text: t.text, first: f, last: f, frames: 0 };
@@ -209,7 +212,7 @@ if (job.checks !== false && job.motion) {
 if (job.scan) { let batch = []; for (const f of frames) { batch.push([f, scanFrame(film.frame(f), comp)]); if (batch.length >= 120) { say({ t: "scan", rows: batch }); batch = []; await settle(); } } if (batch.length) say({ t: "scan", rows: batch }); }
 const list = frames.map((f) => hashes.get(f));
 await settle();
-say({ t: "plan", kvReads: Object.fromEntries(Object.entries(kvReads).map(([k, s]) => [k, [...s]])), kvEnum: [...kvEnum], planMs, frames, hashes: list, checks: { texts: Object.values(textStats), collisions: [...pairs.values()], occluded: occl, offFrame: Object.fromEntries(Object.entries(offFrame).map(([k, v]) => [k, { n: v.length, first: v[0] }])), drawn: [...drawn.values()], landBoxes, deadAir, ...(motion ? { motion } : {}) }, bakes: comp.bakes });
+say({ t: "plan", kvReads: Object.fromEntries(Object.entries(kvReads).map(([k, s]) => [k, [...s]])), kvEnum: [...kvEnum], planMs, frames, hashes: list, checks: { texts: Object.values(textStats), collisions: [...pairs.values()], occluded: occl, offFrame: Object.fromEntries(Object.entries(offFrame).map(([k, v]) => [k, { n: v.length, first: v[0] }])), drawn: [...drawn.values()], landBoxes, deadAir, seen, ...(motion ? { motion } : {}) }, bakes: comp.bakes });
 
 // ---------- Draw only what is missing. ----------
 const need = await next();

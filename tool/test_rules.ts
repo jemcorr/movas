@@ -314,6 +314,36 @@ export async function install({ extra }) {
     if (/text\.unregistered s02\.total/.test(r1)) return "from=0 did not pass the count";
     return /key\.dead s02\.total from/.test(r1) ? "from= read by the program warns key.dead" : null;
   }],
+  ["do.sync-literal", async () => {
+    // A retime of a line a program draws from a literal frame is refused with the program line; the score stays as it was.
+    const d = await filmOf("debt", "synclit", [SEED("literal")]), path = `${d}/film/s02-accounts.movas`;
+    for (const a of [["save"], ["do"]]) { const r = await movas(d, a); if (a[0] === "save" && !r.ok) return `save failed: ${r.text.slice(-300)}`; }
+    const before = await Deno.readTextFile(path);
+    const r = await movas(d, ["do", "s02.noteA", "at=@statusB+1s"]);
+    if (r.ok || !/^NOT DONE: s02\.noteA moved to f\d+ in the score, but film\/programs\/scenes\/accounts\.js:\d+ draws it from f\d+ \(the literal 36 on that line\)/m.test(r.out)) return `want NOT DONE with the program line: ${r.text.slice(0, 400)}`;
+    if (await Deno.readTextFile(path) !== before) return "the score changed after NOT DONE";
+    // By hand, with the score alone: plain do names it as a new defect.
+    await Deno.writeTextFile(path, before.replace("@statusB+0.5s", "@statusB+1s"));
+    const h = await movas(d, ["do"]);
+    return /new: sync\.drawn s02\.noteA: score f\d+, drawn from f\d+/.test(h.out) ? null : `plain do: ${h.text.slice(0, 400)}`;
+  }],
+  ["do.sync-follows", async () => {
+    // The same retime on a line drawn from v.ev (film.js draws chat lines) is DONE with its frame count.
+    const d = await filmOf("chat", "syncok");
+    for (const a of [["save"], ["do"]]) { const r = await movas(d, a); if (a[0] === "save" && !r.ok) return `save failed: ${r.text.slice(-300)}`; }
+    const r = await movas(d, ["do", "s01.c", "at=@b+2s"]);
+    return r.ok && /^DONE s01\.c/m.test(r.out) && /picture: [1-9]\d* of \d+ frames change/.test(r.out) && !r.out.includes("sync.drawn") ? null : `want DONE with frames: ${r.text.slice(0, 400)}`;
+  }],
+  ["do.sync-fade", async () => {
+    // A words edit that moves a fade's first visible frame by one, with the cue where it was, is no retime: DONE, by do and by hand.
+    const d = await filmOf("debt", "syncfade", [SEED("fade")]), path = `${d}/film/s02-accounts.movas`;
+    for (const a of [["save"], ["do"]]) { const r = await movas(d, a); if (a[0] === "save" && !r.ok) return `save failed: ${r.text.slice(-300)}`; }
+    const r = await movas(d, ["do", "s02.noteB", "Rui owes R$90"]);
+    if (!/^DONE s02\.noteB/m.test(r.out) || /sync\.drawn|sync:|NOT DONE/.test(r.out)) return `want DONE with no sync line: ${r.text.slice(0, 400)}`;
+    await Deno.writeTextFile(path, (await Deno.readTextFile(path)).replace('"Rui owes R$90"', '"Rui still owes R$ 90"'));
+    const h = await movas(d, ["do"]);
+    return /^DONE /m.test(h.out) && !/sync\.drawn|sync:/.test(h.out) ? null : `plain do after a words-only hand edit: ${h.text.slice(0, 400)}`;
+  }],
   ["text.numeric-end", async () => {
     // A count that ends off its score number is its own defect, new against a saved count that ended right. from= also bounds the values.
     const count = (name: string, from: string, cap: string) => filmOf("debt", name, [SEED("count"), ["film/s02-accounts.movas", "cue flipA", `text total on=C @noteA${from} "90"\ncue flipA`], ["film/programs/scenes/accounts.js", "Math.min(+t.text,", `Math.min(+t.text${cap},`]]);

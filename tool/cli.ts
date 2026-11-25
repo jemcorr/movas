@@ -310,6 +310,16 @@ const analyse = (s: any, c: any) => {
     const x = norm(String(t.text ?? ""));
     if (x && !drawnTexts.some((d) => d.includes(x) || (d.length >= 3 && x.includes(d)))) warns.set(`text.notdrawn ${t.id}`, `text.notdrawn ${t.id}: no frame draws "${x.slice(0, 40)}"`);
   }
+  // A score text first shown more than a frame from its cue: a program holds its own frame for it instead of v.ev.
+  // Keyed by the offset, so a retime the picture follows keeps the key, and one it does not is new.
+  const seen = Object.entries<number>(c.seen ?? {});
+  for (const t of s.texts) {
+    const cue = s.events[t.id]?.frame;
+    if (cue === undefined) continue;
+    let f = Infinity;
+    for (const [id, g] of seen) if (id === t.id || id.startsWith(`${t.id}.`)) f = Math.min(f, g);
+    if (f !== Infinity && Math.abs(f - cue) > 1) defects.set(`sync.drawn ${t.id} ${f - cue}`, `sync.drawn ${t.id}: score f${cue}, drawn from f${f}`);
+  }
   // Spans with nothing on screen but the background. Keyed by scene and count, so a re-timing does not make them new.
   const deadPer = new Map<string, number>();
   for (const d of c.deadAir ?? []) {

@@ -1,5 +1,5 @@
 // Two account cards, each with a status label and its lines. Every word comes from the score. SEED turns on one fault, for the tests.
-import { INK, pop, prog } from "../lib.js";
+import { INK, clamp01, pop, prog } from "../lib.js";
 
 const SEED = "";
 
@@ -22,7 +22,10 @@ export async function install({ gl, programs, extra, fmt }) {
       const kids = [{ op: "rect", id: `${v.id}.${p}.bg`, x, y: Y, w: cardW, h: cardH, r: 28, color: "#f4f1ea" }];
       let y = Y + 150;
       for (const t of v.texts.filter((q) => q.kv.on === p && q.id.split(".").length === 2).sort((a, b) => v.ev(a.id.split(".")[1]) - v.ev(b.id.split(".")[1]))) {
-        const name = t.id.split(".")[1], at = v.ev(name), o = Math.min(1, pop(f, at, 7) * 1.5);
+        // "literal" holds noteA at its first cue (local f36) instead of v.ev, as a program that ignores a retime does.
+        const name = t.id.split(".")[1], at = SEED === "literal" && name === "noteA" ? 36 : v.ev(name);
+        // "fade" fades noteB in over 50 frames a word: its first visible frame sits 2 or 3 frames after its cue, set by its words.
+        const o = SEED === "fade" && name === "noteB" ? clamp01((f - at) / (50 * t.text.split(" ").length)) : Math.min(1, pop(f, at, 7) * 1.5);
         if (f < at) continue;
         if (t.verb === "tag") {
           const flipped = t.kv.flip && f >= flipAt, words = flipped ? t.kv.flip : t.text;

@@ -999,7 +999,7 @@ const SOUND_VERBS = ["sfx", "pulse", "vo", "music", "duck"];
 const soundOf = (s: Solved) => JSON.stringify([s.sfx, s.ducks, s.trimBeats, s.durationFrames]);
 /** Where a line's words still live in programs/: a program that draws them does not read the score. */
 /** Every .js file of the film's programs and the install's programs, sorted. */
-const programFiles = async (run: Run): Promise<string[]> => {
+const programFiles = async (run: { ctx: DoCtx }): Promise<string[]> => {
   const files: string[] = [];
   const walk = async (d: string) => {
     for await (const e of Deno.readDir(d)) {
@@ -1012,7 +1012,7 @@ const programFiles = async (run: Run): Promise<string[]> => {
   await walk(`${run.ctx.TOOL ?? run.ctx.HERE}/programs`).catch(() => {});
   return files.sort();
 };
-const shortPath = (run: Run, f: string) => f.startsWith(`${run.ctx.HERE}/`) ? f.slice(run.ctx.HERE.length + 1) : f;
+const shortPath = (run: { ctx: DoCtx }, f: string) => f.startsWith(`${run.ctx.HERE}/`) ? f.slice(run.ctx.HERE.length + 1) : f;
 const holdersOf = async (run: Run): Promise<string[]> => {
   const kv = run.before.kvOf[`${run.scene}.${run.lid}`] ?? {};
   const row = run.before.texts.find((t) => t.id === `${run.scene}.${run.lid}`);
@@ -1036,6 +1036,46 @@ const readersOf = async (run: Run, id: string): Promise<string[]> => {
     if (out.length === 3) break;
   }
   return out;
+};
+
+/** For each new `sync.drawn` key: the id, its cue, where a program names it, and the old frame when that line holds it as a literal. */
+const syncRows = async (r: { ctx: DoCtx }, keys: string[], now: Solved) => {
+  const files = await programFiles(r), out: { say: string; local: string }[] = [];
+  for (const k of keys.slice(0, 3)) {
+    const [, id, off] = k.split(" "), cue = now.events[id]?.frame, dot = id.indexOf(".");
+    if (cue === undefined) continue;
+    const local = id.slice(dot + 1), drawn = cue + Number(off), start = now.scenes.find((x) => x.id === id.slice(0, dot))?.startFrame ?? 0;
+    let at = "", lit = "";
+    for (const f of files) {
+      const lines = (await Deno.readTextFile(f)).split("\n");
+      const i = lines.findIndex((l) => [local, id].some((n) => l.includes(`"${n}"`) || l.includes(`'${n}'`)));
+      if (i < 0) continue;
+      at = `${shortPath(r, f)}:${i + 1}`;
+      // The frame as the film counts it, or counted from the scene's start; a fade-in first shows a frame after its literal.
+      lit = [drawn, drawn - 1, drawn + 1].flatMap((n) => [n, n - start]).map(String).find((n) => new RegExp(`(^|[^\\w.])${n}(?![\\w.])`).test(lines[i])) ?? "";
+      break;
+    }
+    out.push({ local, say: `${id} moved to f${cue} in the score, but ${at || "a program"} draws it from f${drawn}${lit ? ` (the literal ${lit} on that line)` : ""}` });
+  }
+  return out;
+};
+
+/** New `sync.drawn` keys by what the edit did. `refuse`: the line's cue moved and its first drawn frame did not, a program holds its own frame.
+ * `quiet`: the picture moved with the cue to within a frame, as a fade's first visible frame does when a words edit changes its length. The rest stay new.
+ * The frame before comes from the plan before the edit, else the baseline's key for the line, else it was within a frame of the old cue. */
+const syncSplit = (keys: string[], before: Solved, now: Solved, base: Keys, plan0: any) => {
+  const refuse: string[] = [], quiet = new Set<string>();
+  for (const k of keys) {
+    const [, id, off] = k.split(" "), c0 = before.events[id]?.frame, c1 = now.events[id]?.frame;
+    if (c0 === undefined || c1 === undefined) { refuse.push(k); continue; }
+    let s0 = Infinity;
+    for (const [sid, g] of Object.entries<number>(plan0?.seen ?? {})) if (sid === id || sid.startsWith(`${id}.`)) s0 = Math.min(s0, g);
+    const k0 = [...base.defects].find((x) => x.startsWith(`sync.drawn ${id} `));
+    const d1 = c1 + Number(off), d0 = s0 !== Infinity ? s0 : k0 ? c0 + Number(k0.split(" ")[2]) : undefined;
+    if (c1 !== c0 && (d0 !== undefined ? d1 === d0 : Math.abs(d1 - c0) <= 1)) refuse.push(k);
+    else if (d0 !== undefined && Math.abs(d1 - d0 - (c1 - c0)) <= 1) quiet.add(k);
+  }
+  return { refuse, quiet };
 };
 
 /** Steps 1 to 8 for an edit: compile, time fit, write, checks, panel fit, frame, preview, decisions, then the block. */
@@ -1117,6 +1157,17 @@ const finish = async (
     return 1;
   }
   const now = ctx.compile();
+  // A retime the picture does not follow: a program holds its own frame for the line. DONE would leave picture and sound apart.
+  const sync = syncSplit(res.newD.filter((k) => k.startsWith("sync.drawn ")), run.before, now, base, picBefore), unsynced = sync.refuse;
+  res.newD = res.newD.filter((k) => !sync.quiet.has(k));
+  if (unsynced.length) {
+    const rows = await syncRows(run, unsynced, now);
+    await run.tx.rollback();
+    console.log(`NOT DONE: ${rows[0]?.say ?? res.an.defects.get(unsynced[0])}.`);
+    for (const r of rows.slice(1)) console.log(`  also: ${r.say}.`);
+    console.log(`  Nothing was changed. Make the score edit by hand, read the time in the program with ${rows.map((r) => `v.ev("${r.local}")`).join(", ") || "v.ev"}, then run plain ./movas do.`);
+    return 1;
+  }
   // Step 6: an edit that changes no frame and no sound did nothing a viewer can see, whatever the score says.
   // Picture hashes come from the display list, and a program's own code is outside them. So an edit that also wrote a program reports no count.
   const pic = [...run.tx.old.keys()].every((p) => isScoreFile(ctx, p)) ? pictureChange(picBefore, res.plan) : null;
@@ -1239,6 +1290,9 @@ const handReport = async (ctx: DoCtx, preview: boolean): Promise<number> => {
   const notes: string[] = [];
   const res = await checkNow(ctx, base, notes);
   if ("fail" in res) return planRefused(res.fail);
+  // The same rule as an edit: a cue that moved without its picture is a sync row; a picture that followed it within a frame is not new.
+  const sync = syncSplit(res.newD.filter((k) => k.startsWith("sync.drawn ")), before, now, base, null);
+  res.newD = res.newD.filter((k) => !sync.quiet.has(k));
   const firstId = i.textChanged[0]?.id ?? i.moved[0]?.id ?? "hand";
   const focus = i.textChanged[0]?.id ?? i.moved[0]?.id;
   const focusFrame = focus === undefined ? undefined : now.events[focus]?.frame;
@@ -1255,6 +1309,7 @@ const handReport = async (ctx: DoCtx, preview: boolean): Promise<number> => {
   const newMsgs = [...newD.map((k) => res.an.defects.get(k)!), ...newW.map((k) => res.an.warns.get(k)!)];
   for (const m of newMsgs.slice(0, 3)) out.push(`  new: ${m}`);
   if (newD.some((k) => k.startsWith("motion."))) out.push(MOTION_FIX);
+  for (const r of await syncRows({ ctx }, sync.refuse, now)) out.push(`  sync: ${r.say}. Read the time with v.ev("${r.local}"), then run plain ./movas do.`);
   out.push(`  not checked: ${NOT_CHECKED}. To see motion: ./movas look <a>..<b> puts 6 frames of a range on one sheet.`, ...blindRows(res.plan));
   if (await programsChanged(ctx)) out.push("programs changed since the last save: run ./movas purity before you report done.");
   if (notes.length) out.push(`  note: ${notes.join("; ")}`);
