@@ -4,6 +4,11 @@ movas follows [Semantic Versioning](https://semver.org/). The version lives in `
 
 While the version is 0.x, a minor bump may break the score syntax, the CLI or the render output; a patch bump does not. From 1.0.0, a breaking change needs a major bump.
 
+## 0.2.1 (2026-11-25)
+
+Fixed
+- The compositor makes every text, text-shadow and image texture a frame draws before the frame's first draw. On ANGLE Metal a texture made between two draws of a frame moved a few of its pixels by 1 level, so a frame drawn after another history than the forward render's could differ from it: the recurring 1-frame `purity` noise. Forward renders keep their pixels. Uploads a GL program makes itself are not covered. Every cached chunk misses once, since the compositor is part of the cache key.
+
 ## 0.2.0 (2026-11-25)
 
 Breaking for agents and scripts: `do` refuses edits it used to accept, `report` and `film` flag new defects, and `purity` changed what it renders and its flags.
