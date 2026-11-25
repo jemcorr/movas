@@ -264,18 +264,21 @@ export const buildReport = (o: { s: any; checks: any; rows: Map<number, Item[]>;
   const au = px?.audio, haveSound = au && !au.none;
   const silent = haveSound ? (au.silence ?? []).filter((q: number[]) => (q[1] - q[0]) / fps >= lim("silence.seconds")) : [];
   const noSound = au?.none ? "the encoded file has no audio" : "no encoded file was given, so this was not measured";
+  // Event sounds found at a confident peak, worst offset first. Unfound ones are listed apart: a buried sound is not a late one.
+  const cues: any[] = haveSound ? au.cues ?? [] : [], sure = cues.filter((q) => q.off !== null && q.peak >= lim("sync.peak")).sort((p, q) => Math.abs(q.off) - Math.abs(p.off));
+  const cueName = (q: any) => `${q.key ? `${q.key} ` : ""}${String(q.file).split("/").pop()} f${q.frame} ${q.off > 0 ? "+" : ""}${q.off}${q.score ? ` (the score puts it ${q.score > 0 ? "+" : ""}${q.score}f off its event)` : ""}`;
   const filmRow: Row = { id: "film", scene: "", verb: "film", text: "", words: 0, kv: {}, at: 0,
     facts: {
       clip_samples: haveSound ? au.clipSamples : null,
       silence_s: haveSound ? Math.max(0, ...silent.map((q: number[]) => Math.round((q[1] - q[0]) / fps * 10) / 10)) : null,
-      cue_lag_frames: haveSound && au.sfxN ? ((au.sfxLagOver0 ?? 0) >= lim("sync.over0_db") ? Math.abs(au.sfxLagFrames ?? 0) : 0) : null,
+      cue_lag_frames: sure.length ? Math.abs(sure[0].off) : null,
       bed_off_ms: haveSound && au.bedPhaseMs !== undefined ? (au.bedPhasePeak >= lim("bed.peak") ? Math.abs(au.bedPhaseMs) : 0) : null,
     },
     details: {
-      "clip_samples.why": noSound, "silence_s.why": noSound, "cue_lag_frames.why": haveSound ? "the film has no event sounds" : noSound, "bed_off_ms.why": haveSound ? "the film has no beat grid, so the bed's beat has nothing to sit on" : noSound,
+      "clip_samples.why": noSound, "silence_s.why": noSound, "cue_lag_frames.why": !haveSound ? noSound : cues.length ? `no event sound was found at a correlation of ${lim("sync.peak")} or more` : "the film has no event sounds", "bed_off_ms.why": haveSound ? "the film has no beat grid, so the bed's beat has nothing to sit on" : noSound,
       clip_samples: haveSound ? `${au.clipRuns.length} runs: ${au.clipRuns.slice(0, 5).map((r: number[]) => `f${r[0]}-${r[1]}`).join(", ")}` : "",
       silence_s: silent.map((q: number[]) => `f${q[0]} to f${q[1]} in ${sceneOf(q[0])?.id ?? "?"}`).join(", "),
-      cue_lag_frames: haveSound ? `${au.sfxN} events, the rise there is ${au.sfxLagOver0} dB above the rise at the cue itself` : "",
+      cue_lag_frames: sure.length ? `${sure.length} of ${cues.length} events found${sure[0].off ? `; worst, in frames: ${sure.filter((q) => q.off).slice(0, 3).map(cueName).join(", ")}` : ", all on their cues"}` : "",
       bed_off_ms: haveSound && au.bedPhaseMs !== undefined ? `peak ${au.bedPhasePeak}x` : "",
     } };
   facts.push(filmRow);
@@ -409,7 +412,9 @@ export const buildReport = (o: { s: any; checks: any; rows: Map<number, Item[]>;
     L.push(`Score: ${s.sfx.length} event sounds (${[...cls].map(([k, v]) => `${k} ${v}`).join(", ")}), ${onBeat} on a beat, ${onKick} on a kick. ${s.ducks.length} ducks. Music: ${s.film.music ? `${s.film.music.file ?? "bed"} gain ${s.film.music.gain ?? 1}, trim ${s.trimBeats} beats` : "none"}.`);
     if (au && !au.none) {
       L.push(`File: ${au.I} LUFS integrated, LRA ${au.LRA}, sample peak ${au.peak} dBFS, ${au.clipSamples} samples at full scale, silent spans ${au.silence.length ? au.silence.map((q: number[]) => `f${q[0]}-${q[1]}`).join(", ") : "none"}.`);
-      L.push(`Cues: best lag of event sounds against the score ${au.sfxLagFrames} frames, ${au.sfxLagOver0} dB above lag 0. Rise at each cue by class: ${Object.entries<any>(au.sfxByClass ?? {}).map(([k, v]) => `${k} ${v.riseMed} dB, ${v.buried}/${v.n} under 3 dB`).join("; ")}.`);
+      const offs = sure.map((q) => q.off), late = sure.filter((q) => q.off), lost = cues.filter((q) => !sure.includes(q));
+      if (cues.length) L.push(`Cues: ${cues.length} events, ${sure.length} found by their clip${offs.length ? `, offsets ${Math.min(...offs)} to ${Math.max(...offs)} frames` : ""}${late.length ? `, worst ${late.slice(0, 3).map(cueName).join(", ")}` : ""}${lost.length ? `; not found: ${lost.slice(0, 6).map((q) => `${q.key ?? String(q.file).split("/").pop()} f${q.frame} peak ${q.peak}`).join(", ")}` : ""}${au.bedLag ? `; the bed stem sat ${au.bedLag} samples off the file` : ""}.`);
+      L.push(`Rise at each cue by class: ${Object.entries<any>(au.sfxByClass ?? {}).map(([k, v]) => `${k} ${v.riseMed} dB, ${v.buried}/${v.n} under 3 dB`).join("; ")}.`);
       if (au.bedPhaseMs !== undefined) L.push(`Bed: low-band beat ${au.bedPhaseMs} ms from the grid, peak ${au.bedPhasePeak}x its median.`);
       L.push(`Loudness and attacks by scene, momentary LUFS median/max and attacks: ${(px.scenes as any[]).map((x) => `${x.id} ${x.M}/${x.Mmax} ${x.hits}`).join(", ")}.`);
       const b = au.sfxBuried ?? []; if (b.length) L.push(`Buried cues, rise under 3 dB, first of ${b.length}: ${b.slice(0, 6).map((q: any) => `f${q.frame} ${String(q.file ?? q.cls).split("/").pop()} ${q.rise}`).join(", ")}.`);

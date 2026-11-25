@@ -638,7 +638,20 @@ else if (cmd === "undo") {
   if (!rest.includes("--nofile")) {
     let fileOk = false; try { await Deno.stat(file); fileOk = true; } catch { /* none yet */ }
     if (fileOk) {
-      const spec = { fps: s.clock.fps, scenes: s.scenes.map((x: any) => ({ id: x.id, from: x.startFrame, to: x.endFrame })), sfx: s.sfx.map((x: any) => ({ frame: x.frame, cls: x.cls, file: x.file })), ...(s.clock.isBeat ? { beat: { first: s.clock.first, fpb: s.clock.fpb, perBar: s.clock.beatsPerBar } } : {}) };
+      // A sound attached to an event is measured against the event's frame, so an offset written on the sound counts as off its cue.
+      // The bed alone, from the render's own mix and options (runtime/render.ts startAudio), so the onset pass can subtract it. Cached by its inputs.
+      const mixOpts = { root: PUBLIC, cache: `${WORK}/clips`, music: s.film.music, sfxGain: s.film.sfxGain, duckFloor: s.film.duck?.gain ?? 0.6, release: 8, capFrames: 90 };
+      let bed: string | undefined;
+      if (s.film.music) {
+        const bedKey = (await sha256Hex(new TextEncoder().encode(JSON.stringify({ ducks: s.ducks, duckSpans: s.duckSpans ?? [], clock: s.clock, trim: s.trimBeats, n: s.durationFrames, o: { ...mixOpts, root: "", cache: "" }, bed: await sha256File(`${PUBLIC}/${s.film.music.file}`), mix: await sha256File(`${HERE}/runtime/mix.ts`) })))).slice(0, 24);
+        bed = `${WORK}/film-bed-${bedKey}.f32`;
+        try { await Deno.stat(bed); } catch {
+          const { mix } = await import("../runtime/mix.ts");
+          const { stems } = await mix({ ...s, sfx: [] }, mixOpts);
+          await Deno.writeFile(`${bed}.tmp`, new Uint8Array(stems.bed.buffer)); await Deno.rename(`${bed}.tmp`, bed);
+        }
+      }
+      const spec = { fps: s.clock.fps, scenes: s.scenes.map((x: any) => ({ id: x.id, from: x.startFrame, to: x.endFrame })), sfx: s.sfx.map((x: any) => ({ key: x.key, frame: x.frame, cue: s.events[x.at.slice(1)]?.frame ?? x.frame, cls: x.cls, file: x.file, path: `${PUBLIC}/${x.file}`, gain: x.vol * mixOpts.sfxGain })), bed, capFrames: mixOpts.capFrames, ...(s.clock.isBeat ? { beat: { first: s.clock.first, fpb: s.clock.fpb, perBar: s.clock.beatsPerBar } } : {}) };
       const pxKey = (await sha256Hex(new TextEncoder().encode(JSON.stringify(spec) + await sha256File(file) + await sha256File(`${HERE}/tool/film_px.py`)))).slice(0, 24), out = `${WORK}/film-px-${pxKey}.json`;
       try { await Deno.stat(out); } catch {
         const specPath = `${out}.spec`; Deno.writeTextFileSync(specPath, JSON.stringify(spec));

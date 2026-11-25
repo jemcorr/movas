@@ -210,6 +210,16 @@ const T: [string, () => Promise<string | null>][] = [
     const none = await report(d, ["--nofile"]);
     return none.cannot.some((l) => l.startsWith("- craft.clipping") && l.includes("no encoded file")) ? null : `no refusal without a file: ${none.cannot.join(" | ").slice(0, 300)}`;
   }],
+  ["craft.sync", async () => {
+    // Each event sound is found by its clip: the clean preview reads on cue, one sound written 4 frames late is named.
+    const clean = await report(await debtFilm(), [`--file=${(await debtFilm())}/.work/out/preview.mp4`]);
+    if (fires(clean, "craft.sync")) return `clean film flags: ${clean.flags.find((f) => f.id === "craft.sync")!.text.slice(0, 300)}`;
+    const d = await filmOf("debt", "late", [["film/s02-accounts.movas", "sfx=ui/drop_003:.5", "sfx=ui/drop_003:.5+4f"]]);
+    const p = await movas(d, ["render", "--preview"]);
+    if (!p.ok) return `preview failed: ${p.text.slice(-300)}`;
+    const r = await report(d, [`--file=${d}/.work/out/preview.mp4`]);
+    return fires(r, "craft.sync", "s02.payA#0") && /s02\.payA#0 \S+ f\d+ \+(3\.\d+|4|4\.\d+|5)\b/.test(r.text) ? null : `flags: ${r.flags.map((f) => f.text).join(" | ").slice(0, 400)}`;
+  }],
   ["refuse.no-beat", async () => {
     const d = await debtFilm();
     const r = await report(d, [`--file=${d}/.work/out/preview.mp4`]);

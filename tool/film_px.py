@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Deterministic pixel and sound measures of an encoded film, for `./movas film`. It reads the file only: no model, no score semantics.
 Usage: film_px.py <file.mp4> --spec=<json> [--out=<json>]
-The spec holds {fps, scenes:[{id,from,to}], sfx:[{frame,cls}], beat:{first,fpb,perBar}}. `./movas film` writes it."""
+The spec holds {fps, scenes:[{id,from,to}], sfx:[{key,frame,cue,cls,file,path,gain}], bed, capFrames, beat:{first,fpb,perBar}}. `./movas film` writes it."""
 import json, re, subprocess, sys
 import numpy as np
 
@@ -147,6 +147,100 @@ def low_env(m, hop=400):
     return np.array([float(np.mean(low[i * hop:(i + 1) * hop] ** 2)) for i in range(n)]) + 1e-12
 
 
+LOWPASS_HZ = 11000  # AAC drops the band above about 15 kHz; compare below it.
+
+
+def lowpass(x):
+    X = np.fft.rfft(x); X[int(LOWPASS_HZ * len(x) / SR):] = 0
+    return np.fft.irfft(X, len(x))
+
+
+def xcorr(seg, tmpl):
+    # Valid-mode correlation by FFT: a direct one costs seconds per event at 48 kHz.
+    n = 1 << int(np.ceil(np.log2(len(seg) + len(tmpl))))
+    c = np.fft.irfft(np.fft.rfft(seg, n) * np.conj(np.fft.rfft(tmpl, n)), n)
+    return c[:len(seg) - len(tmpl) + 1]
+
+
+def decode_mono(path):
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-i", path, "-ar", str(SR), "-ac", "2", "-f", "f32le", "-"], capture_output=True, check=True).stdout
+    return np.frombuffer(raw, np.float32).reshape(-1, 2).mean(axis=1).astype(np.float64)
+
+
+def unbed(m):
+    """The mix minus the bed-only stem, aligned within 0.1 s and scaled by one least-squares gain. The lag is reported: it should read 0."""
+    p = spec.get("bed")
+    if not p: return m, None
+    b = np.fromfile(p, "<f4").reshape(-1, 2).mean(axis=1).astype(np.float64)
+    n = 1 << int(np.ceil(np.log2(max(len(m), len(b)) + 4801)))  # Enough room that lags within 0.1 s do not wrap.
+    c = np.fft.irfft(np.fft.rfft(m, n) * np.conj(np.fft.rfft(b, n)), n)
+    lags = np.arange(-4800, 4801); lag = int(lags[int(np.argmax(c[lags % n]))])
+    z = np.zeros(len(m)); i = np.arange(len(m)) - lag; ok = (i >= 0) & (i < len(b)); z[ok] = b[i[ok]]
+    g = float(np.dot(m, z) / max(float(np.dot(z, z)), 1e-12))
+    return m - g * z, lag
+
+
+def onsets(m, ev, fps):
+    """Each event's clip found in the mix within 10 frames of its cue (the frame of the event it hangs on), after the bench's T3: the bed subtracted, both sides
+    low-passed, normalised cross-correlation of the clip's loudest 0.25 s in its first 2 s. A second pass subtracts every other
+    found sound within 90 frames at its found time and gain, so a quiet sound under a loud one is not masked."""
+    sig, lag = unbed(m.astype(np.float64)); sig = lowpass(sig)
+    cap = int(spec.get("capFrames", 90) * SR / fps)
+    clips = {}
+    for e in ev:
+        if e["path"] not in clips:
+            c = decode_mono(e["path"])
+            clips[e["path"]] = lowpass(c)
+    span = int(round(10 * SR / fps))
+
+    def clip(e):
+        c = clips[e["path"]]
+        return c if e.get("cls") == "vo" else c[:cap]
+
+    tmpls = {}
+    def tmpl(e):
+        # The template sits where the clip is loudest, so a clip that starts near silent (a riser) is still matched.
+        if e["path"] not in tmpls:
+            full = clip(e)[:2 * SR]; w = min(len(full), SR // 4)
+            cs = np.concatenate(([0.0], np.cumsum(full * full)))
+            off = int(np.argmax(cs[w:] - cs[:len(cs) - w])) if len(full) > w else 0
+            tmpls[e["path"]] = (off, full[off:off + w])
+        return tmpls[e["path"]]
+
+    def find(x, e, t):
+        a = clip(e); off, tm = tmpl(e); w = len(tm)
+        c0 = int(round(t * SR)) + off; lo, hi = max(0, c0 - span), min(len(x) - w, c0 + span)
+        if w < 16 or hi <= lo: return None
+        seg = x[lo:hi + w]; num = xcorr(seg, tm)
+        cs = np.concatenate(([0.0], np.cumsum(seg * seg))); en = cs[w:w + len(num)] - cs[:len(num)]
+        ncc = num / np.maximum(np.sqrt(float(np.dot(tm, tm))) * np.sqrt(np.maximum(en, 0)), 1e-12)
+        i = int(np.argmax(ncc)); pos = lo + i - off
+        p0 = max(pos, 0); whole = a[p0 - pos:p0 - pos + len(x) - p0]; piece = x[p0:p0 + len(whole)]
+        g = float(np.dot(piece, whole) / max(float(np.dot(whole, whole)), 1e-12))
+        return pos, float(ncc[i]), g
+
+    cue = lambda e: e.get("cue", e["frame"])
+    first = [find(sig, e, cue(e) / fps) for e in ev]
+    rows = []
+    for i, e in enumerate(ev):
+        # The residual is built on a local copy only: the window this event searches, plus its template length.
+        a0, a1 = max(0, int(cue(e) * SR / fps) - span - SR), min(len(sig), int(cue(e) * SR / fps) + span + 3 * SR)
+        x = sig[a0:a1].copy()
+        for j, e2 in enumerate(ev):
+            r = first[j]
+            if j == i or r is None or r[1] < 0.3 or abs(cue(e2) - cue(e)) > 90: continue
+            c = clip(e2); s = r[0] - a0
+            u0, u1 = max(0, s), min(len(x), s + len(c))
+            if u1 > u0: x[u0:u1] -= r[2] * c[u0 - s:u1 - s]
+        got = find(x, e, cue(e) / fps - a0 / SR)
+        row = {"key": e.get("key"), "frame": cue(e), "score": e["frame"] - cue(e), "file": e.get("file"), "off": None, "peak": 0.0}
+        if got is None: rows.append(row); continue
+        pos, peak, g = got
+        rows.append({**row, "off": round((pos + a0) / SR * fps - cue(e), 2), "peak": round(peak, 3),
+                     "db": round(20 * np.log10(g / e["gain"]), 1) if g > 0 and e.get("gain") else None})
+    return {"cues": rows, "bedLag": lag}
+
+
 def sound(fps):
     got = audio()
     if got is None: return {"none": True}
@@ -182,10 +276,7 @@ def sound(fps):
     ev = spec.get("sfx") or []
     if ev:
         k = rate / fps
-        lags = list(range(-40, 41))
-        scores = [float(np.mean([rise(e["frame"] * k + l * k / 4 ) for e in ev])) for l in lags]
-        b = int(np.argmax(scores))
-        out["sfxLagFrames"] = round(lags[b] / 4, 2); out["sfxLagGain"] = round(scores[b] - float(np.median(scores)), 1); out["sfxLagOver0"] = round(scores[b] - scores[lags.index(0)], 1)
+        out.update(onsets(m, ev, fps))
         rows_ = []
         for e in ev:
             bestr = max(rise(e["frame"] * k + l * k / 4) for l in range(-4, 13))
