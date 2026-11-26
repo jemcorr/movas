@@ -4,6 +4,11 @@ movas follows [Semantic Versioning](https://semver.org/). The version lives in `
 
 While the version is 0.x, a minor bump may break the score syntax, the CLI or the render output; a patch bump does not. From 1.0.0, a breaking change needs a major bump.
 
+## 0.2.2 (2026-11-25)
+
+Changed
+- The compositor skips ops a later opaque full-frame fill paints over, and sends GL state and uniforms only when they change. Pixels are unchanged on the benchmark film and the rule-test fixtures at full and half scale; page draw time falls by about 0.85 s a film pass on the benchmark film. Every cached chunk misses once.
+
 ## 0.2.1 (2026-11-25)
 
 Fixed
