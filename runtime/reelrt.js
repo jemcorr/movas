@@ -117,8 +117,21 @@ export class Compositor {
     this.yT = this.fbo(tw, th, gl.R8, gl.RED); this.uT = this.fbo(tw >> 1, th >> 1, gl.R8, gl.RED); this.vT = this.fbo(tw >> 1, th >> 1, gl.R8, gl.RED);
     this.target = this.main;
     this.pack = new Uint8Array(tw * th + 2 * (tw >> 1) * (th >> 1));
-    this.measureCache = new Map();
+    this.measureCache = new Map(); this.colors = new Map();
+    this.invalidate();
   }
+  /** Forgets which program, vertex array, texture and blend state are bound. Code outside the compositor (a GL program)
+   *  changes them, so each call to it is followed by this. Uniforms need no such step: they belong to their program. */
+  invalidate() { this.curProg = null; this.curVao = null; this.curUnit = -1; this.curTex0 = null; this.blendOk = false; }
+  u1(P, n, a) { const c = P.c; if (c[n] !== a) { c[n] = a; this.gl.uniform1f(P.u[n], a); } }
+  i1(P, n, a) { const c = P.c, k = "i " + n; if (c[k] !== a) { c[k] = a; this.gl.uniform1i(P.u[n], a); } }
+  u2(P, n, a, b) { const c = (P.c[n] ??= [NaN, NaN]); if (c[0] !== a || c[1] !== b) { c[0] = a; c[1] = b; this.gl.uniform2f(P.u[n], a, b); } }
+  u4(P, n, a, b, x, y) { const c = (P.c[n] ??= [NaN, NaN, NaN, NaN]); if (c[0] !== a || c[1] !== b || c[2] !== x || c[3] !== y) { c[0] = a; c[1] = b; c[2] = x; c[3] = y; this.gl.uniform4f(P.u[n], a, b, x, y); } }
+  m3(P, n, M) { const c = (P.c[n] ??= new Array(9).fill(NaN)); for (let i = 0; i < 9; i++) if (c[i] !== M[i]) { for (let j = 0; j < 9; j++) c[j] = M[j]; this.gl.uniformMatrix3fv(P.u[n], true, M); return; } }
+  /** A premultiplied color into a vec4 uniform. */
+  pm4(P, n, s, o) { const c = this.col(s); this.u4(P, n, c[0] * c[3] * o, c[1] * c[3] * o, c[2] * c[3] * o, c[3] * o); }
+  col(s) { if (typeof s !== "string") return parseColor(s); let c = this.colors.get(s); if (!c) { if (this.colors.size > 4096) this.colors.clear(); c = parseColor(s); this.colors.set(s, c); } return c; }
+  tex0(t) { const gl = this.gl; if (this.curUnit !== 0) { gl.activeTexture(gl.TEXTURE0); this.curUnit = 0; } if (this.curTex0 !== t) { gl.bindTexture(gl.TEXTURE_2D, t); this.curTex0 = t; } }
   mk(fs) {
     const gl = this.gl;
     const sh = (t, s) => { const x = gl.createShader(t); gl.shaderSource(x, s); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(x) + "\n" + s); return x; };
@@ -126,11 +139,11 @@ export class Compositor {
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
     const u = {}; const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
     for (let i = 0; i < n; i++) { const a = gl.getActiveUniform(p, i); u[a.name.replace(/\[0\]$/, "")] = gl.getUniformLocation(p, a.name); }
-    return { p, u };
+    return { p, u, c: Object.create(null) };
   }
   fbo(w, h, ifmt, fmt, depth = false) {
     const gl = this.gl;
-    const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+    const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); this.curTex0 = null;
     gl.texStorage2D(gl.TEXTURE_2D, 1, ifmt, w, h);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
@@ -143,12 +156,14 @@ export class Compositor {
   release(x) { this.pool.push(x); }
   bind(t) { const gl = this.gl; this.target = t; gl.bindFramebuffer(gl.FRAMEBUFFER, t.f); gl.viewport(0, 0, t.w, t.h); }
   use(prog, rect, M, CM, clip) {
-    const gl = this.gl, u = prog.u; gl.useProgram(prog.p); gl.bindVertexArray(this.quad);
-    gl.uniform4f(u.uRect, rect[0], rect[1], rect[2], rect[3]); gl.uniformMatrix3fv(u.uM, true, M); gl.uniformMatrix3fv(u.uCM, true, CM); gl.uniform2f(u.uRes, this.W, this.H);
-    if (u.uHasClip) { if (clip) { gl.uniform1f(u.uHasClip, 1); gl.uniform4f(u.uClip, clip.x, clip.y, clip.w, clip.h); const r = clip.r ?? 0; gl.uniform4f(u.uClipR, r, r, r, r); gl.uniform1f(u.uClipFade, clip.fadeTop ?? 0); } else gl.uniform1f(u.uHasClip, 0); }
+    const gl = this.gl, u = prog.u;
+    if (this.curProg !== prog) { gl.useProgram(prog.p); this.curProg = prog; }
+    if (this.curVao !== this.quad) { gl.bindVertexArray(this.quad); this.curVao = this.quad; }
+    this.u4(prog, "uRect", rect[0], rect[1], rect[2], rect[3]); this.m3(prog, "uM", M); this.m3(prog, "uCM", CM); this.u2(prog, "uRes", this.W, this.H);
+    if (u.uHasClip) { if (clip) { this.u1(prog, "uHasClip", 1); this.u4(prog, "uClip", clip.x, clip.y, clip.w, clip.h); const r = clip.r ?? 0; this.u4(prog, "uClipR", r, r, r, r); this.u1(prog, "uClipFade", clip.fadeTop ?? 0); } else this.u1(prog, "uHasClip", 0); }
     this.drawCalls++;
   }
-  blendNormal() { const gl = this.gl; gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.blendEquation(gl.FUNC_ADD); gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE); gl.depthMask(false); }
+  blendNormal() { if (this.blendOk) return; this.blendOk = true; const gl = this.gl; gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.blendEquation(gl.FUNC_ADD); gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE); gl.depthMask(false); }
   // ---------- text ----------
   fontStr(o) { return `${o.weight ?? 600} ${o.size}px ${o.family ?? "Inter"}`; }
   setCtx(x, o) { x.font = this.fontStr(o); x.letterSpacing = `${(o.tracking ?? 0) * o.size}px`; x.fontKerning = "normal"; x.textRendering = "geometricPrecision"; x.textAlign = "left"; x.textBaseline = "alphabetic"; }
@@ -168,7 +183,7 @@ export class Compositor {
     c.width = Math.ceil((w + pad * 2) * k); c.height = Math.ceil((asc + desc + pad * 2) * k);
     this.setCtx(x, o); x.setTransform(k, 0, 0, k, 0, 0);
     let cx = pad; parts.forEach((p, i) => { x.fillStyle = p.color; x.fillText(p.text, cx, pad + asc); cx += widths[i]; });
-    const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+    const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); this.curTex0 = null;
     this.upload(c); gl.generateMipmap(gl.TEXTURE_2D);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
@@ -192,7 +207,7 @@ export class Compositor {
     c.width = Math.ceil(e.w + pad * 2); c.height = Math.ceil(e.th + pad * 2 - e.pad * 2);
     this.setCtx(x, o); x.filter = `blur(${blur / 2}px)`; x.fillStyle = "#000";
     x.fillText(o.text, pad, pad + e.asc);
-    const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+    const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); this.curTex0 = null;
     this.upload(c);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
@@ -200,9 +215,9 @@ export class Compositor {
   }
   drawTexQuad(t, rect, M, CM, clip, op = 1, lod = 0, ss = 0, tint = null, flip = 0) {
     const gl = this.gl, P = this.p.tex; this.use(P, rect, M, CM, clip);
-    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, t); gl.uniform1i(P.u.uT, 0);
-    gl.uniform1f(P.u.uOp, op); gl.uniform1f(P.u.uLod, lod); gl.uniform1f(P.u.uSS, ss); gl.uniform1f(P.u.uFlip, flip);
-    if (tint) gl.uniform4f(P.u.uTint, tint[0], tint[1], tint[2], tint[3]); else gl.uniform4f(P.u.uTint, 0, 0, 0, -1);
+    this.tex0(t); this.i1(P, "uT", 0);
+    this.u1(P, "uOp", op); this.u1(P, "uLod", lod); this.u1(P, "uSS", ss); this.u1(P, "uFlip", flip);
+    if (tint) this.u4(P, "uTint", tint[0], tint[1], tint[2], tint[3]); else this.u4(P, "uTint", 0, 0, 0, -1);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
   // ---------- ops ----------
@@ -215,29 +230,29 @@ export class Compositor {
       case "fill": {
         const P = this.p.grad; this.use(P, [0, 0, this.W, this.H], I3, I3, null);
         const stops = o.stops ?? [[0, o.color], [1, o.color]];
-        const flat = []; const pos = []; for (const [t, c] of stops) { flat.push(...pm(parseColor(c))); pos.push(t); }
+        const flat = []; const pos = []; for (const [t, c] of stops) { flat.push(...pm(this.col(c))); pos.push(t); }
         while (pos.length < 6) { pos.push(1); flat.push(0, 0, 0, 0); }
-        gl.uniform4fv(P.u.uStops, flat); gl.uniform1fv(P.u.uPos, pos); gl.uniform1i(P.u.uN, stops.length); gl.uniform1f(P.u.uOp, op);
-        gl.uniform1f(P.u.uKind, o.kind === "radial" ? 1 : 0); gl.uniform2f(P.u.uRes, this.W, this.H);
-        if (o.screen) gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_COLOR, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-        const g = o.g ?? [0, 0, 0, this.H]; gl.uniform4f(P.u.uG, g[0], g[1], g[2], g[3]);
+        gl.uniform4fv(P.u.uStops, flat); gl.uniform1fv(P.u.uPos, pos); this.i1(P, "uN", stops.length); this.u1(P, "uOp", op);
+        this.u1(P, "uKind", o.kind === "radial" ? 1 : 0); this.u2(P, "uRes", this.W, this.H);
+        if (o.screen) { gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_COLOR, gl.ONE, gl.ONE_MINUS_SRC_ALPHA); this.blendOk = false; }
+        const g = o.g ?? [0, 0, 0, this.H]; this.u4(P, "uG", g[0], g[1], g[2], g[3]);
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); if (o.screen) this.blendNormal(); return;
       }
       case "shadow": {
         const sigma = (o.blur ?? 0) / 2, pad = sigma * 3 + 2, P = this.p.shadow, ox = o.dx ?? 0, oy = o.dy ?? 0, sp = o.spread ?? 0;
         const box = [o.x + ox - sp, o.y + oy - sp, o.w + sp * 2, o.h + sp * 2];
         this.use(P, [box[0] - pad, box[1] - pad, box[2] + pad * 2, box[3] + pad * 2], M, CM, clip);
-        gl.uniform4f(P.u.uBox, ...box); gl.uniform1f(P.u.uR, Math.min(o.r ?? 0, box[2] / 2, box[3] / 2)); gl.uniform1f(P.u.uSigma, sigma);
-        gl.uniform4fv(P.u.uCol, pm(parseColor(o.color), op)); gl.uniform4f(P.u.uHole, o.x, o.y, o.w, o.h); gl.uniform1f(P.u.uHoleR, o.r ?? 0);
+        this.u4(P, "uBox", box[0], box[1], box[2], box[3]); this.u1(P, "uR", Math.min(o.r ?? 0, box[2] / 2, box[3] / 2)); this.u1(P, "uSigma", sigma);
+        this.pm4(P, "uCol", o.color, op); this.u4(P, "uHole", o.x, o.y, o.w, o.h); this.u1(P, "uHoleR", o.r ?? 0);
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); return;
       }
       case "rect": {
         const P = this.p.rr, s = o.stroke?.w ?? 0, pad = 1.5;
         this.use(P, [o.x - pad, o.y - pad, o.w + pad * 2, o.h + pad * 2], M, CM, clip);
-        gl.uniform4f(P.u.uBox, o.x, o.y, o.w, o.h);
-        const r = o.radii ?? [o.r ?? 0, o.r ?? 0, o.r ?? 0, o.r ?? 0]; gl.uniform4f(P.u.uRad, r[0], r[1], r[2], r[3]);
-        gl.uniform4fv(P.u.uCol, pm(parseColor(o.color), op)); gl.uniform1f(P.u.uStroke, s);
-        if (s) gl.uniform4fv(P.u.uStrokeCol, pm(parseColor(o.stroke.color), op));
+        this.u4(P, "uBox", o.x, o.y, o.w, o.h);
+        if (o.radii) this.u4(P, "uRad", o.radii[0], o.radii[1], o.radii[2], o.radii[3]); else { const r = o.r ?? 0; this.u4(P, "uRad", r, r, r, r); }
+        this.pm4(P, "uCol", o.color, op); this.u1(P, "uStroke", s);
+        if (s) this.pm4(P, "uStrokeCol", o.stroke.color, op);
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); return;
       }
       case "text": {
@@ -246,7 +261,7 @@ export class Compositor {
         const x0 = o.x - ax - e.pad, y0 = o.y - e.asc - e.pad;
         if (o.shadow) {
           const s = this.bakeShadow(o, e, o.shadow.blur);
-          const a = parseColor(o.shadow.color)[3] * (o.shadow.fade ?? 1);
+          const a = this.col(o.shadow.color)[3] * (o.shadow.fade ?? 1);
           this.drawTexQuad(s.t, [o.x - ax - s.pad + (o.shadow.dx ?? 0), o.y - e.asc - s.pad + (o.shadow.dy ?? 0), s.tw, s.th], M, CM, clip, op * a);
         }
         const lod = o.blur > 0.05 ? Math.log2(1 + o.blur * 2 * 2) : 0;
@@ -256,7 +271,7 @@ export class Compositor {
       case "image": {
         const t = this.imageTex(o);
         // screen: the premultiplied color screens onto what is drawn already, as CSS mix-blend-mode: screen does.
-        if (o.screen) gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_COLOR, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+        if (o.screen) { gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_COLOR, gl.ONE, gl.ONE_MINUS_SRC_ALPHA); this.blendOk = false; }
         this.drawTexQuad(t, [o.x, o.y, o.w, o.h], M, CM, clip, op, 0, 1);
         if (o.screen) this.blendNormal();
         return;
@@ -271,15 +286,15 @@ export class Compositor {
         const prev = this.target;
         if (prog.texture) {
           // A program with its own renderer, three.js for one, draws wherever it likes and hands back a y-up texture.
-          const tex = prog.texture(o.params);
-          gl.bindVertexArray(this.quad); gl.disable(gl.SCISSOR_TEST); gl.disable(gl.STENCIL_TEST); gl.colorMask(true, true, true, true); gl.frontFace(gl.CCW);
+          const tex = prog.texture(o.params); this.invalidate();
+          gl.bindVertexArray(this.quad); this.curVao = this.quad; gl.disable(gl.SCISSOR_TEST); gl.disable(gl.STENCIL_TEST); gl.colorMask(true, true, true, true); gl.frontFace(gl.CCW);
           gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
           this.bind(prev); this.blendNormal(); this.drawTexQuad(tex, [0, 0, this.W, this.H], M, CM, clip, op, 0, 0, null, 1); return;
         }
         const tmp = this.acquire(); this.bind(tmp);
         gl.clearColor(0, 0, 0, 0); gl.depthMask(true); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-        prog.draw(o.params);
-        gl.bindVertexArray(this.quad);
+        prog.draw(o.params); this.invalidate();
+        gl.bindVertexArray(this.quad); this.curVao = this.quad;
         this.bind(prev); this.blendNormal(); this.drawTexQuad(tmp.t, [0, 0, this.W, this.H], M, CM, clip, op, 0, 0, null, 1); this.release(tmp); return;
       }
       case "group": {
@@ -297,8 +312,8 @@ export class Compositor {
         this.bind(prev); this.blendNormal();
         // shift moves the blurred result after the blur, as CSS translate moves a filtered element. The blur never sees the shift.
         const P = this.p.filter, sh = f.shift ?? [0, 0]; this.use(P, [0, 0, this.W, this.H], translate3(sh[0], sh[1]), I3, null);
-        gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, src.t); gl.uniform1i(P.u.uT, 0); gl.uniform1f(P.u.uOp, op); gl.uniform1f(P.u.uBright, f.brightness ?? 1);
-        const sp = f.split ?? [0, 0]; gl.uniform2f(P.u.uSplit, sp[0] / this.W, sp[1] / this.H);
+        this.tex0(src.t); this.i1(P, "uT", 0); this.u1(P, "uOp", op); this.u1(P, "uBright", f.brightness ?? 1);
+        const sp = f.split ?? [0, 0]; this.u2(P, "uSplit", sp[0] / this.W, sp[1] / this.H);
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
         this.release(tmp); for (const t of extra) this.release(t);
         return;
@@ -310,10 +325,10 @@ export class Compositor {
   blurFbo(src, sigma, { x = true, y = true, cap = 32 } = {}) {
     const gl = this.gl, w = this.tw >> 1, h = this.th >> 1, P = this.p.blur;
     const s = Math.max(0.3, sigma / 2), n = Math.min(Math.ceil(s * 3), cap);
-    gl.disable(gl.BLEND);
+    gl.disable(gl.BLEND); this.blendOk = false;
     const pass = (from, to, dx, dy) => {
       this.bind(to); this.use(P, [0, 0, this.W, this.H], I3, I3, null);
-      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, from.t); gl.uniform1i(P.u.uT, 0); gl.uniform2f(P.u.uDir, dx, dy); gl.uniform1f(P.u.uSigma, s); gl.uniform1i(P.u.uN, n);
+      this.tex0(from.t); this.i1(P, "uT", 0); this.u2(P, "uDir", dx, dy); this.u1(P, "uSigma", s); this.i1(P, "uN", n);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     };
     let out;
@@ -398,7 +413,7 @@ export class Compositor {
   imageTex(o) {
     const key = o.src ?? o.key;
     let t = this.images.get(key); if (t) return t;
-    const gl = this.gl, c = o.src ? this.decoded.get(o.src) : (o.bake ?? this.bakers?.[o.key])(); t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+    const gl = this.gl, c = o.src ? this.decoded.get(o.src) : (o.bake ?? this.bakers?.[o.key])(); t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); this.curTex0 = null;
     if (o.src) { this.decoded.delete(o.src); this.urlOrder = this.urlOrder ?? []; this.urlOrder.push(o.src); if (this.urlOrder.length > 48) { const old = this.urlOrder.shift(); gl.deleteTexture(this.images.get(old)); this.images.delete(old); } }
     this.upload(c); gl.generateMipmap(gl.TEXTURE_2D);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
@@ -422,17 +437,39 @@ export class Compositor {
   }
   /** Draws a list into the main target. */
   frame(list) {
+    list = this.covered(list);
     this.prepare(list);
+    this.invalidate();
     const gl = this.gl; this.bind(this.main); gl.clearColor(0, 0, 0, 1); gl.depthMask(true); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     this.blendNormal(); this.run(list);
   }
+  /** The list without what a later fill paints over. A fill paints every pixel of the target (it takes no transform or clip),
+   *  and one at opacity 1, with no screen blend and every stop opaque, writes its own color exactly: premultiplied blending
+   *  keeps dst * (1 - 1) = 0 of what was there. So whatever the main target holds before the last such fill drops out, GL
+   *  programs and bakes included, and the frame's pixels stay the same. It looks only through groups that draw straight into
+   *  the target: an isolated group's fill covers its own layer. */
+  covered(list) {
+    let path = null; const at = [];
+    const walk = (l, op) => {
+      for (let i = 0; i < l.length; i++) {
+        const o = l[i]; if (!o) continue;
+        const a = op * (o.opacity ?? 1);
+        if (o.op === "group") { if (o.filter || (o.isolate && (o.opacity ?? 1) < 0.999) || !(a > 0.0005)) continue; at.push(i); walk(o.children ?? [], a); at.pop(); continue; }
+        if (o.op === "fill" && a === 1 && !o.screen && (o.stops ?? [[0, o.color]]).every(([, c]) => this.col(c)[3] === 1)) path = [...at, i];
+      }
+    };
+    walk(list, 1);
+    if (!path || path.every((i) => i === 0)) return list;
+    const cut = (l, d) => d === path.length - 1 ? l.slice(path[d]) : [{ ...l[path[d]], children: cut(l[path[d]].children, d + 1) }, ...l.slice(path[d] + 1)];
+    return cut(list, 0);
+  }
   /** The composed frame as planar YUV 4:2:0, top row first, in two steps so the GPU can run ahead: start now, collect a few frames later, in order. */
   startRead() {
-    const gl = this.gl, W = this.tw, H = this.th, cw = W >> 1, ch = H >> 1; gl.disable(gl.BLEND);
-    const pass = (dst, prog, set) => { this.bind(dst); this.use(prog, [0, 0, this.W, this.H], I3, I3, null); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.main.t); gl.uniform1i(prog.u.uT, 0); set?.(prog.u); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); };
+    const gl = this.gl, W = this.tw, H = this.th, cw = W >> 1, ch = H >> 1; gl.disable(gl.BLEND); this.blendOk = false;
+    const pass = (dst, prog, set) => { this.bind(dst); this.use(prog, [0, 0, this.W, this.H], I3, I3, null); this.tex0(this.main.t); this.i1(prog, "uT", 0); set?.(prog); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); };
     pass(this.yT, this.p.y);
-    pass(this.uT, this.p.c, (u) => { gl.uniform2f(u.uPx, 1 / W, 1 / H); gl.uniform1f(u.uWhich, 0); });
-    pass(this.vT, this.p.c, (u) => { gl.uniform2f(u.uPx, 1 / W, 1 / H); gl.uniform1f(u.uWhich, 1); });
+    pass(this.uT, this.p.c, (P) => { this.u2(P, "uPx", 1 / W, 1 / H); this.u1(P, "uWhich", 0); });
+    pass(this.vT, this.p.c, (P) => { this.u2(P, "uPx", 1 / W, 1 / H); this.u1(P, "uWhich", 1); });
     this.pbos ??= []; const size = this.pack.length;
     let e = this.pbos.pop(); if (!e) { e = { pbo: gl.createBuffer() }; gl.bindBuffer(gl.PIXEL_PACK_BUFFER, e.pbo); gl.bufferData(gl.PIXEL_PACK_BUFFER, size, gl.STREAM_READ); }
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, e.pbo); gl.pixelStorei(gl.PACK_ALIGNMENT, 1);
