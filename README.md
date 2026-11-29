@@ -8,33 +8,48 @@ Iterating on a Remotion cut with an AI agent was slow and hard to trust. Every d
 
 movas is built around the note, not the first cut:
 
-- **A note re-renders only what changed.** The page hashes every frame's display list, and only the 30-frame chunks whose hashes changed are drawn and encoded again. In the benchmark, a one-line note re-rendered in 8% of Remotion's time, and a render with nothing changed took 4% to 5% of it.
+- **A note re-renders only what changed.** The page hashes every frame's display list, and only the 30-frame chunks whose hashes changed are drawn and encoded again. In the benchmark, a one-line note re-rendered in 1.6 s against Remotion's 20.8 s, and a render with nothing changed took 1.0 s against 21.3 s.
 - **The tool, not the agent, says what changed.** `./movas do` makes the edit, compares picture hashes before and after, and gives a DONE or NOT DONE verdict with the frames that moved and any new defect.
 
-## The comparison in one table
+## The comparison
 
-A study compared movas with seven other video tools on one Mac (M3 Pro), n=3 per cell in most phases. Each figure is movas's median as a share of the other tool's median under the same conditions. Below 100% movas costs less. 80% to 120% is a tie. Rows come from the original rounds, where every tool ran a frozen build, unless marked.
+Each row is the latest round that ran every tool, all on one Mac (M3 Pro), with frozen builds and the same prompts, sandbox and model on every arm. **Bold** marks the best value in the row. Most cells are medians of 3 runs, so a gap under about 20% is a tie. The movas build is v0.1.0 in the first four groups and v0.2.2 on the harder film. Later rounds reran only movas and one or two other tools, so they are not in this table; they are in [docs/benchmarks.md](docs/benchmarks.md).
 
-| What | movas vs Remotion | movas vs fframes | Reading |
-|---|---|---|---|
-| Re-render after a one-line note | 8% of the time | 7% to 12% | movas leads |
-| Re-render with nothing changed | 5% (4% on 0.4.0) | 13% (0.4.0) | movas leads |
-| Full render of the whole film | 46%; 24% on 0.4.0 `--final` | 171%; 98% on 0.4.0 `--final` | leads Remotion; trailed fframes, now a tie |
-| Agent cost of a small note (Sonnet low) | 127% of output tokens, 204% of wall | not compared | movas trails |
-| Agent correctness on small notes | 18 of 18, same as Remotion | 18 of 18 each | tie |
-| Planted defects caught by the tool's own checks | 4 of 6; Remotion 0 of 6 | fframes 2 of 6 | movas leads |
-| A harder film: first cuts passing | 1 of 3; Remotion 0 of 3 | fframes 3 of 3 | mixed |
-| A harder film: against plain code with no video tool | the plain-code arm tied movas or beat it on every primary measure | | no tool advantage |
+| | Remotion | movas | fframes | HyperFrames | Revideo | GiveMotion | Helios | Framefields | Plain code |
+|---|---|---|---|---|---|---|---|---|---|
+| **Renders** (s, no agent) | | | | | | | | | |
+| Full render | 27.1 | 12.5 | **7.3** | 38.0 | 38.7 | 34.6 | 70.7 | 43.2 | – |
+| Nothing changed | 21.3 | **1.0** | 7.5 | 36.5 | 34.9 | 6.7 | 68.3 | 38.4 | – |
+| After a one-line text note | 20.8 | **1.6** | 21.6 | 34.0 | 35.6 | 33.4 | 59.3 | 39.3 | – |
+| **Small notes** (Sonnet low, 18 runs each) | | | | | | | | | |
+| Correct | **18/18** | **18/18** | **18/18** | 17/18 | 17/18 | **18/18** | 17/18 | 17/18 | – |
+| Output tokens, % of Remotion | 100% | 127% | 126% | **96%** | 102% | 105% | 101% | 103% | – |
+| Wall time, % of Remotion | **100%** | 204% | 171% | 243% | 338% | 176% | 257% | 298% | – |
+| **Planted defects** caught by the tool's own checks | 0/6 | **4/6** | 2/6 | 2/5 | 0/6 | 1/5 | 0/6 | 0/5 | – |
+| **Harder film**, first cuts (Opus high, 3 each) | | | | | | | | | |
+| Passing cuts | 0/3 | 1/3 | **3/3** | 1/3 | 1/3 | 0/3 | 0/3 | 0/3 | 2/3 |
+| Median dollars | **$4.35** | $5.42 | $5.66 | $4.46 | $5.70 | $4.74 | $5.89 | $6.35 | $4.73 |
+| **Harder film**, chains of six notes (Sonnet low) | | | | | | | | | |
+| Correct notes | no passing cut | 14/18 | 14/18 | 13/18 | **15/18** | no passing cut | no passing cut | no passing cut | 13/18 |
+| Median dollars per correct note | – | $0.29 | $0.29 | $0.34 | **$0.26** | – | – | – | $0.34 |
+
+A denominator of 5 means the tool clamped one planted defect, so it never reached the output. "No passing cut" means the tool had no correct first cut to start the chain from. "Plain code" is an arm with no video tool (Python, numpy, uharfbuzz and ffmpeg), added for the harder film.
 
 ```mermaid
 xychart-beta
-    title "movas render time as a share of Remotion's (%, lower is faster)"
-    x-axis ["Text note", "Timing note", "No change", "Full render", "Full, 0.4.0 --final"]
-    y-axis "% of Remotion" 0 --> 100
-    bar [8, 8, 5, 46, 24]
+    title "Re-render after a one-line text note (seconds, lower is faster)"
+    x-axis ["movas", "Remotion", "fframes", "GiveMotion", "HyperFrames", "Revideo", "Framefields", "Helios"]
+    y-axis "seconds" 0 --> 60
+    bar [1.6, 20.8, 21.6, 33.4, 34.0, 35.6, 39.3, 59.3]
 ```
 
-Where movas loses: on agent work, movas agents were as correct as Remotion's but cost about the same or more, because they check their work more often. On the harder film, plain code with no video tool did as well. Later movas-only reruns mostly tie or lead Remotion on agent cost, but they ran on the same films and notes that the fixes were built from, so they are in-sample. Every figure, its conditions and the audit's verdict on it are in [docs/benchmarks.md](docs/benchmarks.md).
+What the table shows:
+- **Renders.** movas leads every re-render after a note, because it redraws only the chunks that changed. fframes, which renders without a browser, leads the full render.
+- **Agent work.** Agent cost does not favour movas. Its agents were as correct as Remotion's but used more tokens and more wall time, because they check their work after every edit.
+- **Checks.** movas's own checks caught the most planted defects.
+- **The harder film.** fframes made the most passing first cuts. Revideo got the most chain notes right. Plain code with no video tool did about as well as movas.
+
+Later movas-only reruns mostly tie or lead Remotion on agent cost, and tie fframes on the full render with `--final`. They ran on the same films and notes the fixes were built from, so they are in-sample. A held-out round on a new film is being prepared.
 
 ## AI-engineering work in this repository
 
