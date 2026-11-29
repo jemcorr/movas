@@ -1,0 +1,63 @@
+--- film/film/programs/stage/stage.js	2026-11-25 21:09:44
++++ film-id/film/programs/stage/stage.js	2026-11-25 22:32:55
+@@ -113,7 +113,9 @@
+ 
+   // Multisampled target. isXRRenderTarget makes three.js apply tone mapping and the sRGB output here, as it does on
+   // the R3F canvas, and the texture color space says the same. Both are three.js conventions.
+-  const rt = new THREE.WebGLRenderTarget(W, H, { samples: 4, type: THREE.UnsignedByteType, depthBuffer: true });
++  // Nothing reads the depth after the pass: no depth resolve into the texture, and the multisampled depth is not stored.
++  const NO_DEPTH_OUT = { resolveDepthBuffer: false, resolveStencilBuffer: false, storeMultisampledDepthBuffer: false };
++  const rt = new THREE.WebGLRenderTarget(W, H, { samples: 4, type: THREE.UnsignedByteType, depthBuffer: true, ...NO_DEPTH_OUT });
+   rt.isXRRenderTarget = true;
+   rt.texture.colorSpace = THREE.SRGBColorSpace;
+   // An sRGB texture is stored as SRGB8_ALPHA8, which the multisample color buffer does not match: the resolve fails
+@@ -151,6 +153,28 @@
+   });
+   mirror.rotation.x = -Math.PI / 2;
+   scene.add(mirror);
++  // The mirror texture is only sampled for color.
++  Object.assign(mirror.getRenderTarget(), NO_DEPTH_OUT);
++  // The mirror renders the scene again, into a plain target: linear output, no tone mapping.
++  // three.js keeps one program per material and recomputes a material's program parameters whenever these differ from its
++  // last draw, so a material shared by both passes did that twice a frame. In the mirror pass each mesh draws a stand-in that
++  // inherits every property of its material (its prototype is the material) and keeps its own program.
++  const standIns = new WeakMap();
++  const standIn = (m) => { let x = standIns.get(m); if (!x) { x = Object.create(m); standIns.set(m, x); } return x; };
++  // The planes that face up above the mirror (each car's ring, glow, shadow and heat floor, and the floor tint) draw front
++  // faces only and the mirror camera sits below the floor: they never make a fragment in the mirror, so the pass skips them.
++  const upFacing = () => [floorTint, ...cars.flatMap((h) => h.upFacing)];
++  const mirrorRender = mirror.onBeforeRender;
++  mirror.onBeforeRender = function (...args) {
++    const swapped = [], hidden = [];
++    for (const o of upFacing()) if (o.visible) { o.visible = false; hidden.push(o); }
++    scene.traverse((o) => { if (o !== mirror && o.isMesh && o.material) { swapped.push([o, o.material]); o.material = Array.isArray(o.material) ? o.material.map(standIn) : standIn(o.material); } });
++    try { return mirrorRender.apply(this, args); } finally { for (const [o, m] of swapped) o.material = m; for (const o of hidden) o.visible = true; }
++  };
++  // three.js runs the mirror pass from the mirror mesh's onBeforeRender, in the middle of the main pass, which splits the
++  // main pass in two. Its target does not depend on the main pass, so drawState runs it first and the mesh draws only.
++  const mirrorPass = mirror.onBeforeRender;
++  mirror.onBeforeRender = () => {};
+   const floorTint = new THREE.Mesh(
+     new THREE.PlaneGeometry(500, 500),
+     new THREE.MeshBasicMaterial({ color: new THREE.Color("#05070b"), transparent: true, opacity: 0.8, depthWrite: false }),
+@@ -277,7 +301,7 @@
+ 
+     root.add(turn, heat, target, key, car);
+     scene.add(root);
+-    return { kind, isHero, root, turn, ringMat, glowMat, beamMat, heat, heatFloor, heatFloorMat, rimA, rimB, target, key, car, mats };
++    return { kind, isHero, root, turn, upFacing: [ring, glow, shadow, heatFloor], ringMat, glowMat, beamMat, heat, heatFloor, heatFloorMat, rimA, rimB, target, key, car, mats };
+   };
+ 
+   const cars = LINEUP.map((c) => makeCar(c.kind));
+@@ -392,6 +416,11 @@
+       h.car.scale.setScalar(c.scale);
+       applyCarLook(h.mats, c.dim, c.lamps);
+     });
++    scene.updateMatrixWorld();
++    camera.updateMatrixWorld();
++    mirrorPass.call(mirror, renderer, scene, camera);
++    // A program still bound from the mirror pass would keep that pass's light uniforms: drop three.js's GL state cache.
++    renderer.resetState();
+     renderer.setRenderTarget(rt);
+     renderer.render(scene, camera);
+     // Leave the target so the multisample resolve has run and the default framebuffer is bound again.

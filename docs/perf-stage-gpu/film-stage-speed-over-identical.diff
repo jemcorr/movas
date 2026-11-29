@@ -1,0 +1,64 @@
+diff -ru film-id/film/programs/stage/install.js film-speed/film/programs/stage/install.js
+--- film-id/film/programs/stage/install.js	2026-11-25 21:45:24
++++ film-speed/film/programs/stage/install.js	2026-11-25 22:32:16
+@@ -22,7 +22,7 @@
+   return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+ };
+ 
+-export async function install({ gl, programs, extra, solved, fmt }) {
++export async function install({ gl, programs, extra, solved, fmt, scale }) {
+   const T = makeT(solved);
+   const thrower = Math.random;
+   Math.random = seeded(1);
+@@ -40,6 +40,7 @@
+       canvas: gl.canvas,
+       W: fmt.w,
+       H: fmt.h,
++      S: scale ?? 1,
+       THREE,
+       GLTFLoader,
+       MeshoptDecoder,
+diff -ru film-id/film/programs/stage/stage.js film-speed/film/programs/stage/stage.js
+--- film-id/film/programs/stage/stage.js	2026-11-25 22:32:55
++++ film-speed/film/programs/stage/stage.js	2026-11-25 22:32:55
+@@ -84,6 +84,7 @@
+   canvas,
+   W,
+   H,
++  S = 1,
+   THREE,
+   GLTFLoader,
+   MeshoptDecoder,
+@@ -115,7 +116,7 @@
+   // the R3F canvas, and the texture color space says the same. Both are three.js conventions.
+   // Nothing reads the depth after the pass: no depth resolve into the texture, and the multisampled depth is not stored.
+   const NO_DEPTH_OUT = { resolveDepthBuffer: false, resolveStencilBuffer: false, storeMultisampledDepthBuffer: false };
+-  const rt = new THREE.WebGLRenderTarget(W, H, { samples: 4, type: THREE.UnsignedByteType, depthBuffer: true, ...NO_DEPTH_OUT });
++  const rt = new THREE.WebGLRenderTarget(Math.round(W * S), Math.round(H * S), { samples: 4, type: THREE.UnsignedByteType, depthBuffer: true, ...NO_DEPTH_OUT });
+   rt.isXRRenderTarget = true;
+   rt.texture.colorSpace = THREE.SRGBColorSpace;
+   // An sRGB texture is stored as SRGB8_ALPHA8, which the multisample color buffer does not match: the resolve fails
+@@ -145,16 +146,19 @@
+ 
+   // Stage.tsx Floor: a real mirror under a dark tinted layer.
+   const mirror = new Reflector(new THREE.PlaneGeometry(500, 500), {
+-    textureWidth: W * 0.75,
+-    textureHeight: H * 0.75,
++    // Half of the output size, no multisampling: the reflection sits under the floor tint at 0.8 opacity.
++    textureWidth: W * 0.5 * S,
++    textureHeight: H * 0.5 * S,
+     color: new THREE.Color("#7c838e"),
+     clipBias: 0.003,
+-    multisample: 4,
++    multisample: 0,
+   });
+   mirror.rotation.x = -Math.PI / 2;
+   scene.add(mirror);
+-  // The mirror texture is only sampled for color.
++  // The mirror texture is only sampled for color. Reflector makes it half float; 8 bits per channel is set here, before its
++  // first render allocates it.
+   Object.assign(mirror.getRenderTarget(), NO_DEPTH_OUT);
++  mirror.getRenderTarget().texture.type = THREE.UnsignedByteType;
+   // The mirror renders the scene again, into a plain target: linear output, no tone mapping.
+   // three.js keeps one program per material and recomputes a material's program parameters whenever these differ from its
+   // last draw, so a material shared by both passes did that twice a frame. In the mirror pass each mesh draws a stand-in that
