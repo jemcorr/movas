@@ -8,32 +8,39 @@ Iterating on a Remotion cut with an AI agent was slow and hard to trust. Every d
 
 movas is built around the note, not the first cut:
 
-- **A note re-renders only what changed.** The page hashes every frame's display list, and only the 30-frame chunks whose hashes changed are drawn and encoded again. In the benchmark, a one-line note re-rendered in 1.6 s against Remotion's 20.8 s, and a render with nothing changed took 1.0 s against 21.3 s.
+- **A note re-renders only what changed.** The page hashes every frame's display list, and only the 30-frame chunks whose hashes changed are drawn and encoded again. In the benchmark, a one-line note re-rendered in 1.6 s against Remotion's 20.8 s, and on the latest build a render with nothing changed takes 0.75 s against 18.51 s.
 - **The tool, not the agent, says what changed.** `./movas do` makes the edit, compares picture hashes before and after, and gives a DONE or NOT DONE verdict with the frames that moved and any new defect.
 
 ## The comparison
 
-Each row is the latest round that ran every tool, all on one Mac (M3 Pro), with frozen builds and the same prompts, sandbox and model on every arm. **Bold** marks the best value in the row. Most cells are medians of 3 runs, so a gap under about 20% is a tie. The movas build is v0.1.0 in the first four groups and v0.2.2 on the harder film. Later rounds reran only movas and one or two other tools, so they are not in this table; they are in [docs/benchmarks.md](docs/benchmarks.md).
+Each column is one tool and shows its latest measured result, all on one Mac (M3 Pro), with the same prompts, sandbox and model on every arm. **Bold** marks the best value in the row. Most cells are medians of 3 runs, so a gap under about 20% is a tie.
 
 | | Remotion | movas | fframes | HyperFrames | Revideo | GiveMotion | Helios | Framefields | Plain code |
 |---|---|---|---|---|---|---|---|---|---|
 | **Renders** (s, no agent) | | | | | | | | | |
-| Full render | 27.1 | 12.5 | **7.3** | 38.0 | 38.7 | 34.6 | 70.7 | 43.2 | – |
-| Nothing changed | 21.3 | **1.0** | 7.5 | 36.5 | 34.9 | 6.7 | 68.3 | 38.4 | – |
-| After a one-line text note | 20.8 | **1.6** | 21.6 | 34.0 | 35.6 | 33.4 | 59.3 | 39.3 | – |
-| **Small notes** (Sonnet low, 18 runs each) | | | | | | | | | |
-| Correct | **18/18** | **18/18** | **18/18** | 17/18 | 17/18 | **18/18** | 17/18 | 17/18 | – |
-| Output tokens, % of Remotion | 100% | 127% | 126% | **96%** | 102% | 105% | 101% | 103% | – |
-| Wall time, % of Remotion | **100%** | 204% | 171% | 243% | 338% | 176% | 257% | 298% | – |
-| **Planted defects** caught by the tool's own checks | 0/6 | **4/6** | 2/6 | 2/5 | 0/6 | 1/5 | 0/6 | 0/5 | – |
-| **Harder film**, first cuts (Opus high, 3 each) | | | | | | | | | |
-| Passing cuts | 0/3 | 1/3 | **3/3** | 1/3 | 1/3 | 0/3 | 0/3 | 0/3 | 2/3 |
-| Median dollars | **$4.35** | $5.42 | $5.66 | $4.46 | $5.70 | $4.74 | $5.89 | $6.35 | $4.73 |
-| **Harder film**, chains of six notes (Sonnet low) | | | | | | | | | |
+| Full render ¹ | 24.95 | **6.09** | 6.20 | 38.0 | 38.7 | 34.6 | 70.7 | 43.2 | – |
+| Nothing changed ¹ | 18.51 | **0.75** | 5.89 | 36.5 | 34.9 | 6.7 | 68.3 | 38.4 | – |
+| After a one-line text note ² | 20.8 | **1.6** | 21.6 | 34.0 | 35.6 | 33.4 | 59.3 | 39.3 | – |
+| **Small notes** (Sonnet low, 18 runs each) ³ | | | | | | | | | |
+| Correct | **18/18** | 16/18 | **18/18** | 17/18 | 17/18 | **18/18** | 17/18 | 17/18 | – |
+| Output tokens, % of Remotion | 100% | **82%** | 126% | 96% | 102% | 105% | 101% | 103% | – |
+| Wall time, % of Remotion | **100%** | 110% | 171% | 243% | 338% | 176% | 257% | 298% | – |
+| **Planted defects** caught by the tool's own checks ⁴ | 0/6 | **4/6** | 2/6 | 2/5 | 0/6 | 1/5 | 0/6 | 0/5 | – |
+| **Harder film**, first cuts (Opus high, 3 each) ⁵ | | | | | | | | | |
+| Passing cuts | 0/3 | **3/3** | **3/3** | 1/3 | 1/3 | 0/3 | 0/3 | 0/3 | 2/3 |
+| Median dollars | **$4.35** | $4.60 | $5.66 | $4.46 | $5.70 | $4.74 | $5.89 | $6.35 | $4.73 |
+| **Harder film**, chains of six notes (Sonnet low) ⁵ | | | | | | | | | |
 | Correct notes | no passing cut | 14/18 | 14/18 | 13/18 | **15/18** | no passing cut | no passing cut | no passing cut | 13/18 |
-| Median dollars per correct note | – | $0.29 | $0.29 | $0.34 | **$0.26** | – | – | – | $0.34 |
+| Median dollars per correct note | – | $0.32 | $0.29 | $0.34 | **$0.26** | – | – | – | $0.34 |
 
-A denominator of 5 means the tool clamped one planted defect, so it never reached the output. "No passing cut" means the tool had no correct first cut to start the chain from. "Plain code" is an arm with no video tool (Python, numpy, uharfbuzz and ffmpeg), added for the harder film.
+Where each number comes from:
+1. movas 0.4.0 with `--final`, timed in one paired session with Remotion and fframes on 2026-11-29. The other tools were timed once, on 2026-11-24, by the same procedure; their builds have not changed since.
+2. Timed once, on 2026-11-24, with movas v0.1.0. No later round re-timed note renders.
+3. movas 0.4.1 against Remotion in the same shuffled batch (2026-11-29). Its shares are of that batch's Remotion. The other tools are from the original round (2026-11-24), with shares of that round's Remotion.
+4. All tools on 2026-11-24, movas v0.1.0. A later movas rerun caught 6 of 6, but it ran Opus where the others ran Sonnet, and with checks built from these plants, so it is left out. A denominator of 5 means the tool clamped one planted defect, so it never reached the output.
+5. movas 0.4.1 (2026-11-29). The other tools are from the original round (2026-11-27), when movas v0.2.2 passed 1 of 3 cuts and 14 of 18 chain notes at $0.29. "No passing cut" means the tool had no correct first cut to start a chain from. "Plain code" is an arm with no video tool: Python, numpy, uharfbuzz and ffmpeg.
+
+movas's results after its first round are in-sample. They come from builds fixed on these same films and notes, while the other tools ran one frozen build each. A held-out round on a new film is being prepared to test them. Every figure and the audit's verdict on it are in [docs/benchmarks.md](docs/benchmarks.md).
 
 ```mermaid
 xychart-beta
@@ -44,12 +51,10 @@ xychart-beta
 ```
 
 What the table shows:
-- **Renders.** movas leads every re-render after a note, because it redraws only the chunks that changed. fframes, which renders without a browser, leads the full render.
-- **Agent work.** Agent cost does not favour movas. Its agents were as correct as Remotion's but used more tokens and more wall time, because they check their work after every edit.
+- **Renders.** movas leads every re-render after a note, because it redraws only the chunks that changed. On the full render it ties fframes, which renders without a browser.
+- **Agent work.** Agent cost is a tie with Remotion at best. movas's latest small-note run used fewer tokens but took slightly longer, and got 16 of 18 notes right against Remotion's 18.
 - **Checks.** movas's own checks caught the most planted defects.
-- **The harder film.** fframes made the most passing first cuts. Revideo got the most chain notes right. Plain code with no video tool did about as well as movas.
-
-Later movas-only reruns mostly tie or lead Remotion on agent cost, and tie fframes on the full render with `--final`. They ran on the same films and notes the fixes were built from, so they are in-sample. A held-out round on a new film is being prepared.
+- **The harder film.** movas and fframes made the most passing first cuts. Revideo got the most chain notes right, at the lowest cost per correct note. Plain code with no video tool came close to movas.
 
 ## AI-engineering work in this repository
 
