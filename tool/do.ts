@@ -825,6 +825,17 @@ const kinNote = (res: Check, key: string): string => {
   const ids = [...same, ...kin.filter((k) => !same.includes(k))].map((k) => k.split(" ")[1]).filter(Boolean);
   return ` (${kin.length} known ${rule} issue${kin.length > 1 ? "s" : ""} already stand${kin.length > 1 ? "" : "s"}${same.length ? `, ${same.length === kin.length ? "all" : same.length} with the same value` : ""}: ${ids.slice(0, 4).join(", ")}${ids.length > 4 ? ", ..." : ""})`;
 };
+/** Sound rows the edit moved against their cause, grouped by file and shift, in time order: an edit that shifts every row after a frame shows which rows it took along. */
+const soundMoveLine = (i: ReturnType<typeof impact>): string | null => {
+  if (!i.sfxMoved.length) return null;
+  const g = new Map<string, { file: string; df: number; from: number; last: number; n: number }>();
+  for (const m of [...i.sfxMoved].sort((a, b) => a.from - b.from)) {
+    const df = m.to - m.from, k = `${m.file} ${df}`, e = g.get(k);
+    if (e) { e.n++; e.last = m.from; } else g.set(k, { file: m.file, df, from: m.from, last: m.from, n: 1 });
+  }
+  const parts = [...g.values()].map((e) => `${e.file.split("/").pop()} ${e.n > 1 ? `x${e.n} f${e.from}-${e.last}` : `f${e.from}`} ${signed(e.df)}f`);
+  return `  sounds: ${i.sfxMoved.length} rows move against their cause: ${parts.slice(0, 6).join(", ")}${parts.length > 6 ? `, and ${parts.length - 6} more group${parts.length - 6 > 1 ? "s" : ""}` : ""}. Check that each is one the note moves.`;
+};
 const errorsOf = (s: Solved) => s.problems.filter((p) => p.level === "error");
 /** The mix before and after when the score diff adds, moves or re-volumes a sound row (a new volume is a new row). Else only the stored level. */
 const soundPair = async (ctx: DoCtx, before: Solved, now: Solved) => {
@@ -1174,13 +1185,32 @@ const syncSplit = (keys: string[], before: Solved, now: Solved, base: Keys, plan
 /** Steps 1 to 8 for an edit: compile, time fit, write, checks, panel fit, frame, preview, decisions, then the block. */
 /** The picture hashes of the version a do saved, so the next hand do can say which frames changed, program edits included:
  * a plan of the saved score would draw it with the programs as they are now. */
+/** Each on-screen text's box on the first frame it shows whole, with its words, keyed by id: where it rests. */
+type Rest = { b: number[]; t: string };
+const restsOf = (plan: any): Record<string, Rest> | null => {
+  if (plan?.rests) return plan.rests;
+  const ts = plan?.texts; if (!Array.isArray(ts)) return null;
+  const r: Record<string, Rest> = {}; for (const x of ts) if (x?.id && Array.isArray(x.rest)) r[x.id] = { b: x.rest, t: String(x.text ?? "") }; return r;
+};
+/** Texts that rest somewhere else than in the version before, with their words unchanged: a layout the edit moved. */
+const textMoveLine = (before: any, now: any): string | null => {
+  const a = restsOf(before), b = restsOf(now); if (!a || !b) return null;
+  const moved: string[] = [];
+  for (const [id, r1] of Object.entries(b)) {
+    const r0 = a[id]; if (!r0 || r0.t !== r1.t) continue;
+    const dx = Math.round(((r1.b[0] + r1.b[2]) - (r0.b[0] + r0.b[2])) / 2), dy = Math.round(((r1.b[1] + r1.b[3]) - (r0.b[1] + r0.b[3])) / 2);
+    if (Math.abs(dx) > 2 || Math.abs(dy) > 2) moved.push(`${id} ${dx ? `x ${signed(dx)}` : ""}${dx && dy ? " " : ""}${dy ? `y ${signed(dy)}` : ""} px`);
+  }
+  if (!moved.length) return null;
+  return `  texts moved (words unchanged): ${moved.slice(0, 6).join(", ")}${moved.length > 6 ? `, and ${moved.length - 6} more` : ""}. Check that the note asks for each move.`;
+};
 const SAVED_PIC = (ctx: DoCtx) => `${ctx.HERE}/.movas/saved-picture.json`;
 const keepSavedPicture = async (ctx: DoCtx, id: string | null, plan: any) => {
   if (!id || !plan?.picture) return;
-  await Deno.writeTextFile(SAVED_PIC(ctx), JSON.stringify({ id, picture: plan.picture })).catch(() => {});
+  await Deno.writeTextFile(SAVED_PIC(ctx), JSON.stringify({ id, picture: plan.picture, seen: plan.seen ?? null, rests: restsOf(plan) })).catch(() => {});
 };
 const savedPicture = async (ctx: DoCtx, head: string): Promise<any | null> => {
-  try { const j = JSON.parse(await Deno.readTextFile(SAVED_PIC(ctx))); return head.startsWith(j.id) || j.id.startsWith(head) ? { picture: j.picture } : null; } catch { return null; }
+  try { const j = JSON.parse(await Deno.readTextFile(SAVED_PIC(ctx))); return head.startsWith(j.id) || j.id.startsWith(head) ? { picture: j.picture, seen: j.seen ?? undefined, rests: j.rests ?? undefined } : null; } catch { return null; }
 };
 /** Six frames of a range on one sheet, drawn on the still's port: what ./movas look a..b makes. */
 const sheetRow = async (ctx: DoCtx, now: Solved, a: number, b: number): Promise<string> => {
@@ -1265,8 +1295,16 @@ const finish = async (
     console.log(`NOT DONE: this changes nothing. ${run.scene}.${run.lid} already reads that way.`);
     return 1;
   }
-  // The picture before the write. The plan cache answers this with no shell when the tree was planned before.
-  const picBefore = ctx.pictureNow ? await ctx.pictureNow() : null;
+  // The picture before the write. When film/ is the saved version, the picture stored at that save answers it with no
+  // browser; else the plan cache, else a plan pass of the tree as it stands.
+  const fromSave = async () => {
+    const [st, hd] = await Promise.all([ctx.git("status", "--porcelain", "--", "film").catch(() => null), ctx.git("rev-parse", "--short=12", "--verify", "--quiet", "HEAD").catch(() => null)]);
+    const head = hd?.out.trim();
+    if (!st?.ok || st.out.trim() || !head) return null;
+    const s = await savedPicture(ctx, head);
+    return s?.seen ? s : null;
+  };
+  const picBefore = (await fromSave()) ?? (ctx.pictureNow ? await ctx.pictureNow() : null);
   // Programs edited by hand before this do need the purity check; the frame literals this do shifts itself cannot leak state.
   const progsBefore = await programsChanged(ctx);
   // Write, then compile the real tree. Any failure from here puts every file back.
@@ -1397,6 +1435,8 @@ const finish = async (
   if (run.hold) out.push(`  hold: ${run.hold.proof} (the note asked for ${fmt(run.hold.want)}f).`);
   const kick = cost.kick;
   out.push(`  length: film ${run.before.durationFrames}f -> ${now.durationFrames}f (${signed(cost.frames)}f). ${cost.moved} events move, ${cost.phase} change bar phase, ${kick.length} leave the kick${kick.length ? `: ${kick.slice(0, 3).join(", ")}` : ""}`);
+  { const sm = soundMoveLine(impact(run.before, now)); if (sm) out.push(sm); }
+  { const tm = textMoveLine(picBefore, res.plan); if (tm) out.push(tm); }
   out.push(...addedLines(run.before, now));
   out.push(...progFix);
   // A verb edits only the score, so the bed is the saved one unless it was changed by hand since the save.
@@ -1557,6 +1597,8 @@ const handReport = async (ctx: DoCtx, preview: boolean, flags: Set<string> = new
   const pur = await purityRows(purity);
   const out: string[] = [`${(newD.length || md?.newValidated || pur.failed) ? "DONE WITH NEW DEFECTS" : "DONE"} ${firstId} hand edits checked`];
   out.push(`  length: film ${before.durationFrames}f -> ${now.durationFrames}f (${signed(cost.frames)}f). ${cost.moved} events move, ${cost.phase} change bar phase, ${cost.kick.length} leave the kick${cost.kick.length ? `: ${cost.kick.slice(0, 3).join(", ")}` : ""}`);
+  { const sm = soundMoveLine(i); if (sm) out.push(sm); }
+  { const tm = textMoveLine(picBefore, res.plan); if (tm) out.push(tm); }
   out.push(...addedLines(before, now));
   // The plan's hashes cover display lists, not program code: after a program edit, what a program bakes into an image or draws in GL can change more frames.
   if (pic) out.push(progs

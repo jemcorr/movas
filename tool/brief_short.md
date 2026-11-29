@@ -10,7 +10,7 @@ The film's source is the `.movas` files in `film/`. The film map at the end of t
 ./movas do insert <scene>.<id> "words"       add a line after this one, with the same verb, panel, side and sound
 ./movas do remove <scene>.<id>
 ./movas do                                   after you edit film/ or programs/ by hand
-Add --preview to also render the half-res film. It prints the path. `./movas do <scene>.<id> --why` lists the choices for that line, ranked, with what each costs, and changes nothing.
+Add --preview only when you need a video file: it also renders the whole film at half size and prints the path, and the first one redraws every frame (about 20 s on a 60 s film). `./movas do <scene>.<id> --why` lists the choices for that line, ranked, with what each costs, and changes nothing.
 
 When `do` says NOT DONE or edit by hand, or the note needs a program, edit by hand, then run plain `./movas do`. For a hand edit, prefer your file-edit tool to `sed`: on macOS, `sed -i` needs an empty suffix (`sed -i '' 's/a/b/' file`) and `\n` in its replacement is not a newline. A verb `do` (`./movas do <scene>.<id> ...`) checks its own edit and gives the verdict, DONE or NOT DONE: do not run plain `./movas do` after it. A hand edit ends in plain `./movas do`, which gives the verdict for every change since the last save. After an edit in `film/programs/`, the next `do`, verb or plain, also runs the purity check, which draws the film again on fresh pages in a random order and compares; its `PASS purity` or `FAIL purity` line is part of the verdict, so you do not run `./movas purity` yourself. Only when `do` says to run `./movas purity` (a film whose check takes over a minute), run it with a 10-minute limit or in the background; its last line is the verdict.
 

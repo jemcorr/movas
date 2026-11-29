@@ -4,6 +4,26 @@ movas follows [Semantic Versioning](https://semver.org/). The version lives in `
 
 While the version is 0.x, a minor bump may break the score syntax, the CLI or the render output; a patch bump does not. From 1.0.0, a breaking change needs a major bump.
 
+## 0.3.8 (2026-11-28)
+
+### Added
+
+- `do` lists texts that rest somewhere new while their words are unchanged (`texts moved (words unchanged): s5.bdc x -147 px`). The plan pass records each text's box on the first frame it shows whole, and the saved version keeps those boxes. In the 0.3.7 cheap-notes round, all 4 failing movas runs had moved an axis label that the note keeps in place (`s5.bdc` in 3, `s5.tdc` in 1), and nothing they read named it. Replayed on all 54 movas runs of that round, the line prints on those 4 and on none of the 50 passing runs.
+
+### Changed
+
+- A verb `do` on a tree that is the saved version takes the before picture from that save, not from a plan pass: one browser launch, not two. A text note's `do` goes from 3.1 to 1.5 s on an idle machine.
+
+## 0.3.7 (2026-11-28)
+
+### Added
+
+- `do` lists the sound rows an edit moved against their cause, grouped by file and shift (`sounds: 23 rows move against their cause: burst.wav x8 f2175-2208 +15f, ...`). Before, its length line counted only score events, so a hand edit that shifted every sound row after a frame showed no sound at all. In the 0.3.6 tricky chains, a C5 agent moved 8 sounds the note keeps in place, and nothing it read named them.
+
+### Changed
+
+- The brief says what `do --preview` costs (a half-size render of the whole film) and to add it only when a video file is needed: 2 of 54 agents in the 0.3.6 cheap-notes round added it to a text note, which took their `do` from about 3 s to 23 s.
+
 ## 0.3.6 (2026-11-28)
 
 Added

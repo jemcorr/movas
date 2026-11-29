@@ -47,7 +47,7 @@ const save = async (msg: string, given?: { defects: Map<string, string>; warns: 
     : { message: msg, defects: null, warnings: null, texts: null };
   writeKnown(known);
   // A save outside do keeps the version's picture hashes too (do keeps its own): the next hand do compares frames with them.
-  if (!given) { const p = await planFor(null, "now", [], true); if (p?.picture) await Deno.writeTextFile(`${ROOT}/.movas/saved-picture.json`, JSON.stringify({ id, picture: p.picture })).catch(() => {}); }
+  if (!given) { const p = await planFor(null, "now", [], true); if (p?.picture) await Deno.writeTextFile(`${ROOT}/.movas/saved-picture.json`, JSON.stringify({ id, picture: p.picture, seen: p.seen ?? null, rests: Object.fromEntries((p.texts ?? []).filter((t: any) => t?.id && Array.isArray(t.rest)).map((t: any) => [t.id, { b: t.rest, t: String(t.text ?? "") }])) })).catch(() => {}); }
   return id;
 };
 /** Checks a stored version's score out to a temp dir so that it can be compiled beside the working one. */

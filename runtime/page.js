@@ -186,7 +186,7 @@ for (const f of frames) {
         if (share > 0.05) { cover = { by: o.id, share, transition: o.scene !== it.scene }; break; }
       }
       if (cover) { s.covered++; const e = (occl[it.id] ??= { by: cover.by, frames: [], maxShare: 0, transition: cover.transition }); e.frames.push(f); e.maxShare = Math.max(e.maxShare, cover.share); }
-      if (!off && !cover && it.vis >= 0.98 && it.a >= 0.9) { s.full++; s.margin = Math.min(s.margin, x0, y0, fmt.w - x1, fmt.h - y1); }
+      if (!off && !cover && it.vis >= 0.98 && it.a >= 0.9) { s.full++; s.margin = Math.min(s.margin, x0, y0, fmt.w - x1, fmt.h - y1); s.rest ??= [Math.round(x0), Math.round(y0), Math.round(x1), Math.round(y1)]; }
       // Text against its container: the last plate drawn before it in the same list that is smaller than a quarter of the frame,
       // holds the text's centre and anchor and is at least as tall. Only on frames where the text keeps last frame's size: a pop overshoots for a few frames.
       // Keyed by the id's nth draw in the frame, so lines that share an id each compare with themselves.
