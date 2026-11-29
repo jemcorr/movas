@@ -540,6 +540,12 @@ else if (cmd === "help" && rest[0] === "programs") {
   try { packs = packPages(compile()); } catch (e) { packs = [`The film does not load, so its format pages are left out: ${String((e as Error).message).split("\n")[0]}`]; }
   console.log([Deno.readTextFileSync(`${HERE}/tool/programs.md`).trim(), ...packs].join("\n\n"));
 }
+else if (cmd === "help" && rest[0] === "gl") {
+  // The GL program contract needs no film: it is a section of programs.md.
+  const doc = Deno.readTextFileSync(`${HERE}/tool/programs.md`);
+  const a = doc.indexOf("## GL programs"), b = doc.indexOf("Helpers in `programs/lib.js`", a);
+  console.log(a >= 0 ? doc.slice(a, b > a ? b : undefined).trim() : doc.trim());
+}
 else if (cmd === "help") {
   const s = compile();
   const rulesText = (() => { try { return Deno.readTextFileSync(`${FILM}/rules.movas`); } catch { return ""; } })();
@@ -547,13 +553,6 @@ else if (cmd === "help") {
   const open = s.problems.map((p: any) => `${p.level} ${p.code} ${p.msg}`);
   if (open.length) L.push("", "## Open problems", ...open);
   const id = rest[0];
-  if (id === "gl" || id === "programs") {
-    // The program contract alone: what install() gets, what a gl op calls, the state rules and a minimal program.
-    const doc = Deno.readTextFileSync(`${HERE}/tool/programs.md`);
-    const a = doc.indexOf("## GL programs"), b = doc.indexOf("Helpers in `programs/lib.js`", a);
-    console.log(id === "gl" && a >= 0 ? doc.slice(a, b > a ? b : undefined).trim() : doc.trim());
-    Deno.exit(0);
-  }
   if (id) {
     const f = sceneFile(id);
     if (!f) throw new UserError(`no scene ${id}. Scenes: ${s.scenes.map((x: any) => x.id).join(", ")}. ./movas help gl prints the GL program contract.`);
