@@ -14,6 +14,10 @@ While the version is 0.x, a minor bump may break the score syntax, the CLI or th
 
 - `do` ends DONE WITH UNCONFIRMED MOVES when a text moved that the edit did not name, and does not save that version. `./movas do --moves=<ids>` confirms the named moves; the edited line's own texts are confirmed already. Before, the move was an info line and the version was saved.
 
+### Fixed
+
+- The meaning-rule delta now scans the saved version with that version's own programs, as the picture baseline does.
+
 ## 0.4.2 (2026-11-29)
 
 ### Changed

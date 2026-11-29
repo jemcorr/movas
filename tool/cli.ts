@@ -274,11 +274,11 @@ const planAt = async (ref: string, tag = "base", extra: string[] = []): Promise<
   try { return await planFor(dir, tag, extra, true, undefined, dir); } finally { await Deno.remove(dir.replace(/\/film$/, ""), { recursive: true }).catch(() => {}); }
 };
 /** A scan pass (display-list rows per frame, no pixels), cached by the same key as the plan. */
-const scanFor = async (film: string | null, extra: string[] = []): Promise<{ rows: Map<number, any[]>; checks: any } | null> => {
-  const key = await planKey(film, extra), path = `${WORK}/film-scan-${key}.jsonl`, checksPath = `${WORK}/film-checks-${key}.json`;
+const scanFor = async (film: string | null, extra: string[] = [], programs?: string): Promise<{ rows: Map<number, any[]>; checks: any } | null> => {
+  const key = await planKey(film, extra, programs), path = `${WORK}/film-scan-${key}.jsonl`, checksPath = `${WORK}/film-checks-${key}.json`;
   await Deno.mkdir(WORK, { recursive: true });
   try { await Deno.stat(path); await Deno.stat(checksPath); } catch {
-    const o = await render(["--planOnly", `--scanOut=${path}.tmp`, `--checksOut=${checksPath}`, "--timeout=180", ...(film ? [`--film=${film}`] : []), ...extra]);
+    const o = await render(["--planOnly", `--scanOut=${path}.tmp`, `--checksOut=${checksPath}`, "--timeout=180", ...(film ? [`--film=${film}`] : []), ...(programs ? [`--programs=${programs}`] : []), ...extra]);
     if (!o.success) { await Deno.remove(`${path}.tmp`).catch(() => {}); planWhy = missingIdWhy(firstErrorLine(new TextDecoder().decode(o.stderr)), film ?? FILM) || "the scan pass stopped"; return null; }
     await Deno.rename(`${path}.tmp`, path);
   }
@@ -289,10 +289,10 @@ const scanFor = async (film: string | null, extra: string[] = []): Promise<{ row
 const meaningDeltaLines = async (extra: string[] = []): Promise<{ lines: string[]; newValidated: number }> => {
   const { meaningHits, meaningDelta } = await import("./meaning_delta.ts");
   const { MeaningError, readMeaning } = await import("./rules.ts");
-  const at = async (film: string | null) => {
+  const at = async (film: string | null, programs?: string) => {
     const dir = film ?? FILM, s = compile(dir), fm = s.film.formats[s.film.defaultFormat];
     const meaning = readMeaning(dir, `${HERE}/tool`);
-    const sc = await scanFor(film, extra);
+    const sc = await scanFor(film, extra, programs);
     return sc ? meaningHits({ s, checks: sc.checks, rows: sc.rows, meaning, W: fm.w, H: fm.h }) : null;
   };
   try {
@@ -303,7 +303,7 @@ const meaningDeltaLines = async (extra: string[] = []): Promise<{ lines: string[
     if (!head) return { lines: ["meaning rules: no saved version to compare with."], newValidated: 0 };
     const dir = await scoreAt(head);
     let base: Awaited<ReturnType<typeof at>> = null;
-    try { base = await at(dir); } catch { base = null; } finally { await Deno.remove(dir.replace(/\/film$/, ""), { recursive: true }).catch(() => {}); }
+    try { base = await at(dir, dir); } catch { base = null; } finally { await Deno.remove(dir.replace(/\/film$/, ""), { recursive: true }).catch(() => {}); }
     if (!base) return { lines: ["meaning rules: the saved version does not scan, so there is no baseline."], newValidated: 0 };
     return meaningDelta(now, base);
   } catch (e) {
