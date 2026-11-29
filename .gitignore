@@ -8,9 +8,5 @@ __pycache__/
 
 # Benchmark workspace: only the scorer scripts are tracked
 /bench/*
-!/bench/scripts/
-/bench/scripts/testdata/
-/bench/scripts/.venv/
-/bench/scripts/**/__pycache__/
 # Deno's module cache for this install (./movas warm).
 .deno/
