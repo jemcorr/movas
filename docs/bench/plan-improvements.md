@@ -96,7 +96,7 @@ Render speed (area C) gets no engine item: see the last section.
 
 **Expected gain.** d2 caught by `check` (moved-sound line), `report` and `do` (new `sound.offset`). On the clean engine film: no new lines, because its score attaches no sound with an offset (grep of `bench/templates/movas/ref/film/*.movas` for `sfx=…:vol+/-` finds none). The benchmark film is unchecked.
 
-**Test.** Plant d2 on a copy of the reference: `check` prints the moved sound, `report` prints NEW WARNING `sound.offset`. Clean reference and the approved benchmark film (`patio-film`, read-only): count `sound.offset` rows; every row must be an offset written in the score. Re-plant with `-4f` (early) and with a moved cause event whose sound follows it: the second must print no offset change.
+**Test.** Plant d2 on a copy of the reference: `check` prints the moved sound, `report` prints NEW WARNING `sound.offset`. Clean reference and the approved benchmark film (read-only): count `sound.offset` rows; every row must be an offset written in the score. Re-plant with `-4f` (early) and with a moved cause event whose sound follows it: the second must print no offset change.
 
 **Would not catch.** A sound on time against a late picture (item 1 covers text ids only); a clip with leading silence in its file. For the second, an optional addition: measure each clip's onset once at decode (runtime/mix.ts:7-17 already caches every clip as f32) and print "starts N frames after its cue: leading silence in <file>" when N ≥ 2. Hypothesis that this happens in practice; no plant tested it.
 
