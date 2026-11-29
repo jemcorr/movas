@@ -12,3 +12,5 @@ __pycache__/
 /bench/scripts/testdata/
 /bench/scripts/.venv/
 /bench/scripts/**/__pycache__/
+# Deno's module cache for this install (./movas warm).
+.deno/

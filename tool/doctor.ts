@@ -23,8 +23,9 @@ const portable = (p: string) => { for (const [k, r] of ROOTS) if (p === r || p.s
 const real = (p: string) => { for (const [k, r] of ROOTS) if (p === k || p.startsWith(`${k}/`)) return r + p.slice(k.length); return p; };
 const decode = (b: Uint8Array) => new TextDecoder().decode(b).trim();
 
-/** Finder writes .DS_Store into folders it shows, so it is never part of a locked folder. */
-const skipped = (path: string) => path === ".DS_Store" || path.endsWith("/.DS_Store");
+/** Finder writes .DS_Store into folders it shows, so it is never part of a locked folder. The install's Deno module cache
+ * (.deno, see ./movas) changes on every run with write access and holds no input of the render. */
+const skipped = (path: string) => path === ".DS_Store" || path.endsWith("/.DS_Store") || path === ".deno" || path.startsWith(".deno/");
 export const listFiles = async (dir: string, rel = ""): Promise<string[]> => {
   const out: string[] = [];
   for await (const e of Deno.readDir(rel ? `${dir}/${rel}` : dir)) {
