@@ -4,6 +4,12 @@ movas follows [Semantic Versioning](https://semver.org/). The version lives in `
 
 While the version is 0.x, a minor bump may break the score syntax, the CLI or the render output; a patch bump does not. From 1.0.0, a breaking change needs a major bump.
 
+## 0.5.2 (2026-11-29)
+
+### Fixed
+
+- The brief again gives the macOS `sed -i` form and says that `do` ends with a report you can send. 0.5.0's shorter brief had dropped both, and agents lost a turn to a failed `sed -i`.
+
 ## 0.5.1 (2026-11-29)
 
 ### Fixed
