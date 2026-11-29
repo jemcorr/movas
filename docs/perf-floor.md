@@ -196,7 +196,7 @@ No code change was timed before the stop. These are the candidates that the meas
 
 ## 9. Files
 
-Copied to `docs/perf-floor/` on 2026-11-28. The session scratchpad that held them was trashed. Not copied: `film/` (the film copy and its outputs), `raw/` (the 59 raw chunks, 5.1 GB; rebuild them with a render), `encout/`, `tmp/` and the compiled `bin/cpusamp` (build it from `src/cpusamp.c`). The list below is the original layout:
+Copied to `docs/perf-floor/` on 2026-11-28. The session scratchpad that held them was trashed. `inst/` was removed on 2026-11-29: it equalled tag `v0.3.8` plus `prof-instrumentation.patch`, so `git archive v0.3.8` plus that patch rebuilds it. Not copied: `film/` (the film copy and its outputs), `raw/` (the 59 raw chunks, 5.1 GB; rebuild them with a render), `encout/`, `tmp/` and the compiled `bin/cpusamp` (build it from `src/cpusamp.c`). The list below is the original layout:
 
 - `inst/`: the install copy. Its `runtime/render.ts` has the diagnostic hooks (`MOVAS_PROF`, `--sink=null`), and its `render.sh` adds `ps` to `--allow-run`. `prof-instrumentation.patch` is that diff, kept for the next session, and it is not meant for adoption.
 - `film/`: the film copy (`out/runs/` holds every output). `raw/`: the 59 exact raw chunks (5.1 GB) and `chunks.json`, ready for more x264-alone runs.
