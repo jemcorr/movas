@@ -11,7 +11,7 @@ The film's source is the `.movas` files in `film/`. The film map at the end of t
 ./movas do remove <scene>.<id>
 ./movas do [--moves=<ids>]                    after you edit film/ or programs/ by hand
 
-A verb `do` checks its own edit and ends DONE or NOT DONE: do not run plain `./movas do` after it. When it says NOT DONE or to edit by hand, or the note needs a program, edit with your file-edit tool (not `sed`), then run plain `./movas do`: it gives the verdict for every change since the last save. Use its numbers; do not redo its arithmetic or read `tool/`. When it prints a frame or sheet path, read that file.
+A verb `do` checks its own edit and ends DONE or NOT DONE: do not run plain `./movas do` after it. When it says NOT DONE or to edit by hand, or the note needs a program, edit with your file-edit tool, then run plain `./movas do`: it gives the verdict for every change since the last save. It ends with what it did not check and a report you can send. Use its numbers; do not redo its arithmetic or read `tool/`. When it prints a frame or sheet path, read that file. If you use `sed` instead: on macOS, `sed -i` needs an empty suffix (`sed -i '' 's/a/b/' file`) and `\n` in its replacement is not a newline.
 
 - After an edit in `film/programs/`, the next `do` also runs the purity check; its `PASS purity` or `FAIL purity` line is part of the verdict. Only when `do` says to run `./movas purity`, run it once in the foreground with a 10-minute timeout (600000 ms), not in the background.
 - DONE WITH UNCONFIRMED MOVES: texts moved that the edit did not name. Put them back, or, if the note asks for each move, run `./movas do --moves=<ids>`.
