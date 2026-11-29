@@ -1,0 +1,19 @@
+progress: 1770 of 1800 frames to draw, 1 of 60 chunks from the cache
+        6.93 real        29.53 user         9.20 sys
+          1087537152  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+             1423297  page reclaims
+                5696  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                1882  messages sent
+               10883  messages received
+                  66  signals received
+               84332  voluntary context switches
+              377443  involuntary context switches
+           457236498  instructions retired
+           185141917  cycles elapsed
+            22678144  peak memory footprint

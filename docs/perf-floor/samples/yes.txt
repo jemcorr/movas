@@ -1,0 +1,10 @@
+Analysis of sampling yes (pid 61873) every 1 millisecond
+Call graph:
+    1 Thread_48592459   DispatchQueue_1: com.apple.main-thread  (serial)
+      1 start  (in dyld) + 6652  [0x18fee8d7c]
+        1 ???  (in yes)  load address 0x100e8c000 + 0x674  [0x100e8c674]
+          1 write  (in libsystem_kernel.dylib) + 8  [0x18ff7b838]
+
+Total number in stack (recursive counted multiple, when >=5):
+
+Sort by top of stack, same collapsed (when >= 5):

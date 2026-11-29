@@ -1,0 +1,60 @@
+{
+ "out": "/private/tmp/claude-501/-Users-eduardocorrea-git-movas/bdd52065-fd88-4651-a0ee-c3b07fced245/scratchpad/floor/film/.work/out/.copy-1795918427287.mp4",
+ "bytes": 5872704,
+ "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M3 Pro, Unspecified Version)",
+ "frames": 1800,
+ "framesDrawn": 1770,
+ "drawnRanges": [
+  [
+   0,
+   150
+  ],
+  [
+   180,
+   1800
+  ]
+ ],
+ "chunks": 60,
+ "chunksDrawn": 59,
+ "ms": {
+  "compile": 8,
+  "plan": 706,
+  "planInPage": 62,
+  "frames": 9332,
+  "audio": 0,
+  "concat": 86,
+  "total": 10132
+ },
+ "page": {
+  "drawMs": 1032,
+  "readMs": 660,
+  "sendMs": 55,
+  "waitMs": 7233,
+  "loopMs": 9067,
+  "drawCalls": 37478,
+  "bakes": 134
+ },
+ "problems": 1,
+ "conformance": {
+  "ok": true,
+  "problems": [],
+  "read": {
+   "w": 1080,
+   "h": 1920,
+   "fps": 30,
+   "frames": 1800,
+   "videoSec": 60,
+   "audioSec": 60
+  }
+ },
+ "checks": {
+  "texts": 46,
+  "belowMin": 23,
+  "collisions": 0,
+  "occluded": 0,
+  "offFrame": 0,
+  "deadKeys": 0
+ }
+}
+
+written: /private/tmp/claude-501/-Users-eduardocorrea-git-movas/bdd52065-fd88-4651-a0ee-c3b07fced245/scratchpad/floor/film/out/runs/base-0.mp4

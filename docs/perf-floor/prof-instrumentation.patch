@@ -1,0 +1,92 @@
+--- src/render.orig.ts	2026-11-28 23:16:10
++++ inst/runtime/render.ts	2026-11-28 23:16:23
+@@ -40,7 +40,13 @@
+ const mulberry = (seed: number) => { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
+ const CHUNK = parseInt(args.chunk ?? "30"), outPath = args.out ?? `${WORK}/out/${preview ? "preview" : "master"}.mp4`;
+ const t = { start: performance.now() } as Record<string, number>;
+-const lap = (k: string) => { t[k] = performance.now() - t.start; };
++// PROF (diagnostic only): event log written at exit to MOVAS_PROF.
++const PROF = Deno.env.get("MOVAS_PROF"); const NULLSINK = args.sink === "null";
++const ev: any[] = []; const pe = (k: string, o: Record<string, unknown> = {}) => { if (PROF) ev.push({ k, t: Math.round((performance.timeOrigin + performance.now()) * 10) / 10, ...o }); };
++const profOut = (extra: Record<string, unknown> = {}) => { if (PROF) try { Deno.writeTextFileSync(PROF, JSON.stringify({ origin: performance.timeOrigin, t, ev, ...extra })); } catch (e) { console.error(String(e)); } };
++const psSnap = () => { try { const o = new Deno.Command("ps", { args: ["-axo", "pid=,ppid=,time=,rss=,command="], stdout: "piped" }).outputSync(); return new TextDecoder().decode(o.stdout).split("\n").filter((l) => l.includes(SHELL) || l.includes("ffmpeg -v error") || l.trimStart().startsWith(`${Deno.pid} `)).map((l) => l.slice(0, 300)); } catch (e) { return [String(e)]; } };
++pe("start");
++const lap = (k: string) => { t[k] = performance.now() - t.start; pe("lap", { lap: k }); };
+ // MOVAS_TRACE names a file inside the work directory. Each render appends its stage times there. It never stops a render.
+ const TRACE = Deno.env.get("MOVAS_TRACE");
+ const traceOut = (mode: string, extra: Record<string, unknown> = {}) => {
+@@ -287,15 +293,19 @@
+   let cur: { child: Deno.ChildProcess; writer: WritableStreamDefaultWriter<Uint8Array>; tmp: string; path: string } | null = null;
+   const running: Promise<void>[] = []; let frameCount = 0, lastTick = performance.now(); const pixHashes: Record<number, string> = {};
+   const open = async () => {
++    pe("openReq", { ci, running: running.length });
+     while (running.length >= maxEnc) await Promise.race(running);
++    pe("openGo", { ci });
+     const c = chunks[ci], tmp = `${c.path}.tmp.mp4`, child = encoder(tmp), writer = child.stdin.getWriter();
+     cur = { child, writer, tmp, path: c.path };
+   };
+   const close = () => {
+-    const k = cur!; cur = null;
++    const k = cur!; cur = null; const cci = ci;
++    pe("close", { ci: cci });
+     const p: Promise<void> = (async () => {
+       await k.writer.close();
+-      const st = await k.child.output(); if (!st.success) throw new Error(new TextDecoder().decode(st.stderr));
++      pe("closed", { ci: cci });
++      const st = await k.child.output(); pe("exit", { ci: cci }); if (!st.success) throw new Error(new TextDecoder().decode(st.stderr));
+       renames.push([k.tmp, k.path]);
+     })().finally(() => { running.splice(running.indexOf(p), 1); });
+     running.push(p);
+@@ -303,14 +313,17 @@
+   let chain: Promise<void> = Promise.resolve();
+   // One frame's pixels, in the order the page drew them: into the open chunk's encoder, then an ack on the protocol socket.
+   const onFrame = (buf: Uint8Array<ArrayBuffer>) => {
++    pe("arr");
++    if (NULLSINK) { frameCount++; fi++; if (fi >= chunks[ci].frames.length) { fi = 0; ci++; } ctl!.send('{"t":"ack"}'); return; }
+     chain = chain.then(async () => {
++      pe("cs");
+       if (!cur && !HASHONLY) await open();
+       if ("pixhash" in args) pixHashes[chunks[ci].frames[fi]] = (await sha(buf)).slice(0, 16);
+-      if (!HASHONLY) { while (inq.length >= FEEDQ) await inq.shift(); const wp = cur!.writer.write(buf); wp.catch(reject); inq.push(wp); }
++      if (!HASHONLY) { if (inq.length >= FEEDQ) pe("qfull"); while (inq.length >= FEEDQ) await inq.shift(); const wp = cur!.writer.write(buf); wp.catch(reject); inq.push(wp); }
+       frameCount++;
+       if (PROGRESS && performance.now() - lastTick >= 10_000) { lastTick = performance.now(); console.error(`progress: ${frameCount} of ${report.framesDrawn} frames drawn, ${((lastTick - t.start) / 1000).toFixed(0)} s`); }
+       fi++; if (fi >= chunks[ci].frames.length) { if (!HASHONLY) close(); fi = 0; ci++; }
+-      ctl!.send('{"t":"ack"}');
++      ctl!.send('{"t":"ack"}'); pe("ack");
+     }).catch(reject);
+   };
+   sockets["/frames"] = (fs) => {
+@@ -370,6 +383,7 @@
+           ws.send(JSON.stringify({ t: "need", chunks: need.map((c) => ({ frames: c.frames })) }));
+         })().catch(reject);
+       } else if (m.t === "done") {
++        pe("done"); if (PROF) report.ps = psSnap();
+         chain.then(async () => {
+           await Promise.all(inq); await Promise.all(running);
+           if (blocked.length) { for (const [t] of renames) await Deno.remove(t).catch(() => {}); throw new Error(`render stopped, network blocked: ${blocked.join("; ")}`); }
+@@ -387,6 +401,7 @@
+ server.shutdown();
+ 
+ const checks = plan.checks;
++if (NULLSINK) { console.log(JSON.stringify({ ms: { compile: Math.round(t.compile), plan: Math.round(t.plan - t.compile), frames: Math.round(t.frames - t.plan), total: Math.round(t.frames) }, page: { drawMs: Math.round(report.draw.drawMs), readMs: Math.round(report.draw.readMs), sendMs: Math.round(report.draw.sendMs), waitMs: Math.round(report.draw.waitMs ?? 0), loopMs: Math.round(report.draw.loopMs ?? 0) } })); profOut({ ps: report.ps }); Deno.exit(0); }
+ if (HASHONLY) {
+   // Every frame the plan lists gets a hash: a chunk skipped as a duplicate takes its drawn twin's, position by position.
+   const pix: Record<number, string> = report.pixHashes, drawn = new Map<string, number[]>();
+@@ -484,7 +499,7 @@
+   for (const c of report.all) { const twin = drawn.get(c.id); if (twin) c.frames.forEach((f: number, i: number) => { if (!(f in pix)) pix[f] = pix[twin[i]]; }); }
+   await Deno.writeTextFile(args.pixhash === "1" ? `${WORK}/pixhash.json` : args.pixhash, JSON.stringify(pix));
+ }
+-console.log(JSON.stringify(summary, null, 1));
++console.log(JSON.stringify(summary, null, 1)); profOut({ ps: report.ps, summary });
+ if (!conformance.ok) { for (const m of conformance.problems) console.error(`error output.conformance ${m}`); Deno.exit(5); }
+ traceOut("render", { framesDrawn: report.framesDrawn, frames: report.framesTotal, chunksDrawn: report.chunksDrawn, audioMs: Math.round(audioMs), audioTaskMs: Math.round(audioRes.ms), audioHit: audioRes.hit, planMs: Math.round(report.planMs ?? 0), page: summary.page });
+ Deno.exit(0);
+--- /Users/eduardocorrea/git/movas/render.sh	2026-11-08 02:09:49
++++ inst/render.sh	2026-11-28 23:16:23
+@@ -10,4 +10,4 @@
+ done
+ if [ -z "${MOVAS_SHELL:-}" ]; then echo "MOVAS_SHELL is not set. Add MOVAS_SHELL=<path of the headless shell binary> to .movasrc." >&2; exit 2; fi
+ SHELL_BIN="$MOVAS_SHELL"
+-exec deno run --no-prompt --allow-net=127.0.0.1 --allow-read --allow-write="$WORK" --allow-run=ffmpeg,ffprobe,"$SHELL_BIN" --allow-env "$HERE/runtime/render.ts" --shell="$SHELL_BIN" "$@"
++exec deno run --no-prompt --allow-net=127.0.0.1 --allow-read --allow-write="$WORK" --allow-run=ffmpeg,ffprobe,ps,"$SHELL_BIN" --allow-env "$HERE/runtime/render.ts" --shell="$SHELL_BIN" "$@"
