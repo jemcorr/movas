@@ -515,6 +515,8 @@ const filmMap = (s: any): string => {
   walk(`${FILM}/programs`);
   const rel = (f: string) => f.startsWith(`${ROOT}/`) ? f.slice(ROOT.length + 1) : f;
   const L: string[] = ["## Film map", "Score texts by scene: id, verb, first frame of its event, source line, text. `named in` lists program lines that quote the event's id: the program draws or moves it there."];
+  // "a.js:1, a.js:5" prints as "a.js:1,5": the same file is named once per row.
+  const byFile = (hits: string[]) => { const m = new Map<string, string[]>(); for (const h of hits) { const i = h.lastIndexOf(":"); const f = h.slice(0, i); m.set(f, [...(m.get(f) ?? []), h.slice(i + 1)]); } return [...m].map(([f, ls]) => `${f}:${ls.join(",")}`).join(", "); };
   const cap = 160, all = s.texts.length;
   let shown = 0;
   for (const sc of s.scenes) {
@@ -529,7 +531,7 @@ const filmMap = (s: any): string => {
       const hits: string[] = [];
       for (const p of progs) p.lines.forEach((ln, i) => { if (q.test(ln)) hits.push(`${p.rel}:${i + 1}`); });
       const text = t.text.length > 70 ? `${t.text.slice(0, 67)}...` : t.text;
-      L.push(`  ${sc.id}.${bare} ${t.verb} f${ev?.frame ?? "?"} ${t.loc ? `${rel(t.loc.file)}:${t.loc.line}` : ""} "${text}"${hits.length ? `  named in ${hits.slice(0, 4).join(", ")}${hits.length > 4 ? ` +${hits.length - 4}` : ""}` : ""}`);
+      L.push(`  ${sc.id}.${bare} ${t.verb} f${ev?.frame ?? "?"} ${t.loc ? `${rel(t.loc.file)}:${t.loc.line}` : ""} "${text}"${hits.length ? `  named in ${byFile(hits.slice(0, 4))}${hits.length > 4 ? ` +${hits.length - 4}` : ""}` : ""}`);
     }
   }
   if (all > cap) L.push(`${cap} of ${all} texts listed. \`./movas brief <scene>\` prints a scene's file.`);
