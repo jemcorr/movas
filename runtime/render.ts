@@ -273,9 +273,18 @@ const tw = Math.round((format.w * scale) / 2) * 2, th = Math.round((format.h * s
 const finish = (code = 0) => { try { shell.kill("SIGKILL"); } catch { /* gone */ } server.shutdown(); if (code) Deno.exit(code); };
 const failTimer = setTimeout(() => { console.error("page did not answer"); finish(3); }, parseInt(args.timeout ?? "600") * 1000);
 
+// Each encoder reads its raw frames from a loopback TCP connection, not from a stdin pipe. A macOS pipe moves at most 64 KB a
+// step, so a 3.1 MB frame cost about 50 write and read wakeups on each side; a socket with a 4 MB receive buffer takes it in a
+// few. Same frames, same encoder arguments. The writer is a promise: frames queue on it while ffmpeg starts and connects.
 const encoder = (out: string) => {
-  const c = new Deno.Command("ffmpeg", { args: ["-v", "error", "-nostdin", "-y", "-f", "rawvideo", "-pix_fmt", "yuv420p", "-s", `${tw}x${th}`, "-r", String(film.fps), "-i", "-", "-vf", "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv", ...(preset === "vt" ? ["-c:v", "h264_videotoolbox", "-q:v", crf, "-allow_sw", "0", "-g", String(CHUNK), "-profile:v", "high", "-bsf:v", "filter_units=remove_types=6"] : ["-c:v", "libx264", "-preset", preset, "-crf", crf, "-g", String(CHUNK), "-keyint_min", String(CHUNK), "-sc_threshold", "0", "-threads", threads]), "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-color_range", "tv", "-an", out], stdin: "piped", stdout: "null", stderr: "piped" }).spawn();
-  return c;
+  const l = Deno.listen({ hostname: "127.0.0.1", port: 0 });
+  const c = new Deno.Command("ffmpeg", { args: ["-v", "error", "-nostdin", "-y", "-f", "rawvideo", "-pix_fmt", "yuv420p", "-s", `${tw}x${th}`, "-r", String(film.fps), "-i", `tcp://127.0.0.1:${(l.addr as Deno.NetAddr).port}?recv_buffer_size=4194304`, "-vf", "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv", ...(preset === "vt" ? ["-c:v", "h264_videotoolbox", "-q:v", crf, "-allow_sw", "0", "-g", String(CHUNK), "-profile:v", "high", "-bsf:v", "filter_units=remove_types=6"] : ["-c:v", "libx264", "-preset", preset, "-crf", crf, "-g", String(CHUNK), "-keyint_min", String(CHUNK), "-sc_threshold", "0", "-threads", threads]), "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-color_range", "tv", "-an", out], stdin: "null", stdout: "null", stderr: "piped" }).spawn();
+  // An ffmpeg that exits before it connects fails the render with its own words, instead of leaving accept() waiting.
+  let connected = false;
+  const died = c.status.then(async (st) => { if (!connected) throw new Error(`the encoder exited (code ${st.code}) before it connected: ${new TextDecoder().decode((await c.output()).stderr).trim()}`); return new Promise<never>(() => {}); });
+  const writer = (async () => { try { const conn = await Promise.race([l.accept(), died]); connected = true; conn.setNoDelay(true); return conn.writable.getWriter(); } finally { l.close(); } })();
+  writer.catch(() => {}); // the frame writes and close() report a failure
+  return { child: c, writer };
 };
 
 let plan: any = null, report: any = {};
@@ -284,17 +293,17 @@ lap("keys");
 const result = await new Promise<any>((resolve, reject) => {
   let ctl: WebSocket | null = null; // the protocol socket: acks go back on it
   let chunks: { id: string; frames: number[]; path: string }[] = [], ci = 0, fi = 0;
-  let cur: { child: Deno.ChildProcess; writer: WritableStreamDefaultWriter<Uint8Array>; tmp: string; path: string } | null = null;
+  let cur: { child: Deno.ChildProcess; writer: Promise<WritableStreamDefaultWriter<Uint8Array>>; tmp: string; path: string } | null = null;
   const running: Promise<void>[] = []; let frameCount = 0, lastTick = performance.now(); const pixHashes: Record<number, string> = {};
   const open = async () => {
     while (running.length >= maxEnc) await Promise.race(running);
-    const c = chunks[ci], tmp = `${c.path}.tmp.mp4`, child = encoder(tmp), writer = child.stdin.getWriter();
+    const c = chunks[ci], tmp = `${c.path}.tmp.mp4`, { child, writer } = encoder(tmp);
     cur = { child, writer, tmp, path: c.path };
   };
   const close = () => {
     const k = cur!; cur = null;
     const p: Promise<void> = (async () => {
-      await k.writer.close();
+      await (await k.writer).close();
       const st = await k.child.output(); if (!st.success) throw new Error(new TextDecoder().decode(st.stderr));
       renames.push([k.tmp, k.path]);
     })().finally(() => { running.splice(running.indexOf(p), 1); });
@@ -306,7 +315,7 @@ const result = await new Promise<any>((resolve, reject) => {
     chain = chain.then(async () => {
       if (!cur && !HASHONLY) await open();
       if ("pixhash" in args) pixHashes[chunks[ci].frames[fi]] = (await sha(buf)).slice(0, 16);
-      if (!HASHONLY) { while (inq.length >= FEEDQ) await inq.shift(); const wp = cur!.writer.write(buf); wp.catch(reject); inq.push(wp); }
+      if (!HASHONLY) { while (inq.length >= FEEDQ) await inq.shift(); const wp = cur!.writer.then((w) => w.write(buf)); wp.catch(reject); inq.push(wp); }
       frameCount++;
       if (PROGRESS && performance.now() - lastTick >= 10_000) { lastTick = performance.now(); console.error(`progress: ${frameCount} of ${report.framesDrawn} frames drawn, ${((lastTick - t.start) / 1000).toFixed(0)} s`); }
       fi++; if (fi >= chunks[ci].frames.length) { if (!HASHONLY) close(); fi = 0; ci++; }
