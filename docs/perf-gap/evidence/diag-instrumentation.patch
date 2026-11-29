@@ -1,0 +1,189 @@
+diff -ru -x .deno inst-TDX/movas dgTDX/movas
+--- inst-TDX/movas	2026-11-29 00:17:59
++++ dgTDX/movas	2026-11-29 00:12:54
+@@ -1,6 +1,7 @@
+ #!/bin/bash
+ # The one command an agent needs. The tool is this file's folder. The film is the folder MOVAS_FILM names, or the current folder:
+ # its score in film/ and its settings in .movasrc.
++[ -n "${MOVAS_TL:-}" ] && perl -MTime::HiRes=time -e 'printf "%.1f launcher\n", time*1000' >> "$MOVAS_TL"
+ HERE="$(cd "$(dirname "$0")" && pwd)"
+ case "${1:-}" in version|--version|-v) cat "$HERE/VERSION"; exit 0;; esac
+ FILM="${MOVAS_FILM:-$PWD}"; FILM="$(cd "$FILM" && pwd)"
+diff -ru -x .deno inst-TDX/render.sh dgTDX/render.sh
+--- inst-TDX/render.sh	2026-11-08 02:09:49
++++ dgTDX/render.sh	2026-11-28 23:55:24
+@@ -1,5 +1,6 @@
+ #!/bin/bash
+ # The renderer's whole permission set: only 127.0.0.1, read-only outside .work, and three named programs.
++[ -n "${MOVAS_TL:-}" ] && perl -MTime::HiRes=time -e 'printf "%.1f render.sh\n", time*1000' >> "$MOVAS_TL"
+ HERE="$(cd "$(dirname "$0")" && pwd)"
+ # The film is the folder MOVAS_FILM names, or the current folder. Its work folder defaults to its own .work.
+ FILM="${MOVAS_FILM:-$PWD}"; FILM="$(cd "$FILM" && pwd)"; export MOVAS_FILM="$FILM"
+@@ -10,4 +11,5 @@
+ done
+ if [ -z "${MOVAS_SHELL:-}" ]; then echo "MOVAS_SHELL is not set. Add MOVAS_SHELL=<path of the headless shell binary> to .movasrc." >&2; exit 2; fi
+ SHELL_BIN="$MOVAS_SHELL"
+-exec deno run --no-prompt --allow-net=127.0.0.1 --allow-read --allow-write="$WORK" --allow-run=ffmpeg,ffprobe,"$SHELL_BIN" --allow-env "$HERE/runtime/render.ts" --shell="$SHELL_BIN" "$@"
++[ -n "${MOVAS_TL:-}" ] && perl -MTime::HiRes=time -e 'printf "%.1f render.sh.exec\n", time*1000' >> "$MOVAS_TL"
++exec deno run --no-prompt --allow-net=127.0.0.1 --allow-read --allow-write="$WORK" --allow-run=ffmpeg,ffprobe,ps,"$SHELL_BIN" --allow-env "$HERE/runtime/render.ts" --shell="$SHELL_BIN" "$@"
+diff -ru -x .deno inst-TDX/runtime/render.ts dgTDX/runtime/render.ts
+--- inst-TDX/runtime/render.ts	2026-11-29 00:17:59
++++ dgTDX/runtime/render.ts	2026-11-29 00:25:36
+@@ -8,6 +8,10 @@
+ import { facesOf, fontCss } from "./fonts.ts";
+ import { at, type Level, mixKey, putLevel } from "./mix.ts";
+ 
++const __tl = (k: string) => { const f = Deno.env.get("MOVAS_TL"); if (f) try { Deno.writeTextFileSync(f, `${(performance.timeOrigin + performance.now()).toFixed(1)} ${k}\n`, { append: true }); } catch { /* */ } };
++__tl("rts.top"); { const f = Deno.env.get("MOVAS_TL"); if (f) Deno.writeTextFileSync(f, `${performance.timeOrigin.toFixed(1)} rts.proc\n`, { append: true }); }
++import __proc from "node:process";
++addEventListener("unload", () => { const u = __proc.cpuUsage(); __tl(`rts.cpu_${(u.user / 1e6).toFixed(2)}_${(u.system / 1e6).toFixed(2)}`); __tl("rts.unload"); });
+ const args = Object.fromEntries(Deno.args.filter((a) => a.startsWith("--")).map((a) => { const m = /^--([^=]+)(?:=(.*))?$/.exec(a)!; return [m[1], m[2] ?? "1"]; }));
+ const HERE = new URL("..", import.meta.url).pathname.replace(/\/$/, "");
+ // The film's root: its score in film/, its own programs in film/programs. The launcher sets MOVAS_FILM.
+@@ -40,7 +44,13 @@
+ const mulberry = (seed: number) => { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
+ const CHUNK = parseInt(args.chunk ?? "30"), outPath = args.out ?? `${WORK}/out/${preview ? "preview" : "master"}.mp4`;
+ const t = { start: performance.now() } as Record<string, number>;
+-const lap = (k: string) => { t[k] = performance.now() - t.start; };
++// PROF (diagnostic only): event log written at exit to MOVAS_PROF.
++const PROF = Deno.env.get("MOVAS_PROF"); const NULLSINK = args.sink === "null";
++const ev: any[] = []; const pe = (k: string, o: Record<string, unknown> = {}) => { if (PROF) ev.push({ k, t: Math.round((performance.timeOrigin + performance.now()) * 10) / 10, ...o }); };
++const profOut = (extra: Record<string, unknown> = {}) => { if (PROF) try { Deno.writeTextFileSync(PROF, JSON.stringify({ origin: performance.timeOrigin, t, ev, ...extra })); } catch (e) { console.error(String(e)); } };
++const psSnap = () => { try { const o = new Deno.Command("ps", { args: ["-axo", "pid=,ppid=,time=,rss=,command="], stdout: "piped" }).outputSync(); return new TextDecoder().decode(o.stdout).split("\n").filter((l) => l.includes(SHELL) || l.includes("ffmpeg -v error") || l.trimStart().startsWith(`${Deno.pid} `)).map((l) => l.slice(0, 300)); } catch (e) { return [String(e)]; } };
++pe("start");
++const lap = (k: string) => { t[k] = performance.now() - t.start; pe("lap", { lap: k }); __tl("rts." + k); };
+ // MOVAS_TRACE names a file inside the work directory. Each render appends its stage times there. It never stops a render.
+ const TRACE = Deno.env.get("MOVAS_TRACE");
+ const traceOut = (mode: string, extra: Record<string, unknown> = {}) => {
+@@ -149,7 +159,8 @@
+   }
+ }
+ await Deno.mkdir(profile, { recursive: true });
+-const shell = new Deno.Command(SHELL, { args: ["--use-angle=metal", `--window-size=${format.w},${format.h}`, "--force-device-scale-factor=1", "--hide-scrollbars", "--no-first-run", "--disable-gpu-vsync", "--disable-accelerated-2d-canvas", "--disable-frame-rate-limit", "--disable-background-timer-throttling", "--disable-renderer-backgrounding", `--user-data-dir=${profile}`, "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1", `http://127.0.0.1:${BOUND}/`], stdout: "null", stderr: "piped" }).spawn();
++__tl("rts.shell0");
++const shell = new Deno.Command(SHELL, { args: ["--use-angle=metal", `--window-size=${format.w},${format.h}`, "--force-device-scale-factor=1", "--hide-scrollbars", "--no-first-run", "--disable-gpu-vsync", "--disable-accelerated-2d-canvas", "--disable-frame-rate-limit", "--disable-background-timer-throttling", "--disable-renderer-backgrounding", `--user-data-dir=${profile}`, "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1", ...(Deno.env.get("MOVAS_SHELL_EXTRA") ?? "").split(" ").filter(Boolean), `http://127.0.0.1:${BOUND}/`], stdout: "null", stderr: "piped" }).spawn();
+ // The shell's last words, kept for a failure message; the pipe is always drained so the shell never blocks on it.
+ let shellErr = "";
+ (async () => { const d = new TextDecoder(); for await (const c of shell.stderr) shellErr = (shellErr + d.decode(c)).slice(-1500); })().catch(() => {});
+@@ -296,30 +307,39 @@
+   let cur: { child: Deno.ChildProcess; writer: Promise<WritableStreamDefaultWriter<Uint8Array>>; tmp: string; path: string } | null = null;
+   const running: Promise<void>[] = []; let frameCount = 0, lastTick = performance.now(); const pixHashes: Record<number, string> = {};
+   const open = async () => {
++    pe("openReq", { ci, running: running.length });
+     while (running.length >= maxEnc) await Promise.race(running);
++    pe("openGo", { ci });
+     const c = chunks[ci], tmp = `${c.path}.tmp.mp4`, { child, writer } = encoder(tmp);
+     cur = { child, writer, tmp, path: c.path };
+   };
+   const close = () => {
+-    const k = cur!; cur = null;
++    const k = cur!; cur = null; const cci = ci;
++    pe("close", { ci: cci });
+     const p: Promise<void> = (async () => {
+       await (await k.writer).close();
+-      const st = await k.child.output(); if (!st.success) throw new Error(new TextDecoder().decode(st.stderr));
++      pe("closed", { ci: cci });
++      const st = await k.child.output(); pe("exit", { ci: cci }); if (!st.success) throw new Error(new TextDecoder().decode(st.stderr));
+       renames.push([k.tmp, k.path]);
+     })().finally(() => { running.splice(running.indexOf(p), 1); });
+     running.push(p);
+   };
+   let chain: Promise<void> = Promise.resolve();
+   // One frame's pixels, in the order the page drew them: into the open chunk's encoder, then an ack on the protocol socket.
++  let prevBuf: Uint32Array | null = null; const BANDS = Deno.env.get("MOVAS_BANDS"); const bandStats: number[] = [];
+   const onFrame = (buf: Uint8Array<ArrayBuffer>) => {
++    pe("arr");
++    if (BANDS) { const cur32 = new Uint32Array(buf.buffer, buf.byteOffset, buf.byteLength >> 2); if (prevBuf) { const r: number[] = []; for (const B of [1024, 4096, 16384]) { let ch = 0, n = 0; for (let o = 0; o < cur32.length; o += B) { n++; const e = Math.min(cur32.length, o + B); for (let i = o; i < e; i++) if (cur32[i] !== prevBuf[i]) { ch++; break; } } r.push(ch / n); } bandStats.push(r as any); } prevBuf = new Uint32Array(cur32); }
++    if (NULLSINK) { frameCount++; fi++; if (fi >= chunks[ci].frames.length) { fi = 0; ci++; } ctl!.send('{"t":"ack"}'); return; }
+     chain = chain.then(async () => {
++      pe("cs");
+       if (!cur && !HASHONLY) await open();
+       if ("pixhash" in args) pixHashes[chunks[ci].frames[fi]] = (await sha(buf)).slice(0, 16);
+-      if (!HASHONLY) { while (inq.length >= FEEDQ) await inq.shift(); const wp = cur!.writer.then((w) => w.write(buf)); wp.catch(reject); inq.push(wp); }
++      if (!HASHONLY) { if (inq.length >= FEEDQ) pe("qfull"); while (inq.length >= FEEDQ) await inq.shift(); const wp = cur!.writer.then((w) => w.write(buf)); wp.catch(reject); inq.push(wp); }
+       frameCount++;
+       if (PROGRESS && performance.now() - lastTick >= 10_000) { lastTick = performance.now(); console.error(`progress: ${frameCount} of ${report.framesDrawn} frames drawn, ${((lastTick - t.start) / 1000).toFixed(0)} s`); }
+       fi++; if (fi >= chunks[ci].frames.length) { if (!HASHONLY) close(); fi = 0; ci++; }
+-      ctl!.send('{"t":"ack"}');
++      ctl!.send('{"t":"ack"}'); pe("ack");
+     }).catch(reject);
+   };
+   // Frames arrive as deltas from the page's sender (runtime/sender.js): frame length, block size, a flag byte a block, then the
+@@ -395,6 +415,7 @@
+           ws.send(JSON.stringify({ t: "need", chunks: need.map((c) => ({ frames: c.frames })) }));
+         })().catch(reject);
+       } else if (m.t === "done") {
++        pe("done"); if (PROF) report.ps = psSnap(); if (BANDS) { try { Deno.writeTextFileSync(BANDS, JSON.stringify(bandStats)); } catch (e) { console.error(String(e)); } }
+         chain.then(async () => {
+           await Promise.all(inq); await Promise.all(running);
+           if (blocked.length) { for (const [t] of renames) await Deno.remove(t).catch(() => {}); throw new Error(`render stopped, network blocked: ${blocked.join("; ")}`); }
+@@ -412,6 +433,7 @@
+ server.shutdown();
+ 
+ const checks = plan.checks;
++if (NULLSINK) { console.log(JSON.stringify({ ms: { compile: Math.round(t.compile), plan: Math.round(t.plan - t.compile), frames: Math.round(t.frames - t.plan), total: Math.round(t.frames) }, page: { drawMs: Math.round(report.draw.drawMs), readMs: Math.round(report.draw.readMs), sendMs: Math.round(report.draw.sendMs), waitMs: Math.round(report.draw.waitMs ?? 0), loopMs: Math.round(report.draw.loopMs ?? 0) } })); profOut({ ps: report.ps }); Deno.exit(0); }
+ if (HASHONLY) {
+   // Every frame the plan lists gets a hash: a chunk skipped as a duplicate takes its drawn twin's, position by position.
+   const pix: Record<number, string> = report.pixHashes, drawn = new Map<string, number[]>();
+@@ -509,7 +531,7 @@
+   for (const c of report.all) { const twin = drawn.get(c.id); if (twin) c.frames.forEach((f: number, i: number) => { if (!(f in pix)) pix[f] = pix[twin[i]]; }); }
+   await Deno.writeTextFile(args.pixhash === "1" ? `${WORK}/pixhash.json` : args.pixhash, JSON.stringify(pix));
+ }
+-console.log(JSON.stringify(summary, null, 1));
++console.log(JSON.stringify(summary, null, 1)); profOut({ ps: report.ps, summary });
+ if (!conformance.ok) { for (const m of conformance.problems) console.error(`error output.conformance ${m}`); Deno.exit(5); }
+ traceOut("render", { framesDrawn: report.framesDrawn, frames: report.framesTotal, chunksDrawn: report.chunksDrawn, audioMs: Math.round(audioMs), audioTaskMs: Math.round(audioRes.ms), audioHit: audioRes.hit, planMs: Math.round(report.planMs ?? 0), page: summary.page });
+ Deno.exit(0);
+diff -ru -x .deno inst-TDX/tool/cli.ts dgTDX/tool/cli.ts
+--- inst-TDX/tool/cli.ts	2026-11-28 19:42:55
++++ dgTDX/tool/cli.ts	2026-11-29 00:16:06
+@@ -5,6 +5,10 @@
+ import { accentSpan, firstErrorLine, isCommentLine, migrateKnown, numOf } from "./do_edit.ts";
+ import { type Level, levelFor } from "../runtime/mix.ts";
+ 
++const __tl = (k: string) => { const f = Deno.env.get("MOVAS_TL"); if (f) try { Deno.writeTextFileSync(f, `${(performance.timeOrigin + performance.now()).toFixed(1)} ${k}\n`, { append: true }); } catch { /* */ } };
++__tl("cli.top"); { const f = Deno.env.get("MOVAS_TL"); if (f) Deno.writeTextFileSync(f, `${performance.timeOrigin.toFixed(1)} cli.proc\n`, { append: true }); }
++import __proc from "node:process";
++addEventListener("unload", () => { const u = __proc.cpuUsage(); __tl(`cli.cpu_${(u.user / 1e6).toFixed(2)}_${(u.system / 1e6).toFixed(2)}`); __tl("cli.unload"); });
+ // HERE is the tool. ROOT is the film: the folder the launcher names in MOVAS_FILM. Before the split they were one folder.
+ const HERE = new URL("..", import.meta.url).pathname.replace(/\/$/, "");
+ const ROOT = Deno.env.get("MOVAS_FILM") ?? HERE;
+@@ -686,6 +690,7 @@
+   for (const f of frames) console.log(`${dir}/${String(f).padStart(5, "0")}.png`);
+ } else if (cmd === "render") {
+   // The shadow history's head and a dirty flag go into the manifest, so a file names the version it came from.
++  __tl("cli.git0");
+   await ensureHistory();
+   const head = (await git("rev-parse", "--short=12", "--verify", "--quiet", "HEAD")).out.trim();
+   const dirtyFlag = (await git("status", "--porcelain", "--", ...TRACKED)).out.trim() ? "1" : "0";
+@@ -700,6 +705,7 @@
+   // The renderer writes only inside the work folder. A path in the film folder is rendered there, then copied with its manifest.
+   const inWork = !outArg || under(outArg, WORK);
+   const tmp = `${WORK}/out/.copy-${Date.now()}.mp4`;
++  __tl("cli.render0");
+   const o = await render(["--timeout=600", "--progress", `--shadow=${head}`, `--dirty=${dirtyFlag}`, ...(inWork ? args : [...args.filter((a) => !a.startsWith("--out=")), `--out=${tmp}`])]);
+   const out = new TextDecoder().decode(o.stdout);
+   console.log(out.slice(-1800));
+@@ -711,6 +717,7 @@
+       try { await Deno.rename(a, b); } catch { await Deno.copyFile(a, b); await Deno.remove(a); }
+     }
+   }
++  __tl("cli.render1");
+   console.log(`written: ${outArg ?? made}`);
+ } else if (cmd === "report") {
+   // What changed on screen since the last saved version, from a real plan pass with no pixels. --full prints every text.
+diff -ru -x .deno inst-TDX/tool/doctor.ts dgTDX/tool/doctor.ts
+--- inst-TDX/tool/doctor.ts	2026-11-29 00:31:44
++++ dgTDX/tool/doctor.ts	2026-11-24 19:37:39
+@@ -23,9 +23,8 @@
+ const real = (p: string) => { for (const [k, r] of ROOTS) if (p === k || p.startsWith(`${k}/`)) return r + p.slice(k.length); return p; };
+ const decode = (b: Uint8Array) => new TextDecoder().decode(b).trim();
+ 
+-/** Finder writes .DS_Store into folders it shows, so it is never part of a locked folder. The install's Deno module cache
+- * (.deno, see ./movas) changes on every run with write access and holds no input of the render. */
+-const skipped = (path: string) => path === ".DS_Store" || path.endsWith("/.DS_Store") || path === ".deno" || path.startsWith(".deno/");
++/** Finder writes .DS_Store into folders it shows, so it is never part of a locked folder. */
++const skipped = (path: string) => path === ".DS_Store" || path.endsWith("/.DS_Store");
+ export const listFiles = async (dir: string, rel = ""): Promise<string[]> => {
+   const out: string[] = [];
+   for await (const e of Deno.readDir(rel ? `${dir}/${rel}` : dir)) {

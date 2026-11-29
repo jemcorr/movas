@@ -1,0 +1,22 @@
+diff -ru a/runtime/render.ts b/runtime/render.ts
+--- a/runtime/render.ts	2026-11-28 05:21:10
++++ b/runtime/render.ts	2026-11-29 00:38:49
+@@ -162,8 +162,8 @@
+ 
+ // ---------- audio, started here ----------
+ // The mix is a pure function of the sound rows, the clip files and these options. The same inputs reuse the same file, so a note that moves no sound does not mix again.
+-// A miss mixes in a worker thread, started once the page has its job: it runs beside the page's plan, after the shell's start-up
+-// and before the encoders need the cores. Only the mux waits for it.
++// A miss mixes in a worker thread, started right after the shell is spawned: it runs beside the shell's start-up and the page's
++// plan, while most cores are idle, and before the encoders need them. Only the mux waits for it.
+ const hasAudio = !HASHONLY && !("noaudio" in args) && !args.scenes && !args.range && !stills && !("planOnly" in args);
+ const audioOut = `${WORK}/audio.m4a`;
+ const startAudio = async () => {
+@@ -199,6 +199,7 @@
+ };
+ let audioTask: ReturnType<typeof startAudio> | null = null;
+ const audioStart = () => { if (!audioTask) { audioTask = startAudio(); audioTask.catch(() => {}); } }; // awaited before the mux, which reports any failure
++audioStart();
+ // Lists hash what scene code decides. Only the compositor and GL programs can change pixels without changing a list.
+ const hashFiles = async (files: string[]) => { let acc = ""; for (const f of files.sort()) acc += await sha(await Deno.readFile(f)); return (await sha(new TextEncoder().encode(acc))).slice(0, 16); };
+ const runtimeKey = await hashFiles([`${HERE}/runtime/reelrt.js`, `${HERE}/runtime/canvas-defaults.js`, `${HERE}/runtime/page.html`, `${HERE}/runtime/page.js`, `${HERE}/runtime/fonts.ts`, programFile("/programs/lib.js")]);

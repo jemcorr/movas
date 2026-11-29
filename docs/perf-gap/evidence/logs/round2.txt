@@ -1,0 +1,22 @@
+r0 base       wall   8.19 rc 0 load  3.58-> 4.53 md5 4ac6dfac hello 568 plan 705 frames 7053 end 7168 audioTask 2341 wait 4781 at 00:18:41
+r0 inst-TD    wall   7.09 rc 0 load  4.53-> 5.61 md5 4ac6dfac hello 457 plan 650 frames 6427 end 6555 audioTask 3369 wait 4373 at 00:18:49
+r0 inst-TDX   wall   6.45 rc 0 load  5.61-> 5.78 md5 4ac6dfac hello 442 plan 633 frames 5785 end 5907 audioTask 2854 wait 3608 at 00:18:55
+r0 fframes    wall   6.14 rc 0 load  5.78-> 7.56 md5 dbe7b330 hello None plan None frames None end None audioTask None wait None at 00:19:03
+r1 fframes    wall   5.77 rc 0 load  5.49-> 6.97 md5 dbe7b330 hello None plan None frames None end None audioTask None wait None at 00:19:41
+r1 inst-TDX   wall   6.67 rc 0 load  5.80-> 6.46 md5 4ac6dfac hello 440 plan 578 frames 5869 end 6003 audioTask 3240 wait 3664 at 00:20:03
+r1 inst-TD    wall   7.13 rc 0 load  5.78-> 6.69 md5 4ac6dfac hello 454 plan 587 frames 6391 end 6526 audioTask 3384 wait 4423 at 00:20:21
+r1 base       wall   8.09 rc 0 load  5.89-> 6.38 md5 4ac6dfac hello 543 plan 682 frames 6905 end 7032 audioTask 2261 wait 4649 at 00:20:39
+r2 base       wall   7.76 rc 0 load  5.62-> 6.12 md5 4ac6dfac hello 374 plan 491 frames 6621 end 6745 audioTask 2378 wait 4599 at 00:20:57
+r2 inst-TD    wall   7.08 rc 0 load  5.93-> 8.02 md5 4ac6dfac hello 458 plan 592 frames 6343 end 6473 audioTask 3363 wait 4330 at 00:21:14
+r2 inst-TDX   wall   6.54 rc 0 load  5.78-> 6.31 md5 4ac6dfac hello 441 plan 575 frames 5847 end 5966 audioTask 3123 wait 3726 at 00:21:56
+r2 fframes    wall   6.01 rc 0 load  5.88-> 6.29 md5 dbe7b330 hello None plan None frames None end None audioTask None wait None at 00:22:09
+r3 fframes    wall   5.76 rc 0 load  5.49-> 7.69 md5 dbe7b330 hello None plan None frames None end None audioTask None wait None at 00:22:22
+r3 inst-TDX   wall   6.76 rc 0 load  5.73-> 6.79 md5 4ac6dfac hello 453 plan 592 frames 5925 end 6044 audioTask 3176 wait 3684 at 00:22:59
+r3 inst-TD    wall   7.18 rc 0 load  5.65-> 6.43 md5 4ac6dfac hello 453 plan 587 frames 6450 end 6565 audioTask 3123 wait 4455 at 00:23:21
+r3 base       wall   8.07 rc 0 load  5.75-> 6.89 md5 4ac6dfac hello 541 plan 679 frames 6888 end 7002 audioTask 2429 wait 4633 at 00:23:40
+  base       n=4 median 8.08 [7.76-8.19] 100% of base  md5s ['4ac6dfac']
+  inst-TD    n=4 median 7.11 [7.08-7.18] 88% of base  md5s ['4ac6dfac']
+  inst-TDX   n=4 median 6.61 [6.45-6.76] 82% of base  md5s ['4ac6dfac']
+  fframes    n=4 median 5.89 [5.76-6.14] 73% of base  md5s ['dbe7b330']
+
+[exited with code 0]

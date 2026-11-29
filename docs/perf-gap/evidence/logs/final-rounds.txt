@@ -1,0 +1,18 @@
+r0 base       wall   7.17 rc 0 load  4.84-> 5.57 md5 4ac6dfac hello 302 plan 416 frames 6588 end 6717 audioTask 2462 wait 4613 at 00:33:02
+r0 inst-TDX   wall   6.46 rc 0 load  5.57-> 6.60 md5 4ac6dfac hello 424 plan 557 frames 5828 end 5955 audioTask 3049 wait 3713 at 00:33:08
+r0 fframes    wall   6.10 rc 0 load  5.88-> 7.81 md5 dbe7b330 hello None plan None frames None end None audioTask None wait None at 00:33:26
+r1 fframes    wall   5.72 rc 0 load  5.39-> 7.36 md5 dbe7b330 hello None plan None frames None end None audioTask None wait None at 00:33:59
+r1 inst-TDX   wall   6.67 rc 0 load  5.91-> 6.40 md5 4ac6dfac hello 472 plan 609 frames 5827 end 5950 audioTask 3305 wait 3697 at 00:34:26
+r1 base       wall   7.80 rc 0 load  5.97-> 6.59 md5 4ac6dfac hello 497 plan 637 frames 7132 end 7253 audioTask 2457 wait 4873 at 00:34:39
+r2 base       wall   7.65 rc 0 load  5.90-> 7.03 md5 4ac6dfac hello 333 plan 449 frames 7017 end 7145 audioTask 2571 wait 4942 at 00:35:17
+r2 inst-TDX   wall   6.69 rc 0 load  5.82-> 7.68 md5 4ac6dfac hello 448 plan 583 frames 5973 end 6092 audioTask 3375 wait 3854 at 00:35:44
+r2 fframes    wall   5.96 rc 0 load  5.96-> 6.04 md5 dbe7b330 hello None plan None frames None end None audioTask None wait None at 00:36:22
+r3 fframes    wall   5.76 rc 0 load  5.89-> 7.58 md5 dbe7b330 hello None plan None frames None end None audioTask None wait None at 00:36:35
+r3 inst-TDX   wall   6.57 rc 0 load  5.77-> 6.66 md5 4ac6dfac hello 438 plan 576 frames 5816 end 5935 audioTask 3521 wait 3715 at 00:37:02
+r3 base       wall   7.47 rc 0 load  5.90-> 6.41 md5 4ac6dfac hello 518 plan 655 frames 6796 end 6918 audioTask 2496 wait 4547 at 00:37:30
+r4 base       wall   7.22 rc 0 load  5.90-> 6.30 md5 4ac6dfac hello 338 plan 454 frames 6619 end 6738 audioTask 2416 wait 4623 at 00:37:42
+r4 inst-TDX   wall   6.40 rc 0 load  5.96-> 6.96 md5 4ac6dfac hello 435 plan 569 frames 5731 end 5853 audioTask 3034 wait 3642 at 00:37:54
+r4 fframes    wall   6.38 rc 0 load  5.77-> 7.47 md5 dbe7b330 hello None plan None frames None end None audioTask None wait None at 00:38:17
+  base       n=5 median 7.47 [7.17-7.80] 100% of base  md5s ['4ac6dfac']
+  inst-TDX   n=5 median 6.57 [6.40-6.69] 88% of base  md5s ['4ac6dfac']
+  fframes    n=5 median 5.96 [5.72-6.38] 80% of base  md5s ['dbe7b330']

@@ -1,0 +1,11 @@
+purity: this takes a little longer than one full render, minutes on a long GL film. If your shell stops commands sooner, give it a longer limit or run it in the background; the verdict is the last line.
+from-s1: 270 frames hashed in 1.0 s
+from-s2: 240 frames hashed in 1.4 s
+from-s3: 390 frames hashed in 1.1 s
+from-s4: 300 frames hashed in 1.6 s
+full: 1800 frames hashed in 3.1 s
+from-s5: 240 frames hashed in 1.2 s
+from-s6: 360 frames hashed in 0.7 s
+  fresh pages from 6 scene starts, --seed=13982525
+PASS purity: 1800 frames, 6 fresh pages, 0 frames differ
+./movas purity  3.70s user 1.42s system 126% cpu 4.049 total
