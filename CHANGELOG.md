@@ -4,6 +4,19 @@ movas follows [Semantic Versioning](https://semver.org/). The version lives in `
 
 While the version is 0.x, a minor bump may break the score syntax, the CLI or the render output; a patch bump does not. From 1.0.0, a breaking change needs a major bump.
 
+## 0.3.6 (2026-11-28)
+
+Added
+- A bare `./movas brief` ends with a map of the film: each scene with its frames, and each event with its frame, its `file:line`, its text and the program line that names it, so an agent finds what a note names without searching the score.
+- After an edit in `film/programs/`, the next `do`, verb or plain, runs the purity check itself, beside its own checks, and prints its `PASS purity` or `FAIL purity` line; a FAIL makes the verdict DONE WITH NEW DEFECTS and keeps the version from being saved. On the engine film this took 6.6 s against 8.3 s for `do` and `purity` run one after the other, and it saves the agent a command. A film whose last purity run took over a minute still asks for `./movas purity`; `--nopurity` skips it.
+- A hand `do` prints a `picture:` line, the frames whose display lists changed against the last saved version, program edits included, and, when no score event changed, a sheet of six frames from the first changed range. After a program edit the count is a lower bound, and the line says so: what a program bakes into an image or draws in GL is not in the hashes. Each save keeps its picture hashes in `.movas/saved-picture.json` for this.
+
+Changed
+- `./movas do <ref> --why --take=X` applies the option it takes as the verb `do` would (`at=`, `out=` and the panel keys), with that `do`'s checks, frame-literal shift in programs, purity, frame, verdict and save. It used to write the score line and print a compile count only, so a line a program draws from its own frame did not move on screen.
+- A verb `do` that shifts a program's frame literal draws its still in the same browser as the re-check, instead of in a launch of its own after it: three browser launches instead of four (4.1 s to 3.7 s on a cold plan, engine film).
+- The frame literals a verb `do` shifts in a program do not start the purity check by themselves; programs edited by hand before the `do` still do.
+- The brief no longer tells an agent to run plain `./movas do` after a verb `do`, which already gives the verdict. In the 0.3.5 notes round, 9 of 54 movas runs spent a command on that plain `do` with nothing left to check.
+
 ## 0.3.5 (2026-11-28)
 
 Changed

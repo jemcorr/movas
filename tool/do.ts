@@ -13,7 +13,7 @@ export type DoCtx = {
   HERE: string; FILM: string; WORK: string; PUBLIC: string; PORT: string; // HERE: the film's root
   TOOL?: string; // the install, for its programs and tool/verify.py. Without it, HERE holds both.
   render: (args: string[]) => Promise<{ success: boolean; stdout: Uint8Array; stderr: Uint8Array }>;
-  planFor: (film: string | null, tag: string, extra?: string[], quiet?: boolean) => Promise<any | null>;
+  planFor: (film: string | null, tag: string, extra?: string[], quiet?: boolean, still?: { frame: number; dir: string }) => Promise<any | null>;
   planError: () => string; // why the last plan pass that returned null did not run
   meaningDelta?: () => Promise<{ lines: string[]; newValidated: number }>; // the film's meaning-rule misses against the last save
   analyse: (s: Solved, c: any, lv?: Level | null) => { defects: Map<string, string>; warns: Map<string, string>; rows: Map<string, any> };
@@ -284,13 +284,14 @@ const edgeWarns = (an: Analysis, id: string): string[] => {
  */
 const TRANSIENT = /Failed to fetch|AddrInUse|address already in use|page did not answer|timed out/i;
 type PlanFail = { fail: string; twice: boolean };
-const planPass = async (ctx: DoCtx, film: string | null, tag: string, notes: string[]): Promise<{ plan: any } | PlanFail> => {
-  const first = await ctx.planFor(film, tag, ["--timeout=60"], true);
+type Still = { frame: number; dir: string };
+const planPass = async (ctx: DoCtx, film: string | null, tag: string, notes: string[], still?: Still): Promise<{ plan: any } | PlanFail> => {
+  const first = await ctx.planFor(film, tag, ["--timeout=60"], true, still);
   if (first) return { plan: first };
   const why = ctx.planError();
   if (!TRANSIENT.test(why)) return { fail: why, twice: false };
   await new Promise((r) => setTimeout(r, 1500));
-  const again = await ctx.planFor(film, tag, [], true);
+  const again = await ctx.planFor(film, tag, [], true, still);
   if (again) {
     const note = `the plan pass failed once (${why}) and passed when it ran again`;
     if (!notes.includes(note)) notes.push(note);
@@ -791,8 +792,8 @@ const baselineKeys = async (ctx: DoCtx): Promise<Keys> => {
 };
 
 /** Step 3: one plan pass on the real tree, and the keys that are new or gone against the baseline. `fail` names why the plan did not run. */
-const checkNow = async (ctx: DoCtx, base: Keys, notes: string[], lv: Level | null = null): Promise<Check | PlanFail> => {
-  const got = await planPass(ctx, null, "do", notes);
+const checkNow = async (ctx: DoCtx, base: Keys, notes: string[], lv: Level | null = null, still?: Still): Promise<Check | PlanFail> => {
+  const got = await planPass(ctx, null, "do", notes, still);
   if ("fail" in got) return got;
   const plan = got.plan;
   const an = ctx.analyse(ctx.compile(), plan, lv);
@@ -1171,6 +1172,59 @@ const syncSplit = (keys: string[], before: Solved, now: Solved, base: Keys, plan
 };
 
 /** Steps 1 to 8 for an edit: compile, time fit, write, checks, panel fit, frame, preview, decisions, then the block. */
+/** The picture hashes of the version a do saved, so the next hand do can say which frames changed, program edits included:
+ * a plan of the saved score would draw it with the programs as they are now. */
+const SAVED_PIC = (ctx: DoCtx) => `${ctx.HERE}/.movas/saved-picture.json`;
+const keepSavedPicture = async (ctx: DoCtx, id: string | null, plan: any) => {
+  if (!id || !plan?.picture) return;
+  await Deno.writeTextFile(SAVED_PIC(ctx), JSON.stringify({ id, picture: plan.picture })).catch(() => {});
+};
+const savedPicture = async (ctx: DoCtx, head: string): Promise<any | null> => {
+  try { const j = JSON.parse(await Deno.readTextFile(SAVED_PIC(ctx))); return head.startsWith(j.id) || j.id.startsWith(head) ? { picture: j.picture } : null; } catch { return null; }
+};
+/** Six frames of a range on one sheet, drawn on the still's port: what ./movas look a..b makes. */
+const sheetRow = async (ctx: DoCtx, now: Solved, a: number, b: number): Promise<string> => {
+  const dir = `${ctx.WORK}/look`;
+  await Deno.mkdir(dir, { recursive: true });
+  const picks = b <= a ? [a] : [...new Set(Array.from({ length: 6 }, (_, i) => Math.round(a + (i * (b - a)) / 5)))];
+  const o = await ctx.render([`--stills=${picks.join(",")}`, `--out=${dir}`, "--timeout=120", "--nochecks", `--port=${parseInt(ctx.PORT) + 20000}`, `--dbg=${parseInt(ctx.PORT) + 26000}`]);
+  if (!o.success) return `frames: failed: ${new TextDecoder().decode(o.stderr).trim().slice(-200)}`;
+  if (picks.length === 1) return `frame: ${dir}/${String(a).padStart(5, "0")}.png  Read this file to see it.`;
+  const tmp = await Deno.makeTempDir({ dir, prefix: "sheet-" });
+  try {
+    for (const [i, f] of picks.entries()) await Deno.copyFile(`${dir}/${String(f).padStart(5, "0")}.png`, `${tmp}/${String(i).padStart(2, "0")}.png`);
+    const fmt = now.film.formats[now.film.defaultFormat], cols = Math.min(3, picks.length), rows = Math.ceil(picks.length / cols);
+    const out = `${dir}/sheet-${picks[0]}-${picks[picks.length - 1]}.png`;
+    const ff = await new Deno.Command("ffmpeg", { args: ["-y", "-loglevel", "error", "-framerate", "1", "-i", `${tmp}/%02d.png`, "-vf", `scale=${fmt.w >= fmt.h ? 540 : 360}:-2,tile=${cols}x${rows}:padding=6:color=white`, "-frames:v", "1", "-update", "1", out], stdout: "piped", stderr: "piped" }).output();
+    if (!ff.success) return `frames: the sheet failed: ${new TextDecoder().decode(ff.stderr).slice(-200)}`;
+    return `frames: ${out}  frames ${picks.join(", ")} of the first changed range, left to right, then top to bottom. Read this file to see them.`;
+  } finally { await Deno.remove(tmp, { recursive: true }).catch(() => {}); }
+};
+/** Purity, run by do itself after a program edit, so the agent needs no turn of its own for it. It runs beside do's checks
+ * on ports of its own. A film whose last purity took over a minute is left to ./movas purity, since a shell may stop a long do. */
+type Purity = { lines: string[]; failed: boolean } | null;
+const PURITY_INLINE_MAX_S = 60;
+const startPurity = async (ctx: DoCtx, flags: Set<string>): Promise<{ run: Promise<Purity> } | string> => {
+  if (!(await programsChanged(ctx))) return { run: Promise.resolve(null) };
+  const ask = "programs changed since the last save: run ./movas purity before you report done.";
+  if (flags.has("--nopurity")) return ask;
+  const last = await Deno.readTextFile(`${ctx.WORK}/purity-memo.json`).then((t) => JSON.parse(t).last_secs as number | undefined).catch(() => undefined);
+  if (last !== undefined && last > PURITY_INLINE_MAX_S) return `${ask} Its last run here took ${Math.round(last)} s: give it a long limit or run it in the background.`;
+  const port = String(parseInt(ctx.PORT) + 30000);
+  return { run: (async () => {
+    const o = await new Deno.Command("python3", { args: ["-B", `${ctx.TOOL ?? ctx.HERE}/tool/purity.py`], cwd: ctx.HERE, stdout: "piped", stderr: "piped", env: { MOVAS_PORT: port } }).output();
+    const txt = (new TextDecoder().decode(o.stdout) + new TextDecoder().decode(o.stderr)).trim().split("\n");
+    const keep = txt.filter((l) => /^(PASS|FAIL) purity|^\s+(DEFECT|noise) /.test(l)).map((l) => l.trim());
+    const failed = o.code !== 0;
+    if (failed && !keep.some((l) => l.startsWith("FAIL"))) keep.push(`FAIL purity: it did not finish: ${txt.slice(-3).join(" ").slice(-300)}`);
+    return { lines: keep.map((l) => `  ${l}`), failed };
+  })() };
+};
+const purityRows = async (p: { run: Promise<Purity> } | string): Promise<{ lines: string[]; failed: boolean }> => {
+  if (typeof p === "string") return { lines: [`  ${p}`], failed: false };
+  return (await p.run) ?? { lines: [], failed: false };
+};
+
 /** True when film/programs differs from the last save. A failed git call reads as unchanged. */
 const programsChanged = async (ctx: DoCtx): Promise<boolean> => {
   const r = await ctx.git("status", "--porcelain", "--", "film/programs").catch(() => null);
@@ -1185,7 +1239,7 @@ const finish = async (
   run: Run,
   form: Form,
   what: string,
-  o: { preview: boolean; timeFitOn: boolean; panelOn: boolean; extraIds: string[]; holdValue?: string },
+  o: { preview: boolean; timeFitOn: boolean; panelOn: boolean; extraIds: string[]; holdValue?: string; flags?: Set<string> },
 ): Promise<number> => {
   const { ctx } = run;
   // Step 1: the edit compiles in the temp copy. Nothing in film/ has changed yet.
@@ -1213,6 +1267,8 @@ const finish = async (
   }
   // The picture before the write. The plan cache answers this with no shell when the tree was planned before.
   const picBefore = ctx.pictureNow ? await ctx.pictureNow() : null;
+  // Programs edited by hand before this do need the purity check; the frame literals this do shifts itself cannot leak state.
+  const progsBefore = await programsChanged(ctx);
   // Write, then compile the real tree. Any failure from here puts every file back.
   await commit(run);
   const now0 = ctx.compile();
@@ -1232,13 +1288,19 @@ const finish = async (
   // The still the report shows, drawn beside the checks (its own port) rather than after them. A refused edit drops it;
   // a panel fit may change the tree again, so then it waits for the final tree.
   const inPanel = o.panelOn && !!parseLine((await linesOf(run, run.path))[run.idx] ?? "", { file: run.path, line: run.idx + 1 })?.kv.in;
-  const early = inPanel ? null : ((f) => (f === undefined ? null : { f, p: frameRow(ctx, f).catch((e) => `frame: failed: ${String(e).slice(-200)}`) }))(frameOf(run, form, now0));
+  // The plan pass draws it in the same browser (one launch); on a plan-cache hit no browser runs, so it is drawn on its own.
+  const earlyF = inPanel ? undefined : frameOf(run, form, now0);
+  let early: { f: number; p: Promise<string> } | null = null;
   // A refused edit waits for the early still and removes it, so no frame of a rolled-back tree is left in look/ and no
   // render outlives this process on the still's port.
   const dropEarly = async () => { if (!early) return; await early.p; await Deno.remove(`${ctx.WORK}/look/${String(early.f).padStart(5, "0")}.png`).catch(() => {}); };
   const base = await baselineKeys(ctx);
   const snd = await soundPair(ctx, run.before, now0);
-  let res = await checkNow(ctx, base, run.notes, snd.lv);
+  let res = await checkNow(ctx, base, run.notes, snd.lv, earlyF === undefined ? undefined : { frame: earlyF, dir: `${ctx.WORK}/look` });
+  if (earlyF !== undefined) {
+    const png = "fail" in res ? undefined : res.plan.stillPng as string | undefined;
+    early = { f: earlyF, p: png ? Promise.resolve(`frame: ${png}  Read this file to see it.`) : "fail" in res ? Promise.resolve("") : frameRow(ctx, earlyF).catch((e) => `frame: failed: ${String(e).slice(-200)}`) };
+  }
   if ("fail" in res) {
     await run.tx.rollback();
     { await dropEarly(); return planRefused(res); }
@@ -1265,15 +1327,20 @@ const finish = async (
   // A retime the picture does not follow: a program holds its own frame for the line. DONE would leave picture and sound apart.
   const sync = syncSplit(res.newD.filter((k) => k.startsWith("sync.drawn ")), run.before, now, base, picBefore), unsynced = sync.refuse;
   res.newD = res.newD.filter((k) => !sync.quiet.has(k));
-  let progFix: string[] = [];
+  let progFix: string[] = [], againStill = false;
   if (unsynced.length) {
     const rows = await syncRows(run, unsynced, now);
     const fixed = await syncFix(run, rows, now, unsynced.length);
     if (fixed) {
-      const again = await checkNow(ctx, base, run.notes, snd.lv);
+      // The re-check draws the report's still in its own browser, since the early one shows the program before the shift.
+      const fAgain = frameOf(run, form, now);
+      if (early) await early.p; // a still still being drawn must not overwrite the one this pass draws
+      const again = await checkNow(ctx, base, run.notes, snd.lv, fAgain === undefined ? undefined : { frame: fAgain, dir: `${ctx.WORK}/look` });
       const left = "fail" in again ? null : syncSplit(again.newD.filter((k) => k.startsWith("sync.drawn ")), run.before, now, base, picBefore);
       if (!("fail" in again) && left && !left.refuse.length) {
         res = again; res.newD = res.newD.filter((k) => !left.quiet.has(k)); progFix = fixed;
+        const png = again.plan.stillPng as string | undefined;
+        if (fAgain !== undefined && png) { early = { f: fAgain, p: Promise.resolve(`frame: ${png}  Read this file to see it.`) }; againStill = true; }
       }
     }
   }
@@ -1310,7 +1377,9 @@ const finish = async (
   }
   const cost = costOf(run.before, now);
   const frame = frameOf(run, form, now);
-  const [frame1, prev] = await Promise.all([frame === undefined ? null : early && early.f === frame && !progFix.length ? early.p : (progFix.length ? dropEarly() : Promise.resolve()).then(() => frameRow(ctx, frame)), o.preview ? previewRows(ctx) : null]);
+  // Past every refusal, so a purity run never checks a tree that is rolled back. It runs beside the frame and preview.
+  const purity = progsBefore ? await startPurity(ctx, o.flags ?? new Set()) : { run: Promise.resolve(null) };
+  const [frame1, prev] = await Promise.all([frame === undefined ? null : early && early.f === frame && (!progFix.length || againStill) ? early.p : (progFix.length ? dropEarly() : Promise.resolve()).then(() => frameRow(ctx, frame)), o.preview ? previewRows(ctx) : null]);
   const dec = decisionsFor(ctx, [`${run.scene}.${run.lid}`, ...o.extraIds]);
   // Undo and the baseline for the next do.
   await run.tx.saveUndo();
@@ -1318,7 +1387,8 @@ const finish = async (
   // The block.
   const { newD, newW } = res;
   const md = ctx.meaningDelta ? await ctx.meaningDelta() : null;
-  const out: string[] = [`${(newD.length || md?.newValidated) ? "DONE WITH NEW DEFECTS" : "DONE"} ${run.scene}.${run.lid} ${what}`];
+  const pur = await purityRows(purity);
+  const out: string[] = [`${(newD.length || md?.newValidated || pur.failed) ? "DONE WITH NEW DEFECTS" : "DONE"} ${run.scene}.${run.lid} ${what}`];
   if (run.split) {
     const r = run.split.rejected;
     out.push(`  split: margin ${margin(run.split.margin)} px.${r ? ` Not taken: "${r.text}" margin ${margin(r.margin)} px. To take it: ./movas do ${run.scene}.${run.lid} "${r.text}"` : ""}`);
@@ -1347,7 +1417,7 @@ const finish = async (
   const unc = uncheckedTexts(ctx, res.plan);
   out.push(`  not checked: ${notChecked(snd.lv)}.`, ...blindRows(res.plan));
   { const l = uncheckedLine(unc); if (l) out.push(l); }
-  if (await programsChanged(ctx)) out.push("programs changed since the last save: run ./movas purity before you report done.");
+  out.push(...pur.lines);
   const current = (await linesOf(run, run.path))[run.idx];
   const plain = plainText(textOfRaw(current)?.text ?? "");
   if (run.ownGroups && newMsgs.some((m) => m.startsWith("margin.edge"))) run.notes.push(`these word groups break the margin rule. With plain words do picks groups that fit: ./movas do ${run.scene}.${run.lid} "${plain}"`);
@@ -1355,7 +1425,8 @@ const finish = async (
   out.push(...dec.rows);
   if (frame1) out.push(`  ${frame1}`);
   if (prev) out.push(...prev);
-  const savedId = await saveIfClean(ctx, `do: ${run.scene}.${run.lid} ${what}`, res.an, newD.length + newW.length, md?.newValidated);
+  const savedId = await saveIfClean(ctx, `do: ${run.scene}.${run.lid} ${what}`, res.an, newD.length + newW.length + (pur.failed ? 1 : 0), md?.newValidated);
+  await keepSavedPicture(ctx, savedId, res.plan);
   if (savedId) out.push(`  saved: ${savedId}. The next do compares with this version.`);
   out.push("  undo: ./movas do undo");
   // The report: short sentences, in the spec's order.
@@ -1377,7 +1448,8 @@ const finish = async (
   if (run.also.length) R.push(`Also changed ${run.also.length} repeats.`);
   if (run.panel) R.push(`Panel ${run.panel}.`);
   if (md?.newValidated) R.push(`${md.newValidated} new meaning-rule misses: ${md.lines[1]?.replace(/^NEW rule /, "") ?? ""}.`);
-  if (newD.length === 0 && newW.length === 0 && !md?.newValidated) R.push(unc.ids.length ? `Checks clean, but ${unc.ids.length} of ${unc.total} score texts are drawn inside images or programs and were not checked.` : "Checks clean.");
+  if (pur.failed) R.push("Purity failed: some frames draw differently on a fresh page, so a program carries state from one frame to the next.");
+  if (newD.length === 0 && newW.length === 0 && !md?.newValidated && !pur.failed) R.push(unc.ids.length ? `Checks clean, but ${unc.ids.length} of ${unc.total} score texts are drawn inside images or programs and were not checked.` : "Checks clean.");
   else {
     if (newW.length) R.push(`${newW.length} new warnings: ${newW[0]}.`);
     if (newD.length) R.push(`${newD.length} new defects: ${newD[0]}.`);
@@ -1385,7 +1457,7 @@ const finish = async (
   R.push(...dec.report, `${snd.lv ? "Sound other than mix clipping" : "Sound"} and motion other than steps and spikes not checked.`);
   out.push(`report (send it after you read the frame): ${reportText(R)}`);
   console.log(out.join("\n"));
-  return newD.length || md?.newValidated ? 1 : 0;
+  return newD.length || md?.newValidated || pur.failed ? 1 : 0;
 };
 
 /** The saved version's film, checked out to a temp dir so that it compiles beside the working one. */
@@ -1430,7 +1502,7 @@ const bedCheck = async (ctx: DoCtx, before: Solved, now: Solved, saved: Uint8Arr
 };
 
 /** The hand form: the working score against the saved version, with no edit. */
-const handReport = async (ctx: DoCtx, preview: boolean): Promise<number> => {
+const handReport = async (ctx: DoCtx, preview: boolean, flags: Set<string> = new Set()): Promise<number> => {
   const head = (await ctx.git("rev-parse", "--short=12", "--verify", "--quiet", "HEAD")).out.trim();
   if (!head) {
     // No version to compare with yet: this tree becomes the first, and the next do compares with it.
@@ -1452,6 +1524,8 @@ const handReport = async (ctx: DoCtx, preview: boolean): Promise<number> => {
     await Deno.remove(dir.replace(/\/film$/, ""), { recursive: true }).catch(() => {});
   }
   const now = ctx.compile();
+  const progs = await programsChanged(ctx);
+  const purity = await startPurity(ctx, flags); // runs beside the checks below
   const cost = costOf(before, now);
   const i = impact(before, now);
   const base = await baselineKeys(ctx);
@@ -1459,23 +1533,35 @@ const handReport = async (ctx: DoCtx, preview: boolean): Promise<number> => {
   // The still the report shows, drawn beside the checks on its own port.
   const focus = i.textChanged[0]?.id ?? i.moved[0]?.id;
   const focusFrame = focus === undefined ? undefined : now.events[focus]?.frame;
-  const still = focusFrame === undefined ? null : frameRow(ctx, Math.min(focusFrame + 20, now.durationFrames - 1)).catch((e) => `frame: failed: ${String(e).slice(-200)}`);
+  // Drawn by the plan pass's own browser; on a plan-cache hit, on its own.
+  const sf = focusFrame === undefined ? undefined : Math.min(focusFrame + 20, now.durationFrames - 1);
   const [snd, bed] = await Promise.all([soundPair(ctx, before, now), bedCheck(ctx, before, now, savedBed)]);
-  const res = await checkNow(ctx, base, notes, snd.lv);
-  if ("fail" in res) { await still; return planRefused(res); }
+  const res = await checkNow(ctx, base, notes, snd.lv, sf === undefined ? undefined : { frame: sf, dir: `${ctx.WORK}/look` });
+  if ("fail" in res) return planRefused(res);
+  const png = res.plan.stillPng as string | undefined;
+  const still = sf === undefined ? null : png ? Promise.resolve(`frame: ${png}  Read this file to see it.`) : frameRow(ctx, sf).catch((e) => `frame: failed: ${String(e).slice(-200)}`);
   // The same rule as an edit: a cue that moved without its picture is a sync row; a picture that followed it within a frame is not new.
   const sync = syncSplit(res.newD.filter((k) => k.startsWith("sync.drawn ")), before, now, base, null);
   res.newD = res.newD.filter((k) => !sync.quiet.has(k));
   const firstId = i.textChanged[0]?.id ?? i.moved[0]?.id ?? "hand";
-  const [frame1, prev] = await Promise.all([still, preview ? previewRows(ctx) : null]);
+  // Which frames changed against the saved version's picture, program edits included; with no score event to show, a sheet of the first changed range.
+  const picBefore = await savedPicture(ctx, head);
+  const pic = pictureChange(picBefore, res.plan);
+  const sheet = !still && pic?.ranges.length ? sheetRow(ctx, now, pic.ranges[0][0], pic.ranges[0][1]).catch((e) => `frames: failed: ${String(e).slice(-200)}`) : null;
+  const [frame1, prev] = await Promise.all([still ?? sheet, preview ? previewRows(ctx) : null]);
   await Deno.mkdir(`${ctx.HERE}/.movas`, { recursive: true });
   // A hand report writes nothing to the score, so it leaves the last do's undo as it was.
   await Deno.writeTextFile(`${ctx.HERE}/.movas/do-last.json`, JSON.stringify({ defects: [...res.an.defects.keys()], warnings: [...res.an.warns.keys()] }, null, 1));
   const { newD, newW } = res;
   const md = ctx.meaningDelta ? await ctx.meaningDelta() : null;
-  const out: string[] = [`${(newD.length || md?.newValidated) ? "DONE WITH NEW DEFECTS" : "DONE"} ${firstId} hand edits checked`];
+  const pur = await purityRows(purity);
+  const out: string[] = [`${(newD.length || md?.newValidated || pur.failed) ? "DONE WITH NEW DEFECTS" : "DONE"} ${firstId} hand edits checked`];
   out.push(`  length: film ${before.durationFrames}f -> ${now.durationFrames}f (${signed(cost.frames)}f). ${cost.moved} events move, ${cost.phase} change bar phase, ${cost.kick.length} leave the kick${cost.kick.length ? `: ${cost.kick.slice(0, 3).join(", ")}` : ""}`);
   out.push(...addedLines(before, now));
+  // The plan's hashes cover display lists, not program code: after a program edit, what a program bakes into an image or draws in GL can change more frames.
+  if (pic) out.push(progs
+    ? `  picture: at least ${pic.count} of ${pic.total} frames change${pic.count ? `: ${rangesText(pic.ranges)}` : ""}. A program edit can change more: what a program bakes into an image or draws in GL is not in these hashes. ./movas look <a>..<b> shows any range.`
+    : `  picture: ${pic.count} of ${pic.total} frames change${pic.count ? `: ${rangesText(pic.ranges)}` : ""}.`);
   if (snd.line) out.push(snd.line);
   out.push(...bed.lines);
   out.push(`  checks: ${errorsOf(now).length} errors. ${newD.length} new defects, ${newW.length} new warnings, ${res.gone} gone.`);
@@ -1487,18 +1573,20 @@ const handReport = async (ctx: DoCtx, preview: boolean): Promise<number> => {
   const unc = uncheckedTexts(ctx, res.plan);
   out.push(`  not checked: ${notChecked(snd.lv)}. To see motion: ./movas look <a>..<b> puts 6 frames of a range on one sheet.`, ...blindRows(res.plan));
   { const l = uncheckedLine(unc); if (l) out.push(l); }
-  if (await programsChanged(ctx)) out.push("programs changed since the last save: run ./movas purity before you report done.");
+  out.push(...pur.lines);
   if (notes.length) out.push(`  note: ${notes.join("; ")}`);
   if (frame1) out.push(`  ${frame1}`);
   if (prev) out.push(...prev);
   // A clean DONE becomes the saved version, so the next do reports only the edits after it. With new defects or warnings
   // it does not: they would turn into known issues and stop being reported.
-  const savedId = await saveIfClean(ctx, `do: ${firstId}`, res.an, newD.length + newW.length, md?.newValidated);
+  const savedId = await saveIfClean(ctx, `do: ${firstId}`, res.an, newD.length + newW.length + (pur.failed ? 1 : 0), md?.newValidated);
+  await keepSavedPicture(ctx, savedId, res.plan);
   if (savedId) out.push(`  saved: ${savedId}. The next do compares with this version. ./movas undo goes back to the version before it.`);
   else out.push(`  undo: hand edits have no do undo. ./movas undo restores film/, film/programs included, from the last saved version.${newW.length && !newD.length ? " Not saved, since it has new warnings: ./movas save <msg> accepts them." : ""}`);
   const R = costSentences(cost);
   if (md?.newValidated) R.push(`${md.newValidated} new meaning-rule misses: ${md.lines[1]?.replace(/^NEW rule /, "") ?? ""}.`);
-  if (newD.length === 0 && newW.length === 0 && !md?.newValidated) R.push(unc.ids.length ? `Checks clean, but ${unc.ids.length} of ${unc.total} score texts are drawn inside images or programs and were not checked.` : "Checks clean.");
+  if (pur.failed) R.push("Purity failed: some frames draw differently on a fresh page, so a program carries state from one frame to the next.");
+  if (newD.length === 0 && newW.length === 0 && !md?.newValidated && !pur.failed) R.push(unc.ids.length ? `Checks clean, but ${unc.ids.length} of ${unc.total} score texts are drawn inside images or programs and were not checked.` : "Checks clean.");
   else {
     if (newW.length) R.push(`${newW.length} new warnings: ${newW[0]}.`);
     if (newD.length) R.push(`${newD.length} new defects: ${newD[0]}.`);
@@ -1507,7 +1595,7 @@ const handReport = async (ctx: DoCtx, preview: boolean): Promise<number> => {
   R.push(`${snd.lv ? "Sound other than mix clipping" : "Sound"} and motion other than steps and spikes not checked.`);
   out.push(`report (send it after you read the frame): ${reportText(R)}`);
   console.log(out.join("\n"));
-  return newD.length || md?.newValidated ? 1 : 0;
+  return newD.length || md?.newValidated || pur.failed ? 1 : 0;
 };
 
 const usage = (msg: string): number => {
@@ -1526,7 +1614,7 @@ const runDo = async (args: string[], ctx: DoCtx): Promise<number> => {
   await Deno.mkdir(`${ctx.HERE}/.movas`, { recursive: true });
   if (pos[0] === "undo") return undoLast(ctx);
   await ctx.ensureHistory();
-  if (pos.length === 0) return handReport(ctx, preview);
+  if (pos.length === 0) return handReport(ctx, preview, flags);
   let form: Exclude<Form, "hand">;
   let ref: string;
   let text = "";
@@ -1630,11 +1718,11 @@ const runDo = async (args: string[], ctx: DoCtx): Promise<number> => {
         ln[run.idx] = withKey(ln[run.idx], "digits", digits);
       }
       const finalText = await textEdit(run, text, line.verb, flags.has("--here"));
-      return await finish(run, "text", `"${finalText}"`, { preview, timeFitOn: true, panelOn: true, extraIds: [] });
+      return await finish(run, "text", `"${finalText}"`, { preview, flags, timeFitOn: true, panelOn: true, extraIds: [] });
     }
     if (form === "keys") {
       await keysEdit(run, pairs, flags.has("--here"));
-      return await finish(run, "keys", pairs.map(([k, v]) => `${k}=${TEXT_KEYS.includes(k) || /\s/.test(v) ? `"${v}"` : v}`).join(" "), { preview, timeFitOn: false, panelOn: true, extraIds: [] });
+      return await finish(run, "keys", pairs.map(([k, v]) => `${k}=${TEXT_KEYS.includes(k) || /\s/.test(v) ? `"${v}"` : v}`).join(" "), { preview, flags, timeFitOn: false, panelOn: true, extraIds: [] });
     }
     if (form === "hold") {
       const v = parseValue(holdArg);
@@ -1644,19 +1732,19 @@ const runDo = async (args: string[], ctx: DoCtx): Promise<number> => {
         console.log(`NOT DONE: nothing holds this line, ${stop.reason}.`);
         return 1;
       }
-      return await finish(run, "hold", `held ${holdArg} longer`, { preview, holdValue: holdArg, timeFitOn: false, panelOn: false, extraIds: run.followerId ? [`${run.scene}.${run.followerId}`] : [] });
+      return await finish(run, "hold", `held ${holdArg} longer`, { preview, flags, holdValue: holdArg, timeFitOn: false, panelOn: false, extraIds: run.followerId ? [`${run.scene}.${run.followerId}`] : [] });
     }
     if (form === "insert") {
       const afterId = run.lid;
       await insertEdit(run, text, digits);
-      return await finish(run, "insert", `added "${text}" as ${run.lid}`, { preview, timeFitOn: true, panelOn: true, extraIds: [`${run.scene}.${afterId}`, ...(run.followerId ? [`${run.scene}.${run.followerId}`] : [])] });
+      return await finish(run, "insert", `added "${text}" as ${run.lid}`, { preview, flags, timeFitOn: true, panelOn: true, extraIds: [`${run.scene}.${afterId}`, ...(run.followerId ? [`${run.scene}.${run.followerId}`] : [])] });
     }
     const err = await removeEdit(run);
     if (err) {
       console.log(`NOT DONE: ${err}`);
       return 1;
     }
-    return await finish(run, "remove", "removed", { preview, timeFitOn: false, panelOn: false, extraIds: [] });
+    return await finish(run, "remove", "removed", { preview, flags, timeFitOn: false, panelOn: false, extraIds: [] });
   } catch (e) {
     await run.tx.rollback();
     console.log(`NOT DONE: ${(e as Error).message ?? String(e)}`);

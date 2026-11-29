@@ -77,6 +77,8 @@ if (args.scenes) segments = args.scenes.split(",").map((id: string) => { const s
 if (args.range) { const [a, b] = args.range.split("-").map(Number); segments = [{ from: a, to: b }]; }
 const stills: number[] | null = args.stills ? args.stills.split(",").map(Number) : null;
 if (stills) segments = stills.map((f) => ({ from: f, to: f + 1 }));
+// A plan pass that also draws one frame after it (--planOnly --still=F --stillOut=dir): one browser launch for both.
+const STILL: number | null = "planOnly" in args && args.still !== undefined && !stills ? Number(args.still) : null;
 
 // Chunks start on scene starts plus multiples of 30, so a scene that only moves keeps its cached frames.
 const boundaries = new Set<number>([0, solved.durationFrames]);
@@ -336,11 +338,12 @@ const result = await new Promise<any>((resolve, reject) => {
         m.checks.deadKeys = unreadKeys(solved.film, m.kvReads ?? {}, m.kvEnum ?? [], compilerKeys());
         if (args.planOut) Deno.writeTextFileSync(args.planOut, JSON.stringify({ frames: m.frames, hashes: m.hashes, planMs: m.planMs }));
         if ("planOnly" in args && args.checksOut) Deno.writeTextFileSync(args.checksOut, JSON.stringify(m.checks));
-        if ("planOnly" in args) { console.log(JSON.stringify({ frames: m.frames.length, planMs: m.planMs })); traceOut("plan", { planMs: Math.round(m.planMs) }); try { shell.kill("SIGKILL"); } catch { /* gone */ } Deno.exit(0); }
+        if ("planOnly" in args && STILL === null) { console.log(JSON.stringify({ frames: m.frames.length, planMs: m.planMs })); traceOut("plan", { planMs: Math.round(m.planMs) }); try { shell.kill("SIGKILL"); } catch { /* gone */ } Deno.exit(0); }
         const byFrame = new Map<number, string>(m.frames.map((f: number, i: number) => [f, m.hashes[i]]));
         const need: any[] = [], all: any[] = [], seen = new Set<string>();
         (async () => {
-          if (stills) { for (const f of stills) need.push({ frames: [f] }); chunks = stills.map((f) => ({ id: `still${f}`, frames: [f], path: `${WORK}/stills/${f}.h264.mp4` })); await Deno.mkdir(`${WORK}/stills`, { recursive: true }); ws.send(JSON.stringify({ t: "need", chunks: need })); return; }
+          const shots = stills ?? (STILL !== null ? [STILL] : null);
+          if (shots) { for (const f of shots) need.push({ frames: [f] }); chunks = shots.map((f) => ({ id: `still${f}`, frames: [f], path: `${WORK}/stills/${f}.h264.mp4` })); await Deno.mkdir(`${WORK}/stills`, { recursive: true }); ws.send(JSON.stringify({ t: "need", chunks: need })); return; }
           for (let b = 0; b < bounds.length - 1; b++) {
             const frames: number[] = []; for (let f = bounds[b]; f < bounds[b + 1]; f++) if (byFrame.has(f)) frames.push(f);
             if (!frames.length) continue;
@@ -398,9 +401,9 @@ if (HASHONLY) {
   Deno.exit(0);
 }
 if (args.checksOut) await Deno.writeTextFile(args.checksOut, JSON.stringify(checks, null, 1));
-if (stills) {
-  const dir = args.out ?? `${WORK}/stills`; await Deno.mkdir(dir, { recursive: true });
-  for (const f of stills) await new Deno.Command("ffmpeg", { args: ["-v", "error", "-nostdin", "-y", "-i", `${WORK}/stills/${f}.h264.mp4`, "-frames:v", "1", `${dir}/${String(f).padStart(5, "0")}.png`] }).output();
+if (stills || STILL !== null) {
+  const dir = (STILL !== null ? args.stillOut : args.out) ?? `${WORK}/stills`; await Deno.mkdir(dir, { recursive: true });
+  for (const f of stills ?? [STILL!]) await new Deno.Command("ffmpeg", { args: ["-v", "error", "-nostdin", "-y", "-i", `${WORK}/stills/${f}.h264.mp4`, "-frames:v", "1", `${dir}/${String(f).padStart(5, "0")}.png`] }).output();
   console.log(JSON.stringify({ stills: dir, gl: report.gl?.renderer, ms: Math.round(performance.now() - t.start) }));
   traceOut("stills", { planMs: Math.round(report.planMs ?? 0) });
   Deno.exit(0);

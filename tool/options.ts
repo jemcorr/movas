@@ -12,6 +12,7 @@ export type OptionsCtx = {
   scoreAt: (ref: string) => Promise<string>;
   planFor: (film: string | null, tag: string, extra?: string[], quiet?: boolean) => Promise<any>;
   analyse: (s: Solved, c: any) => Analysis;
+  runDo?: (args: string[]) => Promise<number>; // the verb do, so a taken option gets its checks, program shift, frame and save
 };
 
 type Choice = {
@@ -221,6 +222,12 @@ export const options = async (args: string[], ctx: OptionsCtx): Promise<number> 
       if (!pick) {
         console.log(`no option ${take} for ${id}. The rows are ${top.map((_, i) => letter(i)).join(" ") || "none"}.`);
         return 1;
+      }
+      // A choice is keys on the line (a time is at=): the verb do applies them, with every step a verb edit gets.
+      const doArgs = pick.label.split(" ").filter(Boolean).map((p) => p.startsWith("@") ? `at=${p}` : p);
+      if (ctx.runDo && doArgs.length && doArgs.every((a) => /^[A-Za-z]+=/.test(a))) {
+        console.log(`took ${take}: ${pick.label} on ${id}, applied as ./movas do ${id} ${doArgs.join(" ")}`);
+        return await ctx.runDo([id, ...doArgs]);
       }
       Deno.writeTextFileSync(`${ctx.FILM}/${file}`, pick.text);
       console.log(`took ${take}: ${pick.label} on ${id}`);

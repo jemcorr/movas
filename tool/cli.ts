@@ -46,6 +46,8 @@ const save = async (msg: string, given?: { defects: Map<string, string>; warns: 
     ? { message: msg, defects: Object.fromEntries(now.defects), warnings: Object.fromEntries(now.warns), texts: Object.fromEntries([...now.rows].map(([k, r]) => [k, { text: r.text, sec: r.sec, px: r.px, clipped: r.clipped }])) }
     : { message: msg, defects: null, warnings: null, texts: null };
   writeKnown(known);
+  // A save outside do keeps the version's picture hashes too (do keeps its own): the next hand do compares frames with them.
+  if (!given) { const p = await planFor(null, "now", [], true); if (p?.picture) await Deno.writeTextFile(`${ROOT}/.movas/saved-picture.json`, JSON.stringify({ id, picture: p.picture })).catch(() => {}); }
   return id;
 };
 /** Checks a stored version's score out to a temp dir so that it can be compiled beside the working one. */
@@ -186,7 +188,9 @@ const keepMotion = (store: string, runs: any[]) => {
   } catch { /* the store never stops a plan */ }
 };
 /** One plan pass with no pixels. Returns null when it does not run, for example because the film has errors; quiet keeps the error text out. */
-const planFor = async (film: string | null, tag: string, extra: string[] = [], quiet = false): Promise<any | null> => {
+/** With `still`, the same browser draws that frame after the plan; the png path comes back as `stillPng` (absent on a
+ * plan-cache hit, when no browser runs). */
+const planFor = async (film: string | null, tag: string, extra: string[] = [], quiet = false, still?: { frame: number; dir: string }): Promise<any | null> => {
   const path = `${WORK}/checks-${PORT}-${tag}.json`;
   // A plan pass is a pure function of the film, the programs, the runtime, the compiler and the fonts. The same tree gives the same answer, with no shell.
   const key = await planKey(film, extra), kept = `${WORK}/plan-cache/${key}.json`;
@@ -195,7 +199,12 @@ const planFor = async (film: string | null, tag: string, extra: string[] = [], q
   // do and report read the scan pass of the same tree next (meaning rules): one pass writes both, saving a browser launch.
   const scan = (cmd === "do" || cmd === "report") ? `${WORK}/film-scan-${key}.jsonl` : null;
   if (scan) await Deno.remove(`${scan}.tmp`).catch(() => {}); // rows are appended: a killed pass's rows must not stay
-  const o = await render(["--planOnly", `--checksOut=${path}`, `--planOut=${path}.pic`, "--timeout=180", ...(film ? [`--film=${film}`] : []), ...extra, `--motionBase=${store}`, ...(scan ? [`--scanOut=${scan}.tmp`, "--motion"] : [])]);
+  // A stale png must not read as drawn; stale plan files must not read as a finished plan when the still draw fails.
+  if (still) { await Deno.mkdir(still.dir, { recursive: true }); for (const f of [`${still.dir}/${String(still.frame).padStart(5, "0")}.png`, path, `${path}.pic`]) await Deno.remove(f).catch(() => {}); }
+  const o = await render(["--planOnly", `--checksOut=${path}`, `--planOut=${path}.pic`, "--timeout=180", ...(film ? [`--film=${film}`] : []), ...extra, `--motionBase=${store}`, ...(scan ? [`--scanOut=${scan}.tmp`, "--motion"] : []), ...(still ? [`--still=${still.frame}`, `--stillOut=${still.dir}`] : [])]);
+  // The plan and its checks are written before the still is drawn: a still that fails after them leaves a good plan (do then draws the still on its own).
+  const planDone = () => { try { return Deno.statSync(path).isFile && Deno.statSync(`${path}.pic`).isFile; } catch { return false; } };
+  if (!o.success && still && planDone()) (o as any).success = true;
   if (scan) {
     if (o.success) { try { Deno.copyFileSync(path, `${WORK}/film-checks-${key}.json`); Deno.renameSync(`${scan}.tmp`, scan); } catch { /* the scan pass runs on its own */ } }
     else await Deno.remove(`${scan}.tmp`).catch(() => {});
@@ -217,7 +226,8 @@ const planFor = async (film: string | null, tag: string, extra: string[] = [], q
     } catch { /* the check that reads it is skipped */ }
     if (j.motion?.tracked) keepMotion(store, j.motion.runs);
     keepPlan(path, key);
-    return j;
+    const png = still ? `${still.dir}/${String(still.frame).padStart(5, "0")}.png` : null;
+    return png && (() => { try { return Deno.statSync(png).isFile; } catch { return false; } })() ? { ...j, stillPng: png } : j;
   } catch (e) {
     planWhy = `the plan result could not be read: ${(e as Error).message}`;
     return null;
@@ -448,7 +458,45 @@ const soundLevel = async (s: any, force = false): Promise<Level | null> => {
 /** The analysis of the working tree: what `report --full` prints, and what `save` records with the version. Null when the plan does not run. */
 const analysisNow = async () => { const c = await planFor(null, "now", [], true); if (!c) return null; const s = compile(); return analyse(s, c, await soundLevel(s)); };
 
-const sceneFile = (id: string) => [...Deno.readDirSync(FILM)].map((e) => e.name).find((n) => n.startsWith(`${id}-`));
+/** What do needs from the CLI. */
+const doCtx = () => ({ HERE: ROOT, TOOL: HERE, FILM, WORK, PUBLIC, PORT, render, planFor, planError: () => planWhy, analyse, soundLevel, compile, readDirection, readKnown, git, ensureHistory, pictureNow: () => planFor(null, "pic0", [], true), meaningDelta: () => meaningDeltaLines([]), save });
+
+// The bare brief's map: every score text by scene with its frame and source line, and the program lines that name its id in quotes.
+const filmMap = (s: any): string => {
+  const progs: { rel: string; lines: string[] }[] = [];
+  const walk = (dir: string) => {
+    let ents: Deno.DirEntry[];
+    try { ents = [...Deno.readDirSync(dir)]; } catch { return; }
+    for (const e of ents.sort((a, b) => a.name.localeCompare(b.name))) {
+      const p = `${dir}/${e.name}`;
+      if (e.isDirectory) walk(p);
+      else if (/\.(js|mjs)$/.test(e.name)) progs.push({ rel: p.slice(ROOT.length + 1), lines: Deno.readTextFileSync(p).split("\n") });
+    }
+  };
+  walk(`${FILM}/programs`);
+  const rel = (f: string) => f.startsWith(`${ROOT}/`) ? f.slice(ROOT.length + 1) : f;
+  const L: string[] = ["## Film map", "Score texts by scene: id, verb, first frame of its event, source line, text. `named in` lists program lines that quote the event's id: the program draws or moves it there."];
+  const cap = 160, all = s.texts.length;
+  let shown = 0;
+  for (const sc of s.scenes) {
+    const rows = s.texts.filter((t: any) => t.scene === sc.id);
+    if (shown >= cap) { L.push(`${sc.id} "${sc.title}" frames ${sc.startFrame}-${sc.endFrame - 1}: ${rows.length} texts, not listed`); continue; }
+    L.push(`${sc.id} "${sc.title}" frames ${sc.startFrame}-${sc.endFrame - 1}${sc.program ? `, program ${sc.program}` : ""}`);
+    for (const t of rows) {
+      if (shown++ >= cap) break;
+      const strip = (x: string) => x.startsWith(`${sc.id}.`) ? x.slice(sc.id.length + 1) : x;
+      const bare = strip(t.id), evBare = strip(t.at), ev = s.events[t.at];
+      const q = new RegExp(`["'\`]${evBare.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}["'\`]`);
+      const hits: string[] = [];
+      for (const p of progs) p.lines.forEach((ln, i) => { if (q.test(ln)) hits.push(`${p.rel}:${i + 1}`); });
+      const text = t.text.length > 70 ? `${t.text.slice(0, 67)}...` : t.text;
+      L.push(`  ${sc.id}.${bare} ${t.verb} f${ev?.frame ?? "?"} ${t.loc ? `${rel(t.loc.file)}:${t.loc.line}` : ""} "${text}"${hits.length ? `  named in ${hits.slice(0, 4).join(", ")}${hits.length > 4 ? ` +${hits.length - 4}` : ""}` : ""}`);
+    }
+  }
+  if (all > cap) L.push(`${cap} of ${all} texts listed. \`./movas brief <scene>\` prints a scene's file.`);
+  return L.join("\n");
+};
+const sceneFile = (id: string) => [...Deno.readDirSync(FILM)].map((e) => e.name).filter((n) => n === `${id}.movas` || (n.startsWith(`${id}-`) && n.endsWith(".movas"))).sort((a, b) => (a === `${id}.movas` ? -1 : b === `${id}.movas` ? 1 : a.localeCompare(b)))[0];
 // Helpers for changed, compare, rebuild and apply.
 const sha256File = async (p: string) => sha256Hex(await Deno.readFile(p));
 const archiveTo = async (ref: string, paths: string[], dir: string) => {
@@ -540,7 +588,7 @@ else if (cmd === "help") {
       L.push("A note that reverses one of these needs the director's confirmation. Say so in your report.");
       parts.push(L.join("\n"));
     }
-  } else parts.push(`Scenes: ${s.scenes.map((x: any) => `${x.id} "${x.title}" ${((x.endFrame - x.startFrame) / s.clock.fps).toFixed(1)}s`).join(", ")}`);
+  } else parts.push(`Scenes: ${s.scenes.map((x: any) => `${x.id} "${x.title}" ${((x.endFrame - x.startFrame) / s.clock.fps).toFixed(1)}s`).join(", ")}`, filmMap(s));
   console.log(parts.join("\n\n"));
 } else if (cmd === "check") {
   // Errors, then the warnings the last saved version does not have. --full prints every problem and the counts as before.
@@ -832,7 +880,8 @@ else if (cmd === "undo") {
 } else if (cmd === "do" && rest.includes("--why")) {
   // The choices for one line, each with its cost against the saved version, ranked. Nothing changes unless --take= picks one. The logic is in options.ts.
   const { options } = await import("./options.ts");
-  Deno.exit(await options(rest.filter((a) => a !== "--why"), { FILM, WORK, PUBLIC, hasSaved: async () => { await ensureHistory(); return (await git("rev-parse", "--verify", "--quiet", "HEAD")).ok; }, scoreAt, planFor, analyse }));
+  const { doCmd } = await import("./do.ts");
+  Deno.exit(await options(rest.filter((a) => a !== "--why"), { FILM, WORK, PUBLIC, hasSaved: async () => { await ensureHistory(); return (await git("rev-parse", "--verify", "--quiet", "HEAD")).ok; }, scoreAt, planFor, analyse, runDo: (a) => doCmd(a, doCtx()) }));
 } else if (cmd === "film") {
   // The film as text: outline, meaning facts, motion, sound, claims. No model. --file= names the encoded film, otherwise the last preview. --section=outline,flags,facts,motion,sound,ledger.
   const { buildReport, readScan } = await import("./film.ts");
@@ -883,5 +932,5 @@ else if (cmd === "undo") {
   console.error(`film report: ${text.length} characters, about ${Math.round(text.length / 3.5)} tokens by characters over 3.5.`);
 } else if (cmd === "do") {
   const { doCmd } = await import("./do.ts");
-  Deno.exit(await doCmd(rest, { HERE: ROOT, TOOL: HERE, FILM, WORK, PUBLIC, PORT, render, planFor, planError: () => planWhy, analyse, soundLevel, compile, readDirection, readKnown, git, ensureHistory, pictureNow: () => planFor(null, "pic0", [], true), meaningDelta: () => meaningDeltaLines([]), save }));
+  Deno.exit(await doCmd(rest, doCtx()));
 } else console.log("usage: movas version | brief [scene] | help [scene|programs|rules] | check [--full] | report | probe | timeline | at <q> | look <q>... | render | save <msg> | log | undo | diff <a> [b] | do <scene>.<id> [words|key=value|--why] | compare <ref> <event>... | rebuild <ref> <out> [--expect=sha256] | doctor [--freeze|--restore] | windows | film [--section=] [--file=] | leak | test-rules | test-ops");
