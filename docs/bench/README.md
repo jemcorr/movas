@@ -165,8 +165,8 @@ A reader with archive access can match every row with `git rev-parse <commit>:to
 
 ## Layout
 
-- `agents/`: the agent prompts of the lean study, one file per arm and task (`a-first-cut-*`, `note-*`, `tricky-a-*`, `tricky-note-*`), with `INDEX.md`.
+- `agents/`: the agent prompts of the lean study, one file per arm and task (`a-first-cut-*`, `note-*`, `tricky-a-*`, `tricky-note-*`).
 - `results/`: the raw numbers, tables, frame sheets and frame reads of each phase, and public copies of harness scripts (`results/harness/`, `results/phase7/harness/`, `results/phase8/harness/`).
 - `tricky-consistency/`: the scripts behind `tricky-consistency.md`, which rechecked the derived numbers of `film-tricky.md`.
 
-The full-harness plan that never ran, with its security audits of each tool (`audit/`) and its review diffs (`review/`), is kept only in the private archive.
+The full-harness plan that never ran (its brief, harness design, integration notes, build prompts and scripts), with its security audits of each tool and its review diffs, is kept only in the private archive.
