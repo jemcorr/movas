@@ -390,13 +390,16 @@ export async function install({ extra }) {
     return /key\.dead s02\.total from/.test(r1) ? "from= read by the program warns key.dead" : null;
   }],
   ["do.sync-literal", async () => {
-    // A retime of a line a program draws from a literal frame is refused with the program line; the score stays as it was.
-    const d = await filmOf("debt", "synclit", [SEED("literal")]), path = `${d}/film/s02-accounts.movas`;
+    // A retime of a line a program draws from a literal frame: the literal takes the score's shift, in the same do.
+    const d = await filmOf("debt", "synclit", [SEED("literal")]), path = `${d}/film/s02-accounts.movas`, prog = `${d}/film/programs/scenes/accounts.js`;
     for (const a of [["save"], ["do"]]) { const r = await movas(d, a); if (a[0] === "save" && !r.ok) return `save failed: ${r.text.slice(-300)}`; }
-    const before = await Deno.readTextFile(path);
+    const before = await Deno.readTextFile(path), progBefore = await Deno.readTextFile(prog);
     const r = await movas(d, ["do", "s02.noteA", "at=@statusB+1s"]);
-    if (r.ok || !/^NOT DONE: s02\.noteA moved to f\d+ in the score, but film\/programs\/scenes\/accounts\.js:\d+ draws it from f\d+ \(the literal 36 on that line\)/m.test(r.out)) return `want NOT DONE with the program line: ${r.text.slice(0, 400)}`;
-    if (await Deno.readTextFile(path) !== before) return "the score changed after NOT DONE";
+    if (!r.ok || !/^DONE s02\.noteA/m.test(r.out) || !/program: film\/programs\/scenes\/accounts\.js:\d+ drew the line from its own frame; its literal 36 is now 48/.test(r.out)) return `want DONE with the program literal moved: ${r.text.slice(0, 400)}`;
+    if (!(await Deno.readTextFile(prog)).includes("48") || (await Deno.readTextFile(prog)) === progBefore) return "the program literal did not change";
+    // do undo puts back the score and the program.
+    const u = await movas(d, ["do", "undo"]);
+    if (!u.ok || await Deno.readTextFile(path) !== before || await Deno.readTextFile(prog) !== progBefore) return `do undo did not restore both files: ${u.text.slice(0, 300)}`;
     // By hand, with the score alone: plain do names it as a new defect.
     await Deno.writeTextFile(path, before.replace("@statusB+0.5s", "@statusB+1s"));
     const h = await movas(d, ["do"]);

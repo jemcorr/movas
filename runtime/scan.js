@@ -17,7 +17,7 @@ export function scanFrame(list, comp, out = [], M = I3, op = 1, clips = [], scen
       const sc = o.scene ?? scene;
       if (f && (f.split || f.shift || f.blurX > 0.05)) out.push({ k: "F", sc, sp: f.split ?? f.shift ?? null, bx: f.blurX ?? 0 });
       scanFrame(o.children ?? [], comp, out, m, a, cl, sc, f?.brightness ? bright * Math.min(1, f.brightness) : bright, gblur + (f?.blur ?? 0) + (f?.blurX ?? 0));
-    } else if (o.op === "text") {
+    } else if (o.op === "text" || o.op === "words") {
       const text = String(o.text ?? (o.spans ?? []).map((s) => s.text ?? "").join(""));
       if (!text.trim()) continue;
       const w = comp.measure({ ...o, text }).width, ax = o.align === "center" ? w / 2 : o.align === "right" ? w : 0, x0 = o.x - ax, y0 = o.y - o.size * 0.76, b = box(m, x0, y0, x0 + w, o.y + o.size * 0.2);

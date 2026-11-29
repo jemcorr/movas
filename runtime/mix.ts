@@ -13,13 +13,15 @@ async function decode(file: string, cacheDir: string): Promise<Float32Array> {
   await Deno.mkdir(cacheDir, { recursive: true }); await Deno.writeFile(cached, raw);
   const copy = new Uint8Array(raw); return new Float32Array(copy.buffer, 0, copy.byteLength / 4);
 }
-export type MixOpts = { root: string; cache: string; music: any; sfxGain: number; duckFloor: number; release: number; capFrames: number; gains?: Record<string, number> };
+/** A media path: the public folder first, then the film's own folder (film/audio/mix.wav and the like). */
+export const at = (o: { root: string; alt?: string }, f: string) => { const p = `${o.root}/${f}`; if (!o.alt) return p; try { Deno.statSync(p); return p; } catch { const q = `${o.alt}/${f}`; try { Deno.statSync(q); return q; } catch { return p; } } };
+export type MixOpts = { root: string; alt?: string; cache: string; music: any; sfxGain: number; duckFloor: number; release: number; capFrames: number; gains?: Record<string, number> };
 /** Returns stems and their sum as interleaved float32 stereo. A changed row costs only its own addition. */
 export async function mix(solved: any, o: MixOpts) {
   const fps = solved.clock.fps ?? 30, spf = SR / fps, n = solved.durationFrames, L = Math.round(n * spf);
   const stems: Record<string, Float32Array> = { bed: new Float32Array(L * 2), impact: new Float32Array(L * 2), ui: new Float32Array(L * 2), synth: new Float32Array(L * 2), vo: new Float32Array(L * 2) };
   // Bed: one gain per frame. A film may have no music at all.
-  const bed = o.music ? await decode(`${o.root}/${o.music.file}`, o.cache) : new Float32Array(0);
+  const bed = o.music ? await decode(at(o, o.music.file), o.cache) : new Float32Array(0);
   const fin = Math.round((o.music?.fadein ?? 0) * fps), fout = Math.round((o.music?.fadeout ?? 0) * fps);
   const duck = new Float64Array(n); for (const h of solved.ducks) for (let f = Math.max(0, h - 1); f < Math.min(n, h + o.release * 5); f++) { const t = f - h; duck[f] = Math.max(duck[f], t < 1 ? 1 : Math.exp(-(t - 1) / o.release)); }
   for (const sp of solved.duckSpans ?? []) for (let f = Math.max(0, sp.from - 3); f < Math.min(n, sp.to + o.release); f++) duck[f] = 1;
@@ -35,8 +37,8 @@ export async function mix(solved: any, o: MixOpts) {
   const capS = Math.round(o.capFrames * spf);
   const clips = new Map<string, Float32Array>();
   for (const r of solved.sfx) {
-    let c = clips.get(r.file); if (!c) { c = await decode(`${o.root}/${r.file}`, o.cache); clips.set(r.file, c); }
-    const T = stems[r.cls] ?? stems.ui, s = Math.round(r.frame * spf), len = Math.min(r.cls === "vo" ? Infinity : capS, c.length / 2, L - s), g = r.vol * o.sfxGain * (o.gains?.[r.cls] ?? 1);
+    let c = clips.get(r.file); if (!c) { c = await decode(at(o, r.file), o.cache); clips.set(r.file, c); }
+    const T = stems[r.cls] ?? stems.ui, s = Math.max(0, Math.round(r.frame * spf) + (r.nudge ?? 0)), len = Math.min(r.cls === "vo" ? Infinity : capS, c.length / 2, L - s), g = r.vol * o.sfxGain * (o.gains?.[r.cls] ?? 1);
     for (let i = 0; i < len * 2; i++) T[s * 2 + i] += c[i] * g;
   }
   const sum = new Float32Array(L * 2); for (const k in stems) { const t = stems[k]; for (let i = 0; i < L * 2; i++) sum[i] += t[i]; }
@@ -55,9 +57,9 @@ export const levelOf = (sum: Float32Array, fps: number): Level => {
 /** What the sum reads, as a key: rows by frame, file, volume and class (not by line), the bed's ducks, the options, the files' sizes, this code. */
 export const mixKey = async (solved: any, o: MixOpts) => {
   const files = [...new Set([...solved.sfx.map((r: any) => r.file), o.music?.file].filter(Boolean))].sort();
-  const sized = await Promise.all(files.map(async (f) => `${f}:${(await Deno.stat(`${o.root}/${f}`)).size}`));
+  const sized = await Promise.all(files.map(async (f) => `${f}:${(await Deno.stat(at(o, f))).size}`));
   const code = await Deno.readFile(new URL(import.meta.url));
-  const j = JSON.stringify({ sfx: solved.sfx.map((r: any) => [r.frame, r.file, r.vol, r.cls]), ducks: solved.ducks, duckSpans: solved.duckSpans ?? [], clock: solved.clock, trim: solved.trimBeats, n: solved.durationFrames, o: { ...o, root: "", cache: "" }, sized });
+  const j = JSON.stringify({ sfx: solved.sfx.map((r: any) => [r.frame, r.file, r.vol, r.cls, ...(r.nudge ? [r.nudge] : [])]), ducks: solved.ducks, duckSpans: solved.duckSpans ?? [], clock: solved.clock, trim: solved.trimBeats, n: solved.durationFrames, o: { ...o, root: "", alt: "", cache: "" }, sized });
   const hex = async (b: BufferSource) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", b))].map((x) => x.toString(16).padStart(2, "0")).join("");
   return (await hex(new TextEncoder().encode(j + await hex(code)))).slice(0, 24);
 };

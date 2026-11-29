@@ -4,6 +4,81 @@ movas follows [Semantic Versioning](https://semver.org/). The version lives in `
 
 While the version is 0.x, a minor bump may break the score syntax, the CLI or the render output; a patch bump does not. From 1.0.0, a breaking change needs a major bump.
 
+## 0.3.5 (2026-11-28)
+
+Changed
+- A verb `do` that retimes a line a program draws from a frame literal of its own (`if (F >= 450)`) now gives that literal the same shift as the score (450 to 420) and re-checks, instead of refusing with "make the score edit by hand". It prints a `program:` line naming the file, line and values; `do undo` puts back both files. It does this only when every such line names one literal that occurs once on its line, and refuses as before otherwise.
+- `bed:` lines no longer keep a hand `do` from saving its version. A note that changes the bed on purpose left the next note's `do` reporting the previous note's changes as its own.
+- A `new:` line from `do` says when the same rule already stands as known issues elsewhere, how many, how many carry the same value, and which (`new: min.text s2.l_wall: largest 34.0 px, rule 48 (23 known min.text issues already stand, 6 with the same value: s2.l_piston, ...)`), so an element made like its siblings reads as that.
+
+## 0.3.4 (2026-11-28)
+
+Added
+- A hand `do` that changes a bed the film builds itself (a music file inside `film/`) compares it with the saved bed in 512-sample blocks, each moved as the score events around it moved, and prints a `bed:` line for each place where the sound is not there: a cue baked into the bed that stayed behind names its event, where it should be and where it is. Stretches between events that moved apart are not compared. Such a `do` is not saved until the lines are resolved or `./movas save` accepts them. A `do` that moves events while such a bed is unchanged says so.
+- A `do` refused for `*` or ` / ` markup on a text line prints the program lines that draw those ids, so the colour each is drawn in can be read there.
+- The brief says to prefer a file-edit tool to `sed` for hand edits, and how macOS `sed -i` differs.
+
+Changed
+- `do` is about 40% faster at idle (a verb edit of one line: 2.6 s to 1.5 s on the engine film). The plan pass also writes the scan the meaning rules read, so `do` and `report` launch the browser once for both, and the still `do` shows is drawn beside the checks instead of after them (after a panel fit, on a line in a panel, it still waits for the final tree). Every plan in the plan cache misses once, since the tool is part of its key.
+
+## 0.3.3 (2026-11-27)
+
+Added
+- `do` prints an `added:` line for each event the edit adds: its frame and time, and how far it lands after the event before it in its scene, in beats and seconds. A time written in frames by hand (`@start+330f`) where the note counted beats shows as the wrong beat count.
+
+## 0.3.2 (2026-11-27)
+
+Added
+- Text a program draws across the left or right edge of its 2D canvas prints a `page log: text:` warning with its alignment, anchor and span (at most 8, one per anchor). The compositor's own canvases are not audited, and text across the top or bottom edge is not warned, as scrolling text crosses those on purpose.
+- The first `globalCompositeOperation = "lighter"` on a program's 2D canvas prints a `page log: canvas:` note: canvas adds in 8 bits and clips at white, so a later blur or bloom reads clipped light.
+- `help gl` says where precision is lost (RGBA8 framebuffer and canvases) and how to keep values above 1 in a float target.
+- `sfx file @t nudge=385` (samples at 48 kHz) or `nudge=-2.5ms` starts a sound less than a frame from its score time, in the mix only, so a sample-exact cue no longer needs a hand-built premix.
+- `render` prints `progress:` lines on stderr as it goes: how many frames it will draw and how many chunks come from the cache, then the frames drawn every 10 s. They show when the output is redirected.
+- `purity` says up front that it takes a little longer than one full render, and how long the last run took.
+- A plain `do` says when `film/` is unchanged since the last saved version, so a hand edit that did not land (a failed `sed`) is not read as checked.
+
+## 0.3.1 (2026-11-27)
+
+Fixed
+- 0.3.0's coverage line ("K of M score texts are drawn by no text op") counted every score text as unchecked: it read the plan's texts from the wrong level and doubled the scene prefix of the ids. Films whose words are all in text ops got a false warning on every `do`.
+- A render whose browser exits or never loads the page fails at once with the browser's own error, instead of at the 600 s timeout. A port the browser refuses (Chromium's restricted list, such as 6000) falls back to a free port instead of hanging.
+- The local server refuses request paths with `..` segments.
+- `look start`, `look end` and `start+Nf` name the film's first and last frames, as `@start` does in the score.
+- A missing media file names the path that reaches it.
+- Every font file in the public `fonts/` folder loads as a face, with family, weight and style from its file name: fontsource names (`roboto-mono-latin-ext-400-italic.woff2`, family "Roboto Mono") or foundry names (`NotoSans-BoldItalic.otf`, family "Noto Sans", also declared as "NotoSans"). One file per face: the latin subset first, then woff2, woff, otf, ttf (`runtime/fonts.ts`). Before, the page loaded only Inter 600 and 800, so a text asking for 400 silently drew SemiBold. HTML bakes carry the same faces.
+
+Added
+- `{op:"words", id, text, x, y, size, align, weight, family}`: a program that draws words itself declares them, and every text check reads them as a text op. It draws nothing.
+- A program's `console.log`, `info` and `warn` print as `page log:` lines in `look`, `render` and `do`. A canvas font whose weight is not in `fonts/` prints a `page log: font:` warning.
+- `look --sheet <frames...>` puts any frames, events or scenes on one sheet, up to 24.
+- A failed render prints its message first and at most three stack lines.
+- Media paths may point into the film folder (`film/audio/mix.wav`) as well as the public folder; the public folder wins when both hold the file.
+
+## 0.3.0 (2026-11-27)
+
+Breaking for agents and scripts: a clean `do` now saves its version, `undo` walks back saved versions, `check` fails on missing media, and canvas text in programs is shaped differently.
+
+Added
+- A `do` (verb or hand form) that ends DONE with no new defects, warnings or validated meaning misses saves that version, so the next `do` reports only its own change. With new warnings it says so and leaves the save to `./movas save`. The first `do` on a film with no saved version saves it as the first version.
+- `check` fails (`media.missing`) on a music bed, sound, clip or asset file it cannot find under the public folder, instead of the render failing minutes later.
+- `do` and `report` say how many score texts no text op draws ("K of M score texts are drawn inside images or programs and were not checked") instead of "Checks clean".
+- `help gl` prints the GL program contract with a minimal program; `help programs` prints all of `programs.md`.
+- `drawTextLine` in `programs/lib.js` draws one line of text in a program's own canvas, shaped whole, with coloured spans.
+- `purity` remembers a PASS by a key over every input that can change a frame (film/, programs/, runtime/, the compiler in tool/, render.sh, and the public files', shell's and three.js's sizes and times) and prints it at once on a rerun with the same inputs (`--again` runs anyway). It prints the last run's duration before it starts.
+- `render --out=` takes a path relative to the current folder, anywhere in the film folder except `film/` and `.movas/`; the renderer still writes only to the work folder, and the CLI moves the file and its manifest from a temporary name, so the default output is not overwritten. `render` prints the written path.
+
+Changed
+- Every 2D canvas context on the page starts with `fontKerning = "normal"` (`runtime/canvas-defaults.js`). Blink's default shapes canvas text word by word, so kerning and contextual alternates were lost across spaces. Programs that drew canvas text without setting it draw slightly different glyph positions: on the benchmark film, 336 frames of the s07 wall (atlas text).
+- Text with colour spans is shaped as one line and coloured by clip, so kerning and alternates cross span boundaries.
+- `undo` goes back one saved version each call; the undone version's id is printed. With unsaved work it saves that work first (printing its id) and goes back to the last saved version.
+- `look` and frame queries accept a scene id (its middle frame for `look`, its start elsewhere); errors from the CLI print one line instead of a stack trace.
+
+Known limits
+- Canvas contexts made inside a worker keep the browser's text defaults. A glyph that crosses a colour-span boundary is split between the two colours.
+
+Fixed
+- The chunk-cache key covered only a program folder's top-level files. It now hashes every `.js` file under each program folder, the modules they import (relative, `/programs/` and `/runtime/` paths), the `scenes/` folders, `runtime/page.html`, `runtime/page.js` and `runtime/canvas-defaults.js`. A program edit in a subfolder or helper module no longer serves stale chunks to a master. Every cached chunk misses once.
+
 ## 0.2.2 (2026-11-25)
 
 Changed

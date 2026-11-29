@@ -5,7 +5,8 @@
 import { compilerKeys, loadFilm, solve } from "../tool/movas.ts";
 import { HashCache, unreadKeys } from "../tool/ops.ts";
 import { joinChunks } from "./concat.ts";
-import { type Level, mixKey, putLevel } from "./mix.ts";
+import { facesOf, fontCss } from "./fonts.ts";
+import { at, type Level, mixKey, putLevel } from "./mix.ts";
 
 const args = Object.fromEntries(Deno.args.filter((a) => a.startsWith("--")).map((a) => { const m = /^--([^=]+)(?:=(.*))?$/.exec(a)!; return [m[1], m[2] ?? "1"]; }));
 const HERE = new URL("..", import.meta.url).pathname.replace(/\/$/, "");
@@ -25,6 +26,7 @@ const preset = args.preset ?? (preview ? "veryfast" : "medium"), crf = args.crf 
 const FEEDQ = parseInt(args.feedq ?? "60"), inq: Promise<void>[] = [];
 // --hashonly draws and hashes raw frames (into --pixhash) with no encoder, cache write, concat or audio: purity's renders.
 const HASHONLY = "hashonly" in args;
+const PROGRESS = "progress" in args; // a "progress:" line on stderr at the start and every 10 s of drawing
 if (HASHONLY && !("pixhash" in args && "nocache" in args)) { console.error("--hashonly needs --pixhash and --nocache"); Deno.exit(2); }
 // --shuffle=<seed> draws the chunks in a seeded random order on one page, so each chunk follows a history the forward order
 // never gives it: purity's test for state that leaks across chunk starts. Only for --hashonly, whose hashes are by frame.
@@ -90,9 +92,15 @@ const early: { path: string; ws: WebSocket; msgs: MessageEvent[] }[] = [];
 const CSP = "default-src 'self' 'unsafe-inline' 'unsafe-eval' blob: data:; connect-src 'self' ws://127.0.0.1:*";
 // A program URL resolves to the film's own programs first, then to the tool's. The film's programs are always the root's: a temp copy of the score has no programs.
 const programFile = (p: string) => { const own = `${ROOT}/film${p}`; try { Deno.statSync(own); return own; } catch { return `${HERE}${p}`; } };
-const files = (p: string) => p.startsWith("/frames/") ? `${WORK}${p}` : p.startsWith("/runtime/") ? `${HERE}${p}` : p.startsWith("/programs/") ? programFile(p) : p.startsWith("/fonts/") || p.startsWith("/assets/") ? `${PUBLIC}${p.replace("/assets", "")}` : p.startsWith("/three/") ? (THREE ? `${THREE}${p.slice(6)}` : null) : null;
+const files = (p: string) => p.split("/").includes("..") ? null : p.startsWith("/frames/") ? `${WORK}${p}` : p.startsWith("/runtime/") ? `${HERE}${p}` : p.startsWith("/programs/") ? programFile(p) : p.startsWith("/fonts/") ? `${PUBLIC}${p}` : p.startsWith("/assets/") ? at({ root: PUBLIC, alt: ROOT }, p.slice(8)) : p.startsWith("/three/") ? (THREE ? `${THREE}${p.slice(6)}` : null) : null;
+let pageLoaded = false;
+// Every font file in the public fonts/ folder becomes a face, named from its file name (runtime/fonts.ts). A text that
+// asks for a weight the folder has draws that weight, not the nearest one the page happened to load.
+const FONTS = (() => { try { return facesOf([...Deno.readDirSync(`${PUBLIC}/fonts`)].filter((e) => e.isFile).map((e) => e.name)); } catch { return []; } })();
+const FONT_CSS = fontCss(FONTS);
 const handler = async (req: Request) => {
   const u = new URL(req.url);
+  if (u.pathname === "/") pageLoaded = true;
   if (u.pathname in sockets) {
     const { socket, response } = Deno.upgradeWebSocket(req, { idleTimeout: 0 });
     const handler = sockets[u.pathname];
@@ -100,6 +108,7 @@ const handler = async (req: Request) => {
     else { const e = { path: u.pathname, ws: socket, msgs: [] as MessageEvent[] }; socket.binaryType = "arraybuffer"; socket.onmessage = (m) => e.msgs.push(m); early.push(e); }
     return response;
   }
+  if (u.pathname === "/fonts.css") return new Response(FONT_CSS, { headers: { "content-type": "text/css", "cache-control": "no-store", "content-security-policy": CSP } });
   if (u.pathname === "/") return new Response(await Deno.readFile(`${HERE}/runtime/page.html`), { headers: { "content-type": "text/html", "content-security-policy": CSP } });
   const f = files(decodeURIComponent(u.pathname));
   if (!f && u.pathname.startsWith("/three/")) console.error("MOVAS_THREE is not set. Add MOVAS_THREE=<the three package folder> to .movasrc: a program imports three.");
@@ -109,7 +118,10 @@ const handler = async (req: Request) => {
 };
 // A port another render holds falls back to a free one: two films may render at once.
 let server: Deno.HttpServer<Deno.NetAddr>;
-try { server = Deno.serve({ port: PORT, hostname: "127.0.0.1", onListen() {} }, handler); } catch (e) {
+// Chromium refuses to load from these ports (net/base/port_util.cc, kRestrictedPorts), so a page there never starts.
+const UNSAFE = new Set([1, 7, 9, 11, 13, 15, 17, 19, 20, 21, 22, 23, 25, 37, 42, 43, 53, 69, 77, 79, 87, 95, 101, 102, 103, 104, 109, 110, 111, 113, 115, 117, 119, 123, 135, 137, 139, 143, 161, 179, 389, 427, 465, 512, 513, 514, 515, 526, 530, 531, 532, 540, 548, 554, 556, 563, 587, 601, 636, 989, 990, 993, 995, 1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061, 6000, 6566, 6665, 6666, 6667, 6668, 6669, 6679, 6697, 10080]);
+if (UNSAFE.has(PORT)) { server = Deno.serve({ port: 0, hostname: "127.0.0.1", onListen() {} }, handler); console.error(`port ${PORT} is one the browser refuses; serving on ${server.addr.port}. Set another MOVAS_PORT in .movasrc.`); }
+else try { server = Deno.serve({ port: PORT, hostname: "127.0.0.1", onListen() {} }, handler); } catch (e) {
   if (!(e instanceof Deno.errors.AddrInUse)) throw e;
   server = Deno.serve({ port: 0, hostname: "127.0.0.1", onListen() {} }, handler);
   console.error(`port ${PORT} is in use; serving on ${server.addr.port}`);
@@ -135,7 +147,13 @@ if (BOUND !== PORT) {
   }
 }
 await Deno.mkdir(profile, { recursive: true });
-const shell = new Deno.Command(SHELL, { args: ["--use-angle=metal", `--window-size=${format.w},${format.h}`, "--force-device-scale-factor=1", "--hide-scrollbars", "--no-first-run", "--disable-gpu-vsync", "--disable-accelerated-2d-canvas", "--disable-frame-rate-limit", "--disable-background-timer-throttling", "--disable-renderer-backgrounding", `--user-data-dir=${profile}`, "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1", `http://127.0.0.1:${BOUND}/`], stdout: "null", stderr: "null" }).spawn();
+const shell = new Deno.Command(SHELL, { args: ["--use-angle=metal", `--window-size=${format.w},${format.h}`, "--force-device-scale-factor=1", "--hide-scrollbars", "--no-first-run", "--disable-gpu-vsync", "--disable-accelerated-2d-canvas", "--disable-frame-rate-limit", "--disable-background-timer-throttling", "--disable-renderer-backgrounding", `--user-data-dir=${profile}`, "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1", `http://127.0.0.1:${BOUND}/`], stdout: "null", stderr: "piped" }).spawn();
+// The shell's last words, kept for a failure message; the pipe is always drained so the shell never blocks on it.
+let shellErr = "";
+(async () => { const d = new TextDecoder(); for await (const c of shell.stderr) shellErr = (shellErr + d.decode(c)).slice(-1500); })().catch(() => {});
+// A shell that exits or never loads the page fails the render now, with its reason, instead of at the 600 s timeout.
+shell.status.then((st) => { if (!pageLoaded) { console.error(`the browser exited (code ${st.code}) before it loaded the page. MOVAS_SHELL=${SHELL}\n${shellErr.trim()}`); Deno.exit(3); } });
+Deno.unrefTimer(setTimeout(() => { if (!pageLoaded) { console.error(`the browser did not load the page in 90 s (port ${BOUND}). MOVAS_SHELL=${SHELL}\n${shellErr.trim()}`); Deno.exit(3); } }, 90_000));
 
 // ---------- source hash: anything that can change pixels without changing a list ----------
 const sha = async (b: BufferSource) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", b))].map((x) => x.toString(16).padStart(2, "0")).join("");
@@ -150,9 +168,9 @@ const startAudio = async () => {
   if (!hasAudio) return { ms: 0, hit: false, samples: 0, level: null };
   const a0 = performance.now();
   const f32 = `${WORK}/mix.f32`;
-  const mixOpts = { root: PUBLIC, cache: `${WORK}/clips`, music: film.music, sfxGain: parseFloat(args.sfxgain ?? String(film.sfxGain)), duckFloor: film.duck?.gain ?? 0.6, release: 8, capFrames: 90 };
-  const sized = await Promise.all([...new Set([...solved.sfx.map((r: any) => r.file), film.music?.file].filter(Boolean))].sort().map(async (f) => `${f}:${(await Deno.stat(`${PUBLIC}/${f}`)).size}`));
-  const audioKey = (await sha(new TextEncoder().encode(JSON.stringify({ sfx: solved.sfx, ducks: solved.ducks, duckSpans: solved.duckSpans ?? [], clock: solved.clock, trim: solved.trimBeats, n: solved.durationFrames, o: { ...mixOpts, root: "", cache: "" }, preview, sized, mix: await sha(await Deno.readFile(`${HERE}/runtime/mix.ts`)) })))).slice(0, 24);
+  const mixOpts = { root: PUBLIC, alt: ROOT, cache: `${WORK}/clips`, music: film.music, sfxGain: parseFloat(args.sfxgain ?? String(film.sfxGain)), duckFloor: film.duck?.gain ?? 0.6, release: 8, capFrames: 90 };
+  const sized = await Promise.all([...new Set([...solved.sfx.map((r: any) => r.file), film.music?.file].filter(Boolean))].sort().map(async (f) => `${f}:${(await Deno.stat(at(mixOpts, f))).size}`));
+  const audioKey = (await sha(new TextEncoder().encode(JSON.stringify({ sfx: solved.sfx, ducks: solved.ducks, duckSpans: solved.duckSpans ?? [], clock: solved.clock, trim: solved.trimBeats, n: solved.durationFrames, o: { ...mixOpts, root: "", alt: "", cache: "" }, preview, sized, mix: await sha(await Deno.readFile(`${HERE}/runtime/mix.ts`)) })))).slice(0, 24);
   const keptAudio = `${WORK}/audio-cache/${audioKey}.m4a`;
   const samples = Math.round(solved.durationFrames * (48000 / (solved.clock.fps ?? 30)));
   // The float sum's level, kept by the mix's own key: `report` and `do` read it for the score that made it.
@@ -181,28 +199,56 @@ let audioTask: ReturnType<typeof startAudio> | null = null;
 const audioStart = () => { if (!audioTask) { audioTask = startAudio(); audioTask.catch(() => {}); } }; // awaited before the mux, which reports any failure
 // Lists hash what scene code decides. Only the compositor and GL programs can change pixels without changing a list.
 const hashFiles = async (files: string[]) => { let acc = ""; for (const f of files.sort()) acc += await sha(await Deno.readFile(f)); return (await sha(new TextEncoder().encode(acc))).slice(0, 16); };
-const runtimeKey = await hashFiles([`${HERE}/runtime/reelrt.js`, programFile("/programs/lib.js")]);
+const runtimeKey = await hashFiles([`${HERE}/runtime/reelrt.js`, `${HERE}/runtime/canvas-defaults.js`, `${HERE}/runtime/page.html`, `${HERE}/runtime/page.js`, `${HERE}/runtime/fonts.ts`, programFile("/programs/lib.js")]);
 // Both program roots. A folder in the film's own programs replaces one of the same name in the tool's. Names run in descending order on every file system: a frame that holds two GL programs hashes both, in this order.
 const PROGRAM_ROOTS = [`${HERE}/programs`, `${ROOT}/film/programs`];
 const dirsOf = async (root: string) => { const out: string[] = []; try { for await (const e of Deno.readDir(root)) if (e.isDirectory) out.push(e.name); } catch { /* a tree may have only one root */ } return out; };
+// A program's hash covers every .js file under its folder and every module those files import, transitively (relative
+// specifiers and /programs/ paths; bare and remote specifiers are not program code). Hashing only the folder's top-level
+// files missed helpers in subfolders and shared modules, so an edit there changed pixels under an unchanged key.
+const jsUnder = async (dir: string): Promise<string[]> => {
+  const out: string[] = [];
+  try { for await (const e of Deno.readDir(dir)) { const p = `${dir}/${e.name}`; if (e.isDirectory) out.push(...await jsUnder(p)); else if (e.name.endsWith(".js")) out.push(p); } } catch { /* absent */ }
+  return out;
+};
+const IMPORT_RE = /\b(?:import|export)\s[^;]*?\bfrom\s*["']([^"']+)["']|\bimport\s*\(\s*["']([^"']+)["']\s*\)|\bimport\s*["']([^"']+)["']/g;
+const resolveImport = (spec: string, from: string): string | null => {
+  if (spec.startsWith("./") || spec.startsWith("../")) { const u = new URL(spec, `file://${from}`); return decodeURIComponent(u.pathname); }
+  if (spec.startsWith("/programs/")) return programFile(spec);
+  if (spec.startsWith("/runtime/")) return `${HERE}${spec}`;
+  return null;
+};
+const withImports = async (start: string[]) => {
+  const seen = new Set<string>(), todo = [...start];
+  while (todo.length) {
+    const f = todo.pop()!; if (seen.has(f)) continue;
+    let src: string; try { src = await Deno.readTextFile(f); } catch { continue; }
+    seen.add(f);
+    for (const m of src.matchAll(IMPORT_RE)) { const r = resolveImport(m[1] ?? m[2] ?? m[3], f); if (r && !seen.has(r)) todo.push(r); }
+  }
+  return [...seen];
+};
 const programHash: Record<string, string> = {};
 for (const root of PROGRAM_ROOTS) for (const name of (await dirsOf(root)).sort().reverse()) {
   if (name === "scenes" || name === "formats") continue;
-  const fl: string[] = []; for await (const g of Deno.readDir(`${root}/${name}`)) if (g.name.endsWith(".js")) fl.push(`${root}/${name}/${g.name}`);
+  const fl = await withImports(await jsUnder(`${root}/${name}`));
   if (fl.length) programHash[name] = await hashFiles(fl);
 }
+// Scene modules can draw pixels themselves (a GL context of their own, canvases baked into images), not only emit display
+// lists, so their code and everything it imports joins every chunk's key. An edit to scene code redraws the whole film.
+const sceneKey = await hashFiles(await withImports((await Promise.all(PROGRAM_ROOTS.map((r) => jsUnder(`${r}/scenes`)))).flat()));
 const encKey = (await sha(new TextEncoder().encode(`${runtimeKey}|${formatId}|${scale}|${preset}|${crf}|${CHUNK}|${film.fps}|${threads}`))).slice(0, 16);
 const cacheDir = `${WORK}/cache/${formatId}-${scale}-${preset}-${crf}`; await Deno.mkdir(cacheDir, { recursive: true });
 // Cache key completeness: the page's fonts and every clip, image and model the score names join the chunk key by content
 // hash. A warm hash cache costs one stat per file. The GL renderer joins the key at plan time, once the page reports it.
 const hc = new HashCache(`${WORK}/sha-cache.json`);
 const contentOf = async (p: string) => { try { return await hc.of(p); } catch { return `missing:${p}`; } };
-const fontUrls = [...new Set([...(await Deno.readTextFile(`${HERE}/runtime/page.html`)).matchAll(/url\((\/fonts\/[^)]+)\)/g)].map((m) => m[1]))].sort();
+const fontUrls = FONTS.map((f) => f.url).sort();
 const fontKey = (await sha(new TextEncoder().encode((await Promise.all(fontUrls.map((u) => contentOf(`${PUBLIC}${u}`)))).join(",")))).slice(0, 16);
 const mediaFiles = [...new Set([...solved.media.filter((m: any) => m.verb === "clip").map((m: any) => m.file), ...film.assets.filter((a: any) => a.kv.file && a.kv.kind !== "music").map((a: any) => a.kv.file)])].sort() as string[];
-const mediaKey = (await sha(new TextEncoder().encode((await Promise.all(mediaFiles.map((f) => contentOf(`${PUBLIC}/${f}`)))).join(",")))).slice(0, 16);
+const mediaKey = (await sha(new TextEncoder().encode((await Promise.all(mediaFiles.map((f) => contentOf(at({ root: PUBLIC, alt: ROOT }, f))))).join(",")))).slice(0, 16);
 hc.save();
-const keyBase = (await sha(new TextEncoder().encode(`${encKey}|${fontKey}|${mediaKey}`))).slice(0, 16);
+const keyBase = (await sha(new TextEncoder().encode(`${encKey}|${fontKey}|${mediaKey}|${sceneKey}`))).slice(0, 16);
 
 // Every program directory with an install.js and every scene module joins the film unless --modules names a subset.
 const moduleSet = new Set<string>();
@@ -237,7 +283,7 @@ const result = await new Promise<any>((resolve, reject) => {
   let ctl: WebSocket | null = null; // the protocol socket: acks go back on it
   let chunks: { id: string; frames: number[]; path: string }[] = [], ci = 0, fi = 0;
   let cur: { child: Deno.ChildProcess; writer: WritableStreamDefaultWriter<Uint8Array>; tmp: string; path: string } | null = null;
-  const running: Promise<void>[] = []; let frameCount = 0; const pixHashes: Record<number, string> = {};
+  const running: Promise<void>[] = []; let frameCount = 0, lastTick = performance.now(); const pixHashes: Record<number, string> = {};
   const open = async () => {
     while (running.length >= maxEnc) await Promise.race(running);
     const c = chunks[ci], tmp = `${c.path}.tmp.mp4`, child = encoder(tmp), writer = child.stdin.getWriter();
@@ -260,6 +306,7 @@ const result = await new Promise<any>((resolve, reject) => {
       if ("pixhash" in args) pixHashes[chunks[ci].frames[fi]] = (await sha(buf)).slice(0, 16);
       if (!HASHONLY) { while (inq.length >= FEEDQ) await inq.shift(); const wp = cur!.writer.write(buf); wp.catch(reject); inq.push(wp); }
       frameCount++;
+      if (PROGRESS && performance.now() - lastTick >= 10_000) { lastTick = performance.now(); console.error(`progress: ${frameCount} of ${report.framesDrawn} frames drawn, ${((lastTick - t.start) / 1000).toFixed(0)} s`); }
       fi++; if (fi >= chunks[ci].frames.length) { if (!HASHONLY) close(); fi = 0; ci++; }
       ctl!.send('{"t":"ack"}');
     }).catch(reject);
@@ -277,9 +324,10 @@ const result = await new Promise<any>((resolve, reject) => {
       const m = JSON.parse(e.data);
       if (m.t === "hello") {
         lap("hello");
-        ws.send(JSON.stringify({ t: "job", solved, format, formatId, scale, segments, checks: !("nochecks" in args) && !stills, programHash, scan: !!args.scanOut, motion: motionOn, motionBase, window: parseInt(args.window ?? "12"), modules: args.modules !== undefined ? args.modules.split(",").filter(Boolean) : autoModules })); audioStart();
+        ws.send(JSON.stringify({ t: "job", solved, fonts: FONTS, format, formatId, scale, segments, checks: !("nochecks" in args) && !stills, programHash, scan: !!args.scanOut, motion: motionOn, motionBase, window: parseInt(args.window ?? "12"), modules: args.modules !== undefined ? args.modules.split(",").filter(Boolean) : autoModules })); audioStart();
       } else if (m.t === "gl") report.gl = m;
       else if (m.t === "blocked") blocked.push(m.msg);
+      else if (m.t === "log") console.log(`page log: ${m.msg}`);
       else if (m.t === "error") reject(new Error([m.msg, ...new Set(blocked)].join("\n")));
       else if (m.t === "scan") { for (const [f, items] of m.rows) Deno.writeTextFileSync(args.scanOut, JSON.stringify([f, items]) + "\n", { append: true }); }
       else if (m.t === "plan") {
@@ -315,6 +363,7 @@ const result = await new Promise<any>((resolve, reject) => {
             if (FIRSTS) { const i = need.findIndex((c) => c.frames[0] <= FIRSTS[GROUP] && FIRSTS[GROUP] <= c.frames[c.frames.length - 1]); if (i > 0) need.unshift(...need.splice(i, 1)); }
           }
           chunks = need; report.all = all;
+          if (PROGRESS) console.error(`progress: ${report.framesDrawn} of ${report.framesTotal} frames to draw, ${all.length - need.length} of ${all.length} chunks from the cache`);
           ws.send(JSON.stringify({ t: "need", chunks: need.map((c) => ({ frames: c.frames })) }));
         })().catch(reject);
       } else if (m.t === "done") {

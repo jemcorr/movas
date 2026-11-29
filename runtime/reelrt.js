@@ -169,20 +169,33 @@ export class Compositor {
   setCtx(x, o) { x.font = this.fontStr(o); x.letterSpacing = `${(o.tracking ?? 0) * o.size}px`; x.fontKerning = "normal"; x.textRendering = "geometricPrecision"; x.textAlign = "left"; x.textBaseline = "alphabetic"; }
   measure(o) {
     const k = `${o.weight}|${o.size}|${o.tracking}|${o.text}`; let m = this.measureCache.get(k); if (m) return m;
-    const x = this.bakeCanvas.getContext("2d"); this.setCtx(x, o); const r = x.measureText(o.text); m = { width: r.width }; this.measureCache.set(k, m); return m;
+    const x = this.bakeCanvas.getContext("2d"); globalThis.__movasOwnCtx?.add(x); this.setCtx(x, o); const r = x.measureText(o.text); m = { width: r.width }; this.measureCache.set(k, m); return m;
   }
   /** Bakes one text run (spans keep their color) once, at 2x, with mips. A shadow is a second, blurred texture. */
   bakeText(o) {
     const key = JSON.stringify([o.text, o.spans, o.weight, o.size, o.tracking, o.color, o.family]);
     let e = this.textCache.get(key); if (e) return e;
-    const gl = this.gl, k = 2, c = document.createElement("canvas"), x = c.getContext("2d", { willReadFrequently: true });
+    const gl = this.gl, k = 2, c = document.createElement("canvas"), x = c.getContext("2d", { willReadFrequently: true }); globalThis.__movasOwnCtx?.add(x);
     this.setCtx(x, o);
+    // The line is shaped once, whole: drawing each colour span on its own would shape it alone and lose kerning,
+    // ligatures and contextual alternates across span boundaries. Each span's colour is the whole line clipped to
+    // the span's pen range (the shaped width of the text before it and through it).
     const parts = o.spans ?? [{ text: o.text, color: o.color }];
-    const widths = parts.map((p) => x.measureText(p.text).width);
-    const w = widths.reduce((a, b) => a + b, 0), asc = o.size * 1.05, desc = o.size * 0.35, pad = Math.ceil(o.size * 0.25);
+    const full = parts.map((p) => p.text).join("");
+    const w = x.measureText(full).width, asc = o.size * 1.05, desc = o.size * 0.35, pad = Math.ceil(o.size * 0.25);
     c.width = Math.ceil((w + pad * 2) * k); c.height = Math.ceil((asc + desc + pad * 2) * k);
     this.setCtx(x, o); x.setTransform(k, 0, 0, k, 0, 0);
-    let cx = pad; parts.forEach((p, i) => { x.fillStyle = p.color; x.fillText(p.text, cx, pad + asc); cx += widths[i]; });
+    if (parts.length === 1) { x.fillStyle = parts[0].color; x.fillText(full, pad, pad + asc); }
+    else {
+      let before = "";
+      parts.forEach((p, i) => {
+        const x0 = i === 0 ? 0 : pad + x.measureText(before).width;
+        before += p.text;
+        const x1 = i === parts.length - 1 ? c.width / k : pad + x.measureText(before).width;
+        x.save(); x.beginPath(); x.rect(x0, 0, x1 - x0, c.height / k); x.clip();
+        x.fillStyle = p.color; x.fillText(full, pad, pad + asc); x.restore();
+      });
+    }
     const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); this.curTex0 = null;
     this.upload(c); gl.generateMipmap(gl.TEXTURE_2D);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
@@ -203,7 +216,7 @@ export class Compositor {
   }
   bakeShadow(o, e, blur) {
     let s = e.shadows.get(blur); if (s) return s;
-    const gl = this.gl, c = document.createElement("canvas"), x = c.getContext("2d", { willReadFrequently: true }), pad = Math.ceil(blur * 1.5) + e.pad;
+    const gl = this.gl, c = document.createElement("canvas"), x = c.getContext("2d", { willReadFrequently: true }), _own = globalThis.__movasOwnCtx?.add(x), pad = Math.ceil(blur * 1.5) + e.pad;
     c.width = Math.ceil(e.w + pad * 2); c.height = Math.ceil(e.th + pad * 2 - e.pad * 2);
     this.setCtx(x, o); x.filter = `blur(${blur / 2}px)`; x.fillStyle = "#000";
     x.fillText(o.text, pad, pad + e.asc);
@@ -318,6 +331,7 @@ export class Compositor {
         this.release(tmp); for (const t of extra) this.release(t);
         return;
       }
+      case "words": return; // drawn by a program; only the checks read it
       default: throw new Error(`unknown op ${o.op}`);
     }
   }
@@ -392,8 +406,9 @@ export class Compositor {
   }
   async htmlFontCss() {
     if (this.fontCss) return this.fontCss;
-    const face = async (w) => { const b = new Uint8Array(await (await fetch(`/fonts/inter-latin-${w}-normal.woff2`)).arrayBuffer()); let s = ""; for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192)); return `@font-face{font-family:Inter;font-weight:${w};src:url(data:font/woff2;base64,${btoa(s)}) format("woff2")}`; };
-    return (this.fontCss = (await Promise.all([600, 800].map(face))).join(""));
+    const mime = (u) => u.endsWith(".woff2") ? "font/woff2" : u.endsWith(".woff") ? "font/woff" : u.endsWith(".otf") ? "font/otf" : "font/ttf";
+    const face = async (f) => { const b = new Uint8Array(await (await fetch(f.url)).arrayBuffer()); let s = ""; for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192)); return [f.family, ...(f.aliases ?? [])].map((fam) => `@font-face{font-family:"${fam}";font-weight:${f.weight};font-style:${f.style};src:url(data:${mime(f.url)};base64,${btoa(s)})}`).join(""); };
+    return (this.fontCss = (await Promise.all((globalThis.__movasFonts ?? []).map(face))).join(""));
   }
   /** Bakes once per distinct HTML. foreignObject loads no outside file, so the fonts travel inside the SVG. */
   async htmlBake(o) {
@@ -529,7 +544,7 @@ export function flatten(list, comp, M = I3, op = 1, clips = [], out = [], scene 
         const bb = aabb(pts);
         out.push({ k: "text", id: r.id, text: r.text, box: bb, corners: pts, px, a: a * r.a, vis, scene, html: true, grp, anchor: [(bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2] });
       }
-    } else if (o.op === "text" && o.id && !o.decor) {
+    } else if ((o.op === "text" || o.op === "words") && o.id && !o.decor) {
       const w = comp.measure(o).width, ax = o.align === "center" ? w / 2 : o.align === "right" ? w : 0;
       const x0 = o.x - ax, x1 = x0 + w, y0 = o.y - o.size * 0.76, y1 = o.y + o.size * 0.2;
       const corners = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];

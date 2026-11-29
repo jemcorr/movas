@@ -155,3 +155,28 @@ export function clipOp(v, name, f, W, H) {
   const scale = Math.min(W / m.w, H / m.h), w = k.w ? parseFloat(k.w) : m.w * scale, h = k.h ? parseFloat(k.h) : m.h * scale;
   return { op: "image", src: `${m.framesUrl}/${String(n).padStart(5, "0")}.jpg`, x: k.x ? parseFloat(k.x) : (W - w) / 2, y: k.y ? parseFloat(k.y) : (H - h) / 2, w, h };
 }
+
+/** Draws one line of text on a 2D canvas the way the `text` op does: shaped whole (kerning and contextual alternates reach
+ *  across spaces and colour changes), Inter at `weight`, `size` px, `tracking` in em, baseline at `y`. `spans` colours
+ *  parts of the line ([{text, color}], joined they are the line); `align` is "left", "center" or "right" about `x`.
+ *  Returns the line's shaped width. For text inside an image or a GL program: the checks do not read it. */
+export function drawTextLine(ctx, { text, spans, color = INK, weight = 600, size, tracking = 0, family = "Inter", align = "left", x = 0, y = 0 }) {
+  const parts = spans ?? [{ text, color }];
+  const full = parts.map((p) => p.text).join("");
+  ctx.save();
+  ctx.font = `${weight} ${size}px ${family}`; ctx.letterSpacing = `${tracking * size}px`; ctx.fontKerning = "normal";
+  ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
+  const w = ctx.measureText(full).width, x0 = align === "center" ? x - w / 2 : align === "right" ? x - w : x;
+  if (parts.length === 1) { ctx.fillStyle = parts[0].color; ctx.fillText(full, x0, y); }
+  else {
+    let before = "";
+    parts.forEach((p, i) => {
+      const a = i === 0 ? -1e5 : x0 + ctx.measureText(before).width;
+      before += p.text;
+      const b = i === parts.length - 1 ? 1e5 : x0 + ctx.measureText(before).width;
+      ctx.save(); ctx.beginPath(); ctx.rect(a, -1e5, b - a, 2e5); ctx.clip(); ctx.fillStyle = p.color; ctx.fillText(full, x0, y); ctx.restore();
+    });
+  }
+  ctx.restore();
+  return w;
+}

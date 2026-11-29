@@ -10,6 +10,8 @@ const ws = new WebSocket(`ws://${location.host}/pipe`); ws.binaryType = "arraybu
 const unsent = [];
 const opened = new Promise((r) => (ws.onopen = () => { for (const s of unsent.splice(0)) ws.send(s); r(); }));
 const say = (o) => { const s = JSON.stringify(o); if (ws.readyState === WebSocket.OPEN) ws.send(s); else unsent.push(s); };
+// A program's console.log, info and warn reach the command's output as "page log:" lines: the first 200, 400 characters each.
+{ let n = 0; for (const k of ["log", "info", "warn"]) { const orig = console[k].bind(console); console[k] = (...a) => { orig(...a); if (n++ < 200) say({ t: "log", msg: a.map((x) => typeof x === "string" ? x : (() => { try { return JSON.stringify(x); } catch { return String(x); } })()).join(" ").slice(0, 400) }); }; } }
 // Pixels leave through a worker with a socket of its own (runtime/sender.js), in buffers it hands back once sent. This socket carries the rest.
 const sender = new Worker("/runtime/sender.js", { type: "module" });
 const spare = [];
@@ -79,7 +81,9 @@ for (const t of S.texts ?? []) if (t.kv) t.kv = watchKv(t.at, t.kv);
 for (const m of S.media ?? []) if (m.kv) m.kv = watchKv(m.id, m.kv);
 for (const k of Object.keys(S.kvOf ?? {})) S.kvOf[k] = watchKv(k, S.kvOf[k]);
 for (const [sid, ps] of Object.entries(S.panels ?? {})) for (const name of Object.keys(ps)) ps[name] = watchKv(`${sid}.${name}`, ps[name]);
-await Promise.all([document.fonts.load("600 50px Inter"), document.fonts.load("800 50px Inter")]);
+// Every face in the public fonts/ folder, loaded before the first frame (render.ts lists them; /fonts.css declares them).
+globalThis.__movasFonts = job.fonts ?? [];
+await Promise.all(globalThis.__movasFonts.map((f) => document.fonts.load(`${f.style} ${f.weight} 50px "${f.family}"`)));
 const fmt = { ...job.format, id: job.formatId };
 const canvas = document.getElementById("g"); canvas.width = fmt.w; canvas.height = fmt.h;
 const gl = canvas.getContext("webgl2", { antialias: false, alpha: false, depth: false, stencil: false, preserveDrawingBuffer: false, powerPreference: "high-performance" });
@@ -115,7 +119,7 @@ const textOps = (list, op = 1, scene = null, out = []) => {
     if (!o) continue;
     const a = op * (o.opacity ?? 1);
     if (o.op === "group") textOps(o.children ?? [], o.filter?.brightness ? a * Math.min(1, o.filter.brightness) : a, o.scene ?? scene, out);
-    else if (o.op === "text") out.push({ id: o.id ?? null, scene, decor: !!o.decor, text: String(o.text ?? (o.spans ?? []).map((s) => s.text ?? "").join("")), a });
+    else if (o.op === "text" || o.op === "words") out.push({ id: o.id ?? null, scene, decor: !!o.decor, text: String(o.text ?? (o.spans ?? []).map((s) => s.text ?? "").join("")), a });
     else if (o.op === "html") for (const r of comp.htmlMeasure(o)) if (r.vis > 0.05) out.push({ id: r.id, scene, decor: !!o.decor, text: r.text, a: a * r.a });
   }
   return out;

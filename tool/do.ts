@@ -3,6 +3,7 @@
 import { type Clock, impact, keysPhrase, loadFilm, parseLine, solve, type Solved, WORD_KEYS } from "./movas.ts";
 import { unchanged } from "./options.ts";
 import type { Level } from "../runtime/mix.ts";
+import { decodeMono, follow, followLines } from "./bed.ts";
 import {
   applyAccent, atOfRaw, costSentences, formatAt, hasMarkup, isCommentLine, nextId, parseAt, parseValue, plainText, rankSplits,
   accentSpan, migrateKnown, replaceRepeats, sentencePairs, type Shape, shapeOf, STOP_DEFAULT, TEXT_KEYS, textOfRaw, unquote, withAt, withKey, withText, wordsProof,
@@ -23,6 +24,7 @@ export type DoCtx = {
   git: (...a: string[]) => Promise<{ ok: boolean; out: string; err: string }>;
   ensureHistory: () => Promise<void>;
   pictureNow?: () => Promise<any | null>; // the plan of the tree as it stands, before an edit
+  save?: (msg: string, an?: { defects: Map<string, string>; warns: Map<string, string>; rows: Map<string, any> }) => Promise<string>; // saves the film as a version with its known issues; returns its id
 };
 
 // Same loops as options.ts (Family T, Family L). Kept as copies so options.ts changes only by export keywords.
@@ -156,6 +158,21 @@ const costOf = (before: Solved, s: Solved): Cost => {
   };
 };
 const signed = (n: number) => `${n >= 0 ? "+" : ""}${n}`;
+// Where each added event lands, against the event before it in its scene: a time written in frames by hand
+// (@start+330f) where the note counts beats is the usual slip, and the beat count makes it visible.
+const addedLines = (before: Solved, now: Solved): string[] => {
+  const ids = Object.keys(now.events).filter((id) => !before.events[id]);
+  const beat = now.clock.isBeat, fps = now.clock.fps;
+  return ids.slice(0, 5).map((id) => {
+    const e = now.events[id], scene = id.split(".")[0];
+    const prev = Object.values(now.events).filter((o) => o.id !== id && o.id.startsWith(`${scene}.`) && o.frame <= e.frame && !ids.includes(o.id))
+      .sort((x, y) => y.frame - x.frame || y.beat - x.beat)[0];
+    const at = `${id} at f${e.frame} (${(e.frame / fps).toFixed(2)} s)`;
+    if (!prev) return `  added: ${at}`;
+    const db = +(e.beat - prev.beat).toFixed(3), ds = ((e.frame - prev.frame) / fps).toFixed(2);
+    return `  added: ${at}, ${beat ? `${db} beats (${ds} s)` : `${ds} s`} after ${prev.id} at f${prev.frame}`;
+  });
+};
 const fmt = (x: number) => String(Number(x.toFixed(4)));
 /** A path for a reader: relative to the film folder, or to the install for the install's own files. Anything else stays absolute. */
 const rel = (ctx: DoCtx, p: string) => { for (const root of [ctx.HERE, ctx.TOOL ?? ctx.HERE]) if (p.startsWith(`${root}/`)) return p.slice(root.length + 1); return p; };
@@ -795,6 +812,18 @@ const commit = async (run: Run): Promise<void> => {
   }
 };
 
+/** A new issue's rule as it already stands elsewhere: the known issues of the same rule, so a new element made like the
+ * others (and flagged like them) reads as that, not as a fault of its own. Empty when the rule has no known issues. */
+const kinNote = (res: Check, key: string): string => {
+  const rule = key.split(" ")[0], fresh = new Set([...res.newD, ...res.newW]);
+  const all = new Map([...res.an.defects, ...res.an.warns]);
+  const kin = [...all.keys()].filter((k) => k !== key && !fresh.has(k) && k.split(" ")[0] === rule);
+  if (!kin.length) return "";
+  const tail = (k: string) => (all.get(k) ?? "").replace(/^[^:]*:\s*/, "");
+  const same = kin.filter((k) => tail(k) === tail(key));
+  const ids = [...same, ...kin.filter((k) => !same.includes(k))].map((k) => k.split(" ")[1]).filter(Boolean);
+  return ` (${kin.length} known ${rule} issue${kin.length > 1 ? "s" : ""} already stand${kin.length > 1 ? "" : "s"}${same.length ? `, ${same.length === kin.length ? "all" : same.length} with the same value` : ""}: ${ids.slice(0, 4).join(", ")}${ids.length > 4 ? ", ..." : ""})`;
+};
 const errorsOf = (s: Solved) => s.problems.filter((p) => p.level === "error");
 /** The mix before and after when the score diff adds, moves or re-volumes a sound row (a new volume is a new row). Else only the stored level. */
 const soundPair = async (ctx: DoCtx, before: Solved, now: Solved) => {
@@ -805,6 +834,18 @@ const soundPair = async (ctx: DoCtx, before: Solved, now: Solved) => {
   const line = rows && lv ? `  sound: peak ${db(was?.peakDb)} -> ${db(lv.peakDb)} dBFS; ${lv.clipRuns.length ? `clips ${lv.clipRuns.map(([a, b]) => `f${a}-${b}`).join(", ")}` : "no clips"}.` : null;
   return { lv, line };
 };
+/** Score texts no text op draws: a program drew them inside an image or a GL pass, or not at all, so no text check reads them. */
+const uncheckedTexts = (ctx: any, plan: any): { total: number; ids: string[] } => {
+  const texts = ctx.compile().texts as { id: string; scene: string }[];
+  const ck = plan?.checks ?? plan; // a checks file holds texts at its top level
+  const drawn = new Set<string>([...(ck?.texts ?? []), ...(ck?.drawn ?? [])].map((t: any) => t.id).filter(Boolean));
+  // Score text ids carry their scene already (s01.p); an id without it gets it.
+  const ids = texts.map((t) => t.id.startsWith(`${t.scene}.`) ? t.id : `${t.scene}.${t.id}`).filter((k) => !drawn.has(k) && ![...drawn].some((d) => d.startsWith(`${k}.`)));
+  return { total: texts.length, ids };
+};
+const uncheckedLine = (u: { total: number; ids: string[] }) => u.ids.length
+  ? `  text: ${u.ids.length} of ${u.total} score texts are drawn by no text op (inside an image or a program), so no text check reads them${u.ids.length < u.total ? `: ${u.ids.slice(0, 4).join(", ")}${u.ids.length > 4 ? ", ..." : ""}` : ""}. Draw them with a text op, or declare them with a words op ({op:"words", id, text, x, y, size}: ./movas help gl), or read their frames yourself.`
+  : null;
 const notChecked = (lv: Level | null) => (lv ? NOT_CHECKED.replace("sound", "sound other than mix clipping") : NOT_CHECKED);
 const NOT_CHECKED = "sound, motion other than steps and spikes, how it reads to a person";
 const MOTION_FIX = "  motion: a step is an element that jumps off its own smooth path in one frame; a spike leaves it for one frame. The fix is usually in the program the line names: ease the move over a few frames (a scroll eases its offset), keep a wrap or a reset off screen, or make the jump a cut.";
@@ -1056,24 +1097,59 @@ const readersOf = async (run: Run, id: string): Promise<string[]> => {
 
 /** For each new `sync.drawn` key: the id, its cue, where a program names it, and the old frame when that line holds it as a literal. */
 const syncRows = async (r: { ctx: DoCtx }, keys: string[], now: Solved) => {
-  const files = await programFiles(r), out: { say: string; local: string }[] = [];
+  const files = await programFiles(r), out: { id: string; local: string; at: string; file: string; line: number; lit: string; rel: boolean; say: string }[] = [];
   for (const k of keys.slice(0, 3)) {
     const [, id, off] = k.split(" "), cue = now.events[id]?.frame, dot = id.indexOf(".");
     if (cue === undefined) continue;
     const local = id.slice(dot + 1), drawn = cue + Number(off), start = now.scenes.find((x) => x.id === id.slice(0, dot))?.startFrame ?? 0;
-    let at = "", lit = "";
+    let at = "", lit = "", file = "", line = -1, rel = false;
     for (const f of files) {
       const lines = (await Deno.readTextFile(f)).split("\n");
       const i = lines.findIndex((l) => [local, id].some((n) => l.includes(`"${n}"`) || l.includes(`'${n}'`)));
       if (i < 0) continue;
-      at = `${shortPath(r, f)}:${i + 1}`;
+      at = `${shortPath(r, f)}:${i + 1}`; file = f; line = i;
       // The frame as the film counts it, or counted from the scene's start; a fade-in first shows a frame after its literal.
-      lit = [drawn, drawn - 1, drawn + 1].flatMap((n) => [n, n - start]).map(String).find((n) => new RegExp(`(^|[^\\w.])${n}(?![\\w.])`).test(lines[i])) ?? "";
+      const hit = [drawn, drawn - 1, drawn + 1].flatMap((n) => [{ n: String(n), rel: false }, { n: String(n - start), rel: true }]).find((c) => new RegExp(`(^|[^\\w.])${c.n}(?![\\w.])`).test(lines[i]));
+      lit = hit?.n ?? ""; rel = hit?.rel ?? false;
       break;
     }
-    out.push({ local, say: `${id} moved to f${cue} in the score, but ${at || "a program"} draws it from f${drawn}${lit ? ` (the literal ${lit} on that line)` : ""}` });
+    out.push({ id, local, at, file, line, lit, rel, say: `${id} moved to f${cue} in the score, but ${at || "a program"} draws it from f${drawn}${lit ? ` (the literal ${lit} on that line)` : ""}` });
   }
   return out;
+};
+/** A retime a program does not follow because it holds the line's frame as a literal: the literal takes the same shift.
+ * Only when every row names one literal that occurs once on its line; else null and the edit is refused as before. */
+const syncFix = async (run: Run, rows: Awaited<ReturnType<typeof syncRows>>, now: Solved, total: number): Promise<string[] | null> => {
+  // Only the film's own programs: do never writes the install's.
+  const own = `${run.ctx.HERE}/film/programs/`;
+  if (!rows.length || rows.length < total || rows.some((r) => !r.lit || !r.file.startsWith(own))) return null;
+  const startOf = (s: Solved, id: string) => s.scenes.find((x) => x.id === id.slice(0, id.indexOf(".")))?.startFrame ?? 0;
+  // Per file line: each literal by its position, all rewritten in one pass.
+  const byLine = new Map<string, { file: string; line: number; at: string; subs: Map<number, { from: string; to: string }> }>();
+  for (const r of rows) {
+    const was = run.before.events[r.id]?.frame, cue = now.events[r.id]?.frame;
+    if (was === undefined || cue === undefined) return null;
+    // A literal counted from the scene's start moves by the cue's shift less the start's.
+    const to = String(Number(r.lit) + (cue - was) - (r.rel ? startOf(now, r.id) - startOf(run.before, r.id) : 0));
+    const k = `${r.file}:${r.line}`, text = (await Deno.readTextFile(r.file)).split("\n")[r.line];
+    const re = new RegExp(`(^|[^\\w.])${r.lit}(?![\\w.])`, "g"), ms = [...text.matchAll(re)];
+    if (ms.length !== 1) return null;
+    const pos = ms[0].index! + ms[0][1].length;
+    const e = byLine.get(k) ?? { file: r.file, line: r.line, at: r.at, subs: new Map() };
+    const prev = e.subs.get(pos);
+    if (prev && prev.to !== to) return null; // one literal, two shifts
+    e.subs.set(pos, { from: r.lit, to }); byLine.set(k, e);
+  }
+  const said: string[] = [];
+  for (const e of byLine.values()) {
+    const lines = (await Deno.readTextFile(e.file)).split("\n");
+    let t = lines[e.line];
+    for (const [pos, x] of [...e.subs].sort((a, b) => b[0] - a[0])) t = t.slice(0, pos) + x.to + t.slice(pos + x.from.length);
+    lines[e.line] = t;
+    await run.tx.write(e.file, lines.join("\n"));
+    for (const x of e.subs.values()) said.push(`  program: ${e.at} drew the line from its own frame; its literal ${x.from} is now ${x.to}, the same shift as the score.`);
+  }
+  return said;
 };
 
 /** New `sync.drawn` keys by what the edit did. `refuse`: the line's cue moved and its first drawn frame did not, a program holds its own frame.
@@ -1100,6 +1176,10 @@ const programsChanged = async (ctx: DoCtx): Promise<boolean> => {
   const r = await ctx.git("status", "--porcelain", "--", "film/programs").catch(() => null);
   return r !== null && r.ok && r.out.trim() !== "";
 };
+
+/** Saves the film as the compare version when the run added no defect, warning or validated meaning miss. */
+const saveIfClean = async (ctx: DoCtx, msg: string, an: unknown, added: number, meaning?: number): Promise<string | null> =>
+  !added && !meaning && ctx.save ? await ctx.save(msg, an as never) : null;
 
 const finish = async (
   run: Run,
@@ -1149,12 +1229,19 @@ const finish = async (
       return 1;
     }
   }
+  // The still the report shows, drawn beside the checks (its own port) rather than after them. A refused edit drops it;
+  // a panel fit may change the tree again, so then it waits for the final tree.
+  const inPanel = o.panelOn && !!parseLine((await linesOf(run, run.path))[run.idx] ?? "", { file: run.path, line: run.idx + 1 })?.kv.in;
+  const early = inPanel ? null : ((f) => (f === undefined ? null : { f, p: frameRow(ctx, f).catch((e) => `frame: failed: ${String(e).slice(-200)}`) }))(frameOf(run, form, now0));
+  // A refused edit waits for the early still and removes it, so no frame of a rolled-back tree is left in look/ and no
+  // render outlives this process on the still's port.
+  const dropEarly = async () => { if (!early) return; await early.p; await Deno.remove(`${ctx.WORK}/look/${String(early.f).padStart(5, "0")}.png`).catch(() => {}); };
   const base = await baselineKeys(ctx);
   const snd = await soundPair(ctx, run.before, now0);
   let res = await checkNow(ctx, base, run.notes, snd.lv);
   if ("fail" in res) {
     await run.tx.rollback();
-    return planRefused(res);
+    { await dropEarly(); return planRefused(res); }
   }
   // Step 4: panel fit, then one more check on the real tree.
   if (o.panelOn && (await panelFit(run, base, res))) {
@@ -1162,7 +1249,7 @@ const finish = async (
     res = await checkNow(ctx, base, run.notes, snd.lv);
     if ("fail" in res) {
       await run.tx.rollback();
-      return planRefused(res);
+      { await dropEarly(); return planRefused(res); }
     }
   }
   // Step 5: the words are on screen, or the edit is refused.
@@ -1171,18 +1258,33 @@ const finish = async (
     await run.tx.rollback();
     console.log(`NOT DONE: ${words.refuse}`);
     console.log(`  Nothing was changed.${words.keep ? " To keep the old words in those places, add --here." : ""}`);
+    await dropEarly();
     return 1;
   }
   const now = ctx.compile();
   // A retime the picture does not follow: a program holds its own frame for the line. DONE would leave picture and sound apart.
   const sync = syncSplit(res.newD.filter((k) => k.startsWith("sync.drawn ")), run.before, now, base, picBefore), unsynced = sync.refuse;
   res.newD = res.newD.filter((k) => !sync.quiet.has(k));
+  let progFix: string[] = [];
   if (unsynced.length) {
     const rows = await syncRows(run, unsynced, now);
+    const fixed = await syncFix(run, rows, now, unsynced.length);
+    if (fixed) {
+      const again = await checkNow(ctx, base, run.notes, snd.lv);
+      const left = "fail" in again ? null : syncSplit(again.newD.filter((k) => k.startsWith("sync.drawn ")), run.before, now, base, picBefore);
+      if (!("fail" in again) && left && !left.refuse.length) {
+        res = again; res.newD = res.newD.filter((k) => !left.quiet.has(k)); progFix = fixed;
+      }
+    }
+  }
+  if (unsynced.length && !progFix.length) {
+    const rows = await syncRows(run, unsynced, now);
+    await dropEarly();
     await run.tx.rollback();
     console.log(`NOT DONE: ${rows[0]?.say ?? res.an.defects.get(unsynced[0])}.`);
     for (const r of rows.slice(1)) console.log(`  also: ${r.say}.`);
     console.log(`  Nothing was changed. Make the score edit by hand, read the time in the program with ${rows.map((r) => `v.ev("${r.local}")`).join(", ") || "v.ev"}, then run plain ./movas do.`);
+    await dropEarly();
     return 1;
   }
   // Step 6: an edit that changes no frame and no sound did nothing a viewer can see, whatever the score says.
@@ -1199,14 +1301,16 @@ const finish = async (
       const at = await readersOf(run, run.insertAfter);
       console.log(`  Nothing was changed. No program draws a line with the new id ${run.lid}: the scene's program draws the lines it names${at.length ? `, and it names ${run.insertAfter} at ${at.join(", ")}` : ""}.`);
       console.log(`  To add this line, add ${run.scene}.${run.lid} to the score and to that program by hand, then run plain ./movas do.`);
-      return 1;
+      await dropEarly();
+    return 1;
     }
     console.log("  Nothing was changed. A program draws this, so the note needs a program edit by an agent.");
+    await dropEarly();
     return 1;
   }
   const cost = costOf(run.before, now);
   const frame = frameOf(run, form, now);
-  const [frame1, prev] = await Promise.all([frame === undefined ? null : frameRow(ctx, frame), o.preview ? previewRows(ctx) : null]);
+  const [frame1, prev] = await Promise.all([frame === undefined ? null : early && early.f === frame && !progFix.length ? early.p : (progFix.length ? dropEarly() : Promise.resolve()).then(() => frameRow(ctx, frame)), o.preview ? previewRows(ctx) : null]);
   const dec = decisionsFor(ctx, [`${run.scene}.${run.lid}`, ...o.extraIds]);
   // Undo and the baseline for the next do.
   await run.tx.saveUndo();
@@ -1223,6 +1327,12 @@ const finish = async (
   if (run.hold) out.push(`  hold: ${run.hold.proof} (the note asked for ${fmt(run.hold.want)}f).`);
   const kick = cost.kick;
   out.push(`  length: film ${run.before.durationFrames}f -> ${now.durationFrames}f (${signed(cost.frames)}f). ${cost.moved} events move, ${cost.phase} change bar phase, ${kick.length} leave the kick${kick.length ? `: ${kick.slice(0, 3).join(", ")}` : ""}`);
+  out.push(...addedLines(run.before, now));
+  out.push(...progFix);
+  // A verb edits only the score, so the bed is the saved one unless it was changed by hand since the save.
+  { const rel = bedRel(ctx, now), moved = rel ? impact(run.before, now).moved.length : 0;
+    const st = moved ? await ctx.git("status", "--porcelain", "--", rel!).catch(() => null) : null;
+    if (st?.ok && !st.out.trim()) out.push(`  bed: ${rel} is unchanged while ${moved} events moved, so a sound baked into it stays at its old time. If it carries cues, rebuild it and run plain ./movas do.`); }
   if (run.alt) out.push(`  other fit: ${run.alt.cmd}  (${signed(run.alt.cost.frames)}f, ${run.alt.cost.moved} move, ${run.alt.cost.phase} change bar phase)`);
   if (run.panel) out.push(`  panel: ${run.panel}`);
   if (run.also.length) out.push(`  also changed: ${run.also.join(", ")}`);
@@ -1232,9 +1342,11 @@ const finish = async (
   out.push(`  checks: ${errorsOf(now).length} errors. ${newD.length} new defects, ${newW.length} new warnings, ${res.gone} gone.`);
   if (md) out.push(...md.lines.map((l) => `  ${l}`));
   const newMsgs = [...newD.map((k) => res.an.defects.get(k)!), ...newW.map((k) => res.an.warns.get(k)!)];
-  for (const m of newMsgs.slice(0, 3)) out.push(`  new: ${m}`);
+  [...newD, ...newW].slice(0, 3).forEach((k, i) => out.push(`  new: ${newMsgs[i]}${kinNote(res, k)}`));
   if (newD.some((k) => k.startsWith("motion."))) out.push(MOTION_FIX);
+  const unc = uncheckedTexts(ctx, res.plan);
   out.push(`  not checked: ${notChecked(snd.lv)}.`, ...blindRows(res.plan));
+  { const l = uncheckedLine(unc); if (l) out.push(l); }
   if (await programsChanged(ctx)) out.push("programs changed since the last save: run ./movas purity before you report done.");
   const current = (await linesOf(run, run.path))[run.idx];
   const plain = plainText(textOfRaw(current)?.text ?? "");
@@ -1243,6 +1355,8 @@ const finish = async (
   out.push(...dec.rows);
   if (frame1) out.push(`  ${frame1}`);
   if (prev) out.push(...prev);
+  const savedId = await saveIfClean(ctx, `do: ${run.scene}.${run.lid} ${what}`, res.an, newD.length + newW.length, md?.newValidated);
+  if (savedId) out.push(`  saved: ${savedId}. The next do compares with this version.`);
   out.push("  undo: ./movas do undo");
   // The report: short sentences, in the spec's order.
   const R: string[] = [];
@@ -1263,7 +1377,7 @@ const finish = async (
   if (run.also.length) R.push(`Also changed ${run.also.length} repeats.`);
   if (run.panel) R.push(`Panel ${run.panel}.`);
   if (md?.newValidated) R.push(`${md.newValidated} new meaning-rule misses: ${md.lines[1]?.replace(/^NEW rule /, "") ?? ""}.`);
-  if (newD.length === 0 && newW.length === 0 && !md?.newValidated) R.push("Checks clean.");
+  if (newD.length === 0 && newW.length === 0 && !md?.newValidated) R.push(unc.ids.length ? `Checks clean, but ${unc.ids.length} of ${unc.total} score texts are drawn inside images or programs and were not checked.` : "Checks clean.");
   else {
     if (newW.length) R.push(`${newW.length} new warnings: ${newW[0]}.`);
     if (newD.length) R.push(`${newD.length} new defects: ${newD[0]}.`);
@@ -1287,17 +1401,53 @@ const scoreAtRef = async (ctx: DoCtx, ref: string): Promise<string> => {
   return `${dir}/film`;
 };
 
+/** The bed as the film folder holds it, when the score's bed is a file inside film/ (a bed the film builds): its path
+ * relative to the film root, else null. A bed in the public folder is not versioned, so it has no saved copy. */
+const bedRel = (ctx: DoCtx, s: Solved): string | null => {
+  const f = s.film.music?.file; if (!f) return null;
+  const canon = (p: string) => { try { return Deno.realPathSync(p); } catch { return p; } };
+  const norm = (p: string) => p.split("/").reduce((a: string[], x) => (x === ".." ? a.slice(0, -1) : x && x !== "." ? [...a, x] : a), []).join("/");
+  const real = `/${norm(`${canon(ctx.PUBLIC)}/${f}`)}`, here = canon(ctx.HERE).replace(/\/+$/, "");
+  return real.startsWith(`${here}/film/`) ? real.slice(here.length + 1) : null;
+};
+/** The film-built bed against its saved copy (`saved`: its bytes, or null when the saved version had none). */
+const bedCheck = async (ctx: DoCtx, before: Solved, now: Solved, saved: Uint8Array | null): Promise<{ lines: string[]; misses: number }> => {
+  const rel = bedRel(ctx, now); if (!rel || bedRel(ctx, before) === null) return { lines: [], misses: 0 };
+  if (!saved) return { lines: [`  bed: ${rel} has no copy in the saved version, so it was not compared.`], misses: 0 };
+  const cur = await Deno.readFile(`${ctx.HERE}/${rel}`).catch(() => null); if (!cur) return { lines: [], misses: 0 };
+  let same = cur.length === saved.length; for (let i = 0; same && i < cur.length; i++) same = cur[i] === saved[i];
+  if (same) {
+    const moved = impact(before, now).moved.length;
+    return { lines: moved ? [`  bed: ${rel} is unchanged while ${moved} events moved, so a sound baked into it stays at its old time. If it carries cues, rebuild it and run ./movas do again.`] : [], misses: 0 };
+  }
+  const tmp = await Deno.makeTempFile({ dir: ctx.WORK, prefix: "bed-", suffix: rel.slice(rel.lastIndexOf(".")) });
+  try {
+    await Deno.writeFile(tmp, saved);
+    const [a, b] = await Promise.all([decodeMono(tmp), decodeMono(`${ctx.HERE}/${rel}`)]);
+    return followLines(follow(a, b, Object.values(before.events), Object.values(now.events), now.clock.fps), rel, now.clock.fps);
+  } catch (e) { return { lines: [`  bed: ${rel} changed, and it could not be compared with the saved bed: ${String((e as Error).message ?? e).split("\n")[0]}`], misses: 0 }; }
+  finally { await Deno.remove(tmp).catch(() => {}); }
+};
+
 /** The hand form: the working score against the saved version, with no edit. */
 const handReport = async (ctx: DoCtx, preview: boolean): Promise<number> => {
   const head = (await ctx.git("rev-parse", "--short=12", "--verify", "--quiet", "HEAD")).out.trim();
   if (!head) {
-    console.log("NOT DONE: there is no saved version to compare with. Run ./movas save first.");
-    return 1;
+    // No version to compare with yet: this tree becomes the first, and the next do compares with it.
+    if (!ctx.save) { console.log("NOT DONE: there is no saved version to compare with. Run ./movas save first."); return 1; }
+    const id = await ctx.save("first version");
+    console.log(`SAVED ${id} as the first version: there was none to compare with. Edit the film, then run ./movas do to check the edit.`);
+    return 0;
   }
+  // A hand edit that did not land (a failed sed, a write to the wrong file) would otherwise read as a clean DONE.
+  const st = await ctx.git("status", "--porcelain", "--", "film").catch(() => null);
+  if (st?.ok && !st.out.trim()) console.log(`film/ is unchanged since the last saved version ${head}: if you edited a file in film/, the edit did not land. Files outside film/ are not compared.`);
   const dir = await scoreAtRef(ctx, "HEAD");
-  let before: Solved;
+  let before: Solved, savedBed: Uint8Array | null = null;
   try {
     before = solve(loadFilm(dir), ctx.PUBLIC);
+    const rel = bedRel(ctx, before);
+    if (rel) savedBed = await Deno.readFile(`${dir.replace(/\/film$/, "")}/${rel}`).catch(() => null);
   } finally {
     await Deno.remove(dir.replace(/\/film$/, ""), { recursive: true }).catch(() => {});
   }
@@ -1306,16 +1456,18 @@ const handReport = async (ctx: DoCtx, preview: boolean): Promise<number> => {
   const i = impact(before, now);
   const base = await baselineKeys(ctx);
   const notes: string[] = [];
-  const snd = await soundPair(ctx, before, now);
+  // The still the report shows, drawn beside the checks on its own port.
+  const focus = i.textChanged[0]?.id ?? i.moved[0]?.id;
+  const focusFrame = focus === undefined ? undefined : now.events[focus]?.frame;
+  const still = focusFrame === undefined ? null : frameRow(ctx, Math.min(focusFrame + 20, now.durationFrames - 1)).catch((e) => `frame: failed: ${String(e).slice(-200)}`);
+  const [snd, bed] = await Promise.all([soundPair(ctx, before, now), bedCheck(ctx, before, now, savedBed)]);
   const res = await checkNow(ctx, base, notes, snd.lv);
-  if ("fail" in res) return planRefused(res);
+  if ("fail" in res) { await still; return planRefused(res); }
   // The same rule as an edit: a cue that moved without its picture is a sync row; a picture that followed it within a frame is not new.
   const sync = syncSplit(res.newD.filter((k) => k.startsWith("sync.drawn ")), before, now, base, null);
   res.newD = res.newD.filter((k) => !sync.quiet.has(k));
   const firstId = i.textChanged[0]?.id ?? i.moved[0]?.id ?? "hand";
-  const focus = i.textChanged[0]?.id ?? i.moved[0]?.id;
-  const focusFrame = focus === undefined ? undefined : now.events[focus]?.frame;
-  const [frame1, prev] = await Promise.all([focusFrame === undefined ? null : frameRow(ctx, Math.min(focusFrame + 20, now.durationFrames - 1)), preview ? previewRows(ctx) : null]);
+  const [frame1, prev] = await Promise.all([still, preview ? previewRows(ctx) : null]);
   await Deno.mkdir(`${ctx.HERE}/.movas`, { recursive: true });
   // A hand report writes nothing to the score, so it leaves the last do's undo as it was.
   await Deno.writeTextFile(`${ctx.HERE}/.movas/do-last.json`, JSON.stringify({ defects: [...res.an.defects.keys()], warnings: [...res.an.warns.keys()] }, null, 1));
@@ -1323,26 +1475,35 @@ const handReport = async (ctx: DoCtx, preview: boolean): Promise<number> => {
   const md = ctx.meaningDelta ? await ctx.meaningDelta() : null;
   const out: string[] = [`${(newD.length || md?.newValidated) ? "DONE WITH NEW DEFECTS" : "DONE"} ${firstId} hand edits checked`];
   out.push(`  length: film ${before.durationFrames}f -> ${now.durationFrames}f (${signed(cost.frames)}f). ${cost.moved} events move, ${cost.phase} change bar phase, ${cost.kick.length} leave the kick${cost.kick.length ? `: ${cost.kick.slice(0, 3).join(", ")}` : ""}`);
+  out.push(...addedLines(before, now));
   if (snd.line) out.push(snd.line);
+  out.push(...bed.lines);
   out.push(`  checks: ${errorsOf(now).length} errors. ${newD.length} new defects, ${newW.length} new warnings, ${res.gone} gone.`);
   if (md) out.push(...md.lines.map((l) => `  ${l}`));
   const newMsgs = [...newD.map((k) => res.an.defects.get(k)!), ...newW.map((k) => res.an.warns.get(k)!)];
-  for (const m of newMsgs.slice(0, 3)) out.push(`  new: ${m}`);
+  [...newD, ...newW].slice(0, 3).forEach((k, i) => out.push(`  new: ${newMsgs[i]}${kinNote(res, k)}`));
   if (newD.some((k) => k.startsWith("motion."))) out.push(MOTION_FIX);
   for (const r of await syncRows({ ctx }, sync.refuse, now)) out.push(`  sync: ${r.say}. Read the time with v.ev("${r.local}"), then run plain ./movas do.`);
+  const unc = uncheckedTexts(ctx, res.plan);
   out.push(`  not checked: ${notChecked(snd.lv)}. To see motion: ./movas look <a>..<b> puts 6 frames of a range on one sheet.`, ...blindRows(res.plan));
+  { const l = uncheckedLine(unc); if (l) out.push(l); }
   if (await programsChanged(ctx)) out.push("programs changed since the last save: run ./movas purity before you report done.");
   if (notes.length) out.push(`  note: ${notes.join("; ")}`);
   if (frame1) out.push(`  ${frame1}`);
   if (prev) out.push(...prev);
-  out.push("  undo: hand edits have no do undo. ./movas undo restores film/, film/programs included, from the last saved version.");
+  // A clean DONE becomes the saved version, so the next do reports only the edits after it. With new defects or warnings
+  // it does not: they would turn into known issues and stop being reported.
+  const savedId = await saveIfClean(ctx, `do: ${firstId}`, res.an, newD.length + newW.length, md?.newValidated);
+  if (savedId) out.push(`  saved: ${savedId}. The next do compares with this version. ./movas undo goes back to the version before it.`);
+  else out.push(`  undo: hand edits have no do undo. ./movas undo restores film/, film/programs included, from the last saved version.${newW.length && !newD.length ? " Not saved, since it has new warnings: ./movas save <msg> accepts them." : ""}`);
   const R = costSentences(cost);
   if (md?.newValidated) R.push(`${md.newValidated} new meaning-rule misses: ${md.lines[1]?.replace(/^NEW rule /, "") ?? ""}.`);
-  if (newD.length === 0 && newW.length === 0 && !md?.newValidated) R.push("Checks clean.");
+  if (newD.length === 0 && newW.length === 0 && !md?.newValidated) R.push(unc.ids.length ? `Checks clean, but ${unc.ids.length} of ${unc.total} score texts are drawn inside images or programs and were not checked.` : "Checks clean.");
   else {
     if (newW.length) R.push(`${newW.length} new warnings: ${newW[0]}.`);
     if (newD.length) R.push(`${newD.length} new defects: ${newD[0]}.`);
   }
+  if (bed.misses) R.push(`In ${bed.misses} place${bed.misses > 1 ? "s" : ""} the bed's sound is not where the score events around it moved.`);
   R.push(`${snd.lv ? "Sound other than mix clipping" : "Sound"} and motion other than steps and spikes not checked.`);
   out.push(`report (send it after you read the frame): ${reportText(R)}`);
   console.log(out.join("\n"));
@@ -1442,6 +1603,19 @@ const runDo = async (args: string[], ctx: DoCtx): Promise<number> => {
       next.forEach((l, i) => console.log(`  ./movas do ${r.scene}.${l.id} ${JSON.stringify(groups[i])}`));
     } else console.log(`Give plain words, or put each group on its own line by hand.`);
     console.log(`\`*\` is markup for punch and dock lines. On a ${line.verb} line the program draws it as typed; the accent comes from the program.`);
+    // Where the program draws each id, so the colour can be read there instead of searched for.
+    const ids = fits ? next.map((l) => l.id as string) : [line.id].filter(Boolean) as string[];
+    const where: string[] = [];
+    for (const f of await programFiles({ ctx })) {
+      const ls = (await Deno.readTextFile(f)).split("\n");
+      for (const id of ids) if (!where.some((w) => w.startsWith(`${r.scene}.${id} `))) {
+        const i = ls.findIndex((l) => l.includes(`"${id}"`) || l.includes(`'${id}'`) || l.includes(`"${r.scene}.${id}"`));
+        if (i >= 0) where.push(`${r.scene}.${id} ${shortPath({ ctx }, f)}:${i + 1}\t${ls[i].trim().slice(0, 160)}`);
+      }
+    }
+    const byLine = new Map<string, string[]>();
+    for (const w of where) { const k = w.indexOf(" "), id = w.slice(0, k), at = w.slice(k + 1); byLine.set(at, [...(byLine.get(at) ?? []), id]); }
+    if (byLine.size) { console.log("Where the program draws them (the colour is set there):"); for (const [at, ids] of byLine) console.log(`  ${ids.join(", ")}: ${at.replace("\t", "  ")}`); }
     return 1;
   }
   const run: Run = {

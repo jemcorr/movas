@@ -30,14 +30,16 @@ const ensureHistory = async () => {
 };
 // The history keeps the film. The tool has its own version control.
 const TRACKED = ["film"];
-const save = async (msg: string) => {
+const save = async (msg: string, given?: { defects: Map<string, string>; warns: Map<string, string>; rows: Map<string, any> }) => {
   await ensureHistory();
+  // A save from do (it passes its analysis) with nothing changed since the last version keeps that version.
+  if (given && !(await git("status", "--porcelain", "--", ...TRACKED)).out.trim()) { const h = (await git("rev-parse", "--short=12", "--verify", "--quiet", "HEAD")).out.trim(); if (h) return h; }
   await git("add", "-A", ...TRACKED);
   const r = await git("commit", "--quiet", "--allow-empty", "-m", msg);
   if (!r.ok) throw new Error(r.err);
   const id = (await git("rev-parse", "--short=12", "HEAD")).out.trim();
   // The analysis `report --full` runs, kept with this version. A film the plan pass refuses is saved with no known issues.
-  const now = await analysisNow();
+  const now = given ?? await analysisNow();
   const known = readKnown() ?? {};
   known.versions ??= {};
   known.versions[id] = now
@@ -56,12 +58,40 @@ const scoreAt = async (ref: string) => {
   return `${dir}/film`;
 };
 const compile = (dir = FILM) => solve(loadFilm(dir), PUBLIC);
+/** An error in what the user typed: printed as one line, with no stack. */
+class UserError extends Error {}
+const userFail = (err: unknown, ev: Event) => { if (err instanceof UserError) { ev.preventDefault(); console.error(err.message); Deno.exit(1); } };
+addEventListener("error", (e) => userFail((e as ErrorEvent).error, e));
+addEventListener("unhandledrejection", (e) => userFail((e as PromiseRejectionEvent).reason, e));
+const relPath = (from: string, to: string) => { const a = from.split("/").filter(Boolean), b = to.split("/").filter(Boolean); let i = 0; while (i < a.length && a[i] === b[i]) i++; return [...a.slice(i).map(() => ".."), ...b.slice(i)].join("/"); };
+/** A failed render's stderr with the message first: Deno stack lines past the third are dropped, then the head is kept. */
+const errText = (b: Uint8Array, n = 2000) => { let k = 0; return new TextDecoder().decode(b).split("\n").filter((l) => !/^\s+at /.test(l) || k++ < 3).join("\n").slice(0, n); };
+const pageLogs = (b: Uint8Array) => new TextDecoder().decode(b).split("\n").filter((l) => l.startsWith("page log: "));
 const resolveFrame = (s: any, q: string) => {
   if (/^\d+$/.test(q)) return parseInt(q);
   if (/^\d+:\d/.test(q)) return Math.round((parseInt(q) * 60 + parseFloat(q.split(":")[1])) * s.clock.fps);
   const m = /^(.+?)([+-]\d+)f$/.exec(q), id = m ? m[1] : q, e = s.events[id];
-  if (!e) throw new Error(`no event ${id}. Run ./movas help <scene> for the scene's event ids.`);
-  return e.frame + (m ? parseInt(m[2]) : 0);
+  // "start" and "end" name the film's first and last frames, as in the score's @start.
+  if (!e && (id === "start" || id === "end")) return Math.max(0, Math.min(s.durationFrames - 1, (id === "start" ? 0 : s.durationFrames - 1) + (m ? parseInt(m[2]) : 0)));
+  // A scene id stands for the scene's first frame.
+  const sc = e ? null : s.scenes.find((x: any) => x.id === id);
+  if (!e && !sc) throw new UserError(`no event or scene ${id}. Scenes: ${s.scenes.map((x: any) => x.id).join(", ")}. Run ./movas help <scene> for its event ids, or give a frame number.`);
+  return Math.max(0, (e ? e.frame : sc.startFrame) + (m ? parseInt(m[2]) : 0));
+};
+// Runs a command as Command.output() does, but passes its "progress:" stderr lines through as they come, so a render
+// whose output is redirected or watched shows that it is moving. The other stderr lines are kept for the caller.
+const live = async (cmd: Deno.Command): Promise<Deno.CommandOutput> => {
+  const child = cmd.spawn(), kept: Uint8Array[] = [], enc = new TextEncoder();
+  const out = new Response(child.stdout).arrayBuffer();
+  let rest = "";
+  for await (const part of child.stderr.pipeThrough(new TextDecoderStream())) {
+    const lines = (rest + part).split("\n"); rest = lines.pop()!;
+    for (const l of lines) { if (l.startsWith("progress: ")) console.error(l); else kept.push(enc.encode(l + "\n")); }
+  }
+  if (rest) kept.push(enc.encode(rest));
+  const st = await child.status, err = new Uint8Array(kept.reduce((a, b) => a + b.length, 0));
+  let o = 0; for (const b of kept) { err.set(b, o); o += b.length; }
+  return { ...st, stdout: new Uint8Array(await out), stderr: err } as Deno.CommandOutput;
 };
 // MOVAS_TRACE: stage times of a `do` for the profile. Unset, this does nothing.
 const TRACE = Deno.env.get("MOVAS_TRACE");
@@ -69,7 +99,8 @@ const stamp = (o: Record<string, unknown>) => { if (TRACE) { try { Deno.writeTex
 stamp({ step: "cli.start", ms: Math.round(performance.now()) });
 const render = async (args: string[]) => {
   const t0 = performance.now();
-  const o = await new Deno.Command(`${HERE}/render.sh`, { args: [`--port=${PORT}`, `--dbg=${DBG}`, `--work=${WORK}`, `--public=${PUBLIC}`, ...args], cwd: HERE, stdout: "piped", stderr: "piped" }).output();
+  const o = args.includes("--progress") ? await live(new Deno.Command(`${HERE}/render.sh`, { args: [`--port=${PORT}`, `--dbg=${DBG}`, `--work=${WORK}`, `--public=${PUBLIC}`, ...args], cwd: HERE, stdout: "piped", stderr: "piped" }))
+    : await new Deno.Command(`${HERE}/render.sh`, { args: [`--port=${PORT}`, `--dbg=${DBG}`, `--work=${WORK}`, `--public=${PUBLIC}`, ...args], cwd: HERE, stdout: "piped", stderr: "piped" }).output();
   stamp({ step: "render.cli", args: args.filter((a) => /planOnly|stills|preview|--film/.test(a)).map((a) => a.slice(0, 18)), ms: Math.round(performance.now() - t0), code: o.code });
   return o;
 };
@@ -161,7 +192,14 @@ const planFor = async (film: string | null, tag: string, extra: string[] = [], q
   const key = await planKey(film, extra), kept = `${WORK}/plan-cache/${key}.json`;
   try { const j = JSON.parse(Deno.readTextFileSync(kept)); stamp({ step: "plan.hit", tag }); return j; } catch { /* run it */ }
   const store = await motionStore();
-  const o = await render(["--planOnly", `--checksOut=${path}`, `--planOut=${path}.pic`, "--timeout=180", ...(film ? [`--film=${film}`] : []), ...extra, `--motionBase=${store}`]);
+  // do and report read the scan pass of the same tree next (meaning rules): one pass writes both, saving a browser launch.
+  const scan = (cmd === "do" || cmd === "report") ? `${WORK}/film-scan-${key}.jsonl` : null;
+  if (scan) await Deno.remove(`${scan}.tmp`).catch(() => {}); // rows are appended: a killed pass's rows must not stay
+  const o = await render(["--planOnly", `--checksOut=${path}`, `--planOut=${path}.pic`, "--timeout=180", ...(film ? [`--film=${film}`] : []), ...extra, `--motionBase=${store}`, ...(scan ? [`--scanOut=${scan}.tmp`, "--motion"] : [])]);
+  if (scan) {
+    if (o.success) { try { Deno.copyFileSync(path, `${WORK}/film-checks-${key}.json`); Deno.renameSync(`${scan}.tmp`, scan); } catch { /* the scan pass runs on its own */ } }
+    else await Deno.remove(`${scan}.tmp`).catch(() => {});
+  }
   if (!o.success) {
     const err = new TextDecoder().decode(o.stderr);
     planWhy = missingIdWhy(firstErrorLine(err), film ?? FILM) || `the renderer stopped with code ${o.code} and printed nothing`;
@@ -422,7 +460,7 @@ const archiveTo = async (ref: string, paths: string[], dir: string) => {
 const stills = async (film: string | null, frames: number[], out: string) => {
   await Deno.mkdir(out, { recursive: true });
   const o = await render([...(film ? [`--film=${film}`] : []), `--stills=${frames.join(",")}`, `--out=${out}`, "--timeout=120", "--nochecks"]);
-  if (!o.success) { console.error(new TextDecoder().decode(o.stderr).slice(-1500)); Deno.exit(1); }
+  if (!o.success) { for (const l of pageLogs(o.stdout)) console.log(l); console.error(errText(o.stderr)); Deno.exit(1); }
 };
 
 // A changed line's old words can repeat where nothing links them: another scene's chat, a wall's texture pool. Name those places, so a brief for one scene does not hide them.
@@ -461,9 +499,16 @@ else if (cmd === "help") {
   const open = s.problems.map((p: any) => `${p.level} ${p.code} ${p.msg}`);
   if (open.length) L.push("", "## Open problems", ...open);
   const id = rest[0];
+  if (id === "gl" || id === "programs") {
+    // The program contract alone: what install() gets, what a gl op calls, the state rules and a minimal program.
+    const doc = Deno.readTextFileSync(`${HERE}/tool/programs.md`);
+    const a = doc.indexOf("## GL programs"), b = doc.indexOf("Helpers in `programs/lib.js`", a);
+    console.log(id === "gl" && a >= 0 ? doc.slice(a, b > a ? b : undefined).trim() : doc.trim());
+    Deno.exit(0);
+  }
   if (id) {
     const f = sceneFile(id);
-    if (!f) throw new Error(`no scene ${id}`);
+    if (!f) throw new UserError(`no scene ${id}. Scenes: ${s.scenes.map((x: any) => x.id).join(", ")}. ./movas help gl prints the GL program contract.`);
     L.push("", `## film/${f}`, Deno.readTextFileSync(`${FILM}/${f}`).trim(), "", `## ${id}: derived times (frame, beat, position in bar)`);
     for (const e of Object.values<any>(s.events).filter((e) => e.id.startsWith(`${id}.`))) L.push(`${e.id} f${e.frame} b${e.beat} bar+${e.beatInBar}`);
     const fl = s.floors.filter((x: any) => x.id.startsWith(`${id}.`));
@@ -503,6 +548,15 @@ else if (cmd === "help") {
   const t0 = performance.now(), s = compile(), errs = s.problems.filter((p: any) => p.level === "error"), warns = s.problems.filter((p: any) => p.level !== "error");
   const { MeaningError, readMeaning } = await import("./rules.ts");
   try { readMeaning(FILM, `${HERE}/tool`); } catch (e) { if (!(e instanceof MeaningError)) throw e; errs.push({ level: "error", code: "meaning", msg: e.message }); }
+  // Every file the render will read from the public folder: a missing one fails here, not minutes into a render.
+  const mediaFiles = new Set<string>([
+    ...(s.film.music?.file ? [s.film.music.file] : []),
+    ...s.sfx.map((x: any) => x.file),
+    ...s.media.filter((m: any) => m.verb === "clip" && m.file).map((m: any) => m.file),
+    ...s.film.assets.filter((a: any) => a.kv?.file).map((a: any) => a.kv.file),
+  ].filter(Boolean));
+  if (PUBLIC) for (const f of [...mediaFiles].sort()) { try { await Deno.stat(`${PUBLIC}/${f}`); } catch { try { await Deno.stat(`${ROOT}/${f}`); continue; } catch { /* in neither folder */ } const rel = (() => { for (const d of [`${ROOT}/film`, PUBLIC]) { try { Deno.statSync(`${d}/${f}`); return relPath(ROOT, `${d}/${f}`); } catch { /* not there */ } } return null; })();
+      errs.push({ level: "error", code: "media.missing", msg: `${f} is not in the public folder (${PUBLIC}); the render would stop on it. Media paths are relative to that folder or to the film folder${rel ? `: this file is at ${rel}` : ""}.` }); } }
   const ms = (performance.now() - t0).toFixed(1);
   await ensureHistory();
   // Compared with the last saved version, so one command answers "is it valid" and "what did it do".
@@ -539,6 +593,9 @@ else if (cmd === "at") {
   // A bare event id shows the event landed: its reading floor when it has one, otherwise 20 frames in. A number or +Nf stays exact.
   const landed = (q: string) => {
     const e = s.events[q];
+    // A bare scene id shows the scene's middle frame.
+    const whole: any = e ? null : s.scenes.find((x: any) => x.id === q);
+    if (whole) return Math.floor((whole.startFrame + whole.endFrame - 1) / 2);
     if (!e || /^\d/.test(q)) return resolveFrame(s, q);
     const sc = s.scenes.find((x: any) => e.frame >= x.startFrame && e.frame < x.endFrame), f = s.events[`${q}.floor`]?.frame ?? e.frame + 20;
     return sc ? Math.min(f, sc.endFrame - 1) : f;
@@ -546,28 +603,37 @@ else if (cmd === "at") {
   const dir = `${WORK}/look`; await Deno.mkdir(dir, { recursive: true });
   // `a..b` puts evenly spaced frames of a range on one image, since one frame cannot show which way something moved.
   const range = rest.find((q) => q.includes(".."));
-  if (range) {
-    const [a, b] = range.split("..");
-    const fa = resolveFrame(s, a), fb = resolveFrame(s, b);
-    if (fb <= fa) { console.error(`${range}: the end must come after the start (frames ${fa} and ${fb}).`); Deno.exit(1); }
-    const n = Math.max(2, Math.min(12, parseInt(rest.find((q) => q.startsWith("--n="))?.slice(4) ?? "6") || 6));
-    const picks = [...new Set(Array.from({ length: n }, (_, i) => Math.round(fa + (i * (fb - fa)) / (n - 1))))];
+  // --sheet puts the frames it is given (numbers, events, scenes) on one image, in the order given, up to 24.
+  const sheetList = rest.includes("--sheet") ? rest.filter((q) => !q.startsWith("--")) : null;
+  if (sheetList && !sheetList.length) throw new UserError("look --sheet needs frames: ./movas look --sheet 60 120 s02.title");
+  if (range || sheetList) {
+    let picks: number[];
+    if (sheetList) picks = [...new Set(sheetList.flatMap((q) => q.split(",")).filter(Boolean).map(landed))].slice(0, 24);
+    else {
+      const [a, b] = range!.split("..");
+      const fa = resolveFrame(s, a), fb = resolveFrame(s, b);
+      if (fb <= fa) { console.error(`${range}: the end must come after the start (frames ${fa} and ${fb}).`); Deno.exit(1); }
+      const n = Math.max(2, Math.min(12, parseInt(rest.find((q) => q.startsWith("--n="))?.slice(4) ?? "6") || 6));
+      picks = [...new Set(Array.from({ length: n }, (_, i) => Math.round(fa + (i * (fb - fa)) / (n - 1))))];
+    }
     const o = await render([`--stills=${picks.join(",")}`, `--out=${dir}`, "--timeout=120", "--nochecks"]);
-    if (!o.success) { console.error(new TextDecoder().decode(o.stderr).slice(-1500)); Deno.exit(1); }
+    if (!o.success) { for (const l of pageLogs(o.stdout)) console.log(l); console.error(errText(o.stderr)); Deno.exit(1); }
     const tmp = await Deno.makeTempDir({ dir, prefix: "sheet-" });
     for (const [i, f] of picks.entries()) await Deno.copyFile(`${dir}/${String(f).padStart(5, "0")}.png`, `${tmp}/${String(i).padStart(2, "0")}.png`);
-    const fmt = s.film.formats[s.film.defaultFormat], cols = Math.min(3, picks.length), rows = Math.ceil(picks.length / cols);
-    const out = `${dir}/sheet-${picks[0]}-${picks[picks.length - 1]}.png`;
+    const fmt = s.film.formats[s.film.defaultFormat], cols = Math.min(picks.length > 9 ? 6 : 3, picks.length), rows = Math.ceil(picks.length / cols);
+    const out = `${dir}/sheet-${picks[0]}-${picks[picks.length - 1]}${sheetList ? `-${picks.length}` : ""}.png`;
     const ff = await new Deno.Command("ffmpeg", { args: ["-y", "-loglevel", "error", "-framerate", "1", "-i", `${tmp}/%02d.png`, "-vf", `scale=${fmt.w >= fmt.h ? 540 : 360}:-2,tile=${cols}x${rows}:padding=6:color=white`, "-frames:v", "1", "-update", "1", out], stdout: "piped", stderr: "piped" }).output();
     await Deno.remove(tmp, { recursive: true });
     if (!ff.success) { console.error(new TextDecoder().decode(ff.stderr).slice(-500)); Deno.exit(1); }
+    for (const l of pageLogs(o.stdout)) console.log(l);
     console.log(`Sheet of ${picks.length} frames, left to right, then top to bottom: ${picks.join(", ")}. Read the PNG to see it. For one at full size: ./movas look <frame number>`);
     console.log(out);
     Deno.exit(0);
   }
   const frames = rest.map(landed);
   const o = await render([`--stills=${frames.join(",")}`, `--out=${dir}`, "--timeout=120", "--nochecks"]);
-  if (!o.success) { console.error(new TextDecoder().decode(o.stderr).slice(-1500)); Deno.exit(1); }
+  if (!o.success) { for (const l of pageLogs(o.stdout)) console.log(l); console.error(errText(o.stderr)); Deno.exit(1); }
+  for (const l of pageLogs(o.stdout)) console.log(l);
   if (rest.some((q) => s.events[q] && !/^\d/.test(q))) console.log(`The frame shows the event landed. For its first frame: ./movas look <event>+0f`);
   for (const f of frames) console.log(`${dir}/${String(f).padStart(5, "0")}.png`);
 } else if (cmd === "render") {
@@ -575,10 +641,29 @@ else if (cmd === "at") {
   await ensureHistory();
   const head = (await git("rev-parse", "--short=12", "--verify", "--quiet", "HEAD")).out.trim();
   const dirtyFlag = (await git("status", "--porcelain", "--", ...TRACKED)).out.trim() ? "1" : "0";
-  const o = await render(["--timeout=600", `--shadow=${head}`, `--dirty=${dirtyFlag}`, ...rest]);
+  // --out may be relative to the folder the command runs in. It must sit inside the film folder or the work folder: those are the only places the tool may write.
+  const real = (p: string) => { try { return Deno.realPathSync(p); } catch { return p; } };
+  const abs = (p: string) => { const parts: string[] = []; for (const x of (p.startsWith("/") ? p : `${Deno.cwd()}/${p}`).split("/")) { if (x === "..") parts.pop(); else if (x && x !== ".") parts.push(x); } return "/" + parts.join("/"); };
+  const args = rest.map((a) => a.startsWith("--out=") ? `--out=${abs(a.slice(6))}` : a);
+  const outArg = args.find((a) => a.startsWith("--out="))?.slice(6);
+  const under = (p: string, d: string) => [abs(d), real(d)].some((x) => p.startsWith(x + "/"));
+  if (outArg && ![ROOT, WORK].some((d) => under(outArg, d))) throw new UserError(`--out=${outArg} is outside the film folder (${ROOT}) and the work folder (${WORK}); the tool writes only there. Give a path inside the film folder, such as --out=out/master.mp4.`);
+  if (outArg && !under(outArg, WORK) && [`${ROOT}/film`, `${ROOT}/.movas`].some((d) => under(outArg, d))) throw new UserError(`--out=${outArg} is inside film/ or .movas/, which hold the score and its history. Give a path elsewhere in the film folder, such as --out=out/master.mp4.`);
+  // The renderer writes only inside the work folder. A path in the film folder is rendered there, then copied with its manifest.
+  const inWork = !outArg || under(outArg, WORK);
+  const tmp = `${WORK}/out/.copy-${Date.now()}.mp4`;
+  const o = await render(["--timeout=600", "--progress", `--shadow=${head}`, `--dirty=${dirtyFlag}`, ...(inWork ? args : [...args.filter((a) => !a.startsWith("--out=")), `--out=${tmp}`])]);
   const out = new TextDecoder().decode(o.stdout);
   console.log(out.slice(-1800));
-  if (!o.success) { console.error(new TextDecoder().decode(o.stderr).slice(-1500)); Deno.exit(1); }
+  if (!o.success) { console.error(errText(o.stderr)); Deno.exit(1); }
+  const made = inWork ? outArg ?? `${WORK}/out/${rest.includes("--preview") ? "preview" : "master"}.mp4` : tmp;
+  if (!inWork) {
+    await Deno.mkdir(outArg!.replace(/\/[^/]*$/, ""), { recursive: true });
+    for (const [a, b] of [[made, outArg!], [`${made}.manifest.json`, `${outArg}.manifest.json`]]) {
+      try { await Deno.rename(a, b); } catch { await Deno.copyFile(a, b); await Deno.remove(a); }
+    }
+  }
+  console.log(`written: ${outArg ?? made}`);
 } else if (cmd === "report") {
   // What changed on screen since the last saved version, from a real plan pass with no pixels. --full prints every text.
   const full = rest.includes("--full"), flags = rest.filter((a) => a !== "--full");
@@ -681,7 +766,7 @@ else if (cmd === "at") {
   const t0 = performance.now();
   const o = await new Deno.Command(`${HERE}/render.sh`, { args: [`--port=${PORT}`, `--dbg=${DBG}`, `--work=${WORK}`, `--public=${PUBLIC}`, "--nocache", "--timeout=600", `--out=${outAbs}`, ...renderFlags], cwd: dir, stdout: "piped", stderr: "piped", env: { MOVAS_WORK: WORK, MOVAS_FILM: dir } }).output();
   const secs = (performance.now() - t0) / 1000;
-  if (!o.success) { console.error(new TextDecoder().decode(o.stderr).slice(-1500)); Deno.exit(1); }
+  if (!o.success) { for (const l of pageLogs(o.stdout)) console.log(l); console.error(errText(o.stderr)); Deno.exit(1); }
   const got = await sha256File(outAbs);
   console.log(`rebuilt ${commit.slice(0, 12)} in ${secs.toFixed(1)} s: ${outAbs} sha256 ${got}`);
   if (expect !== undefined) {
@@ -721,11 +806,22 @@ else if (cmd === "at") {
 else if (cmd === "log") { await ensureHistory(); console.log((await git("log", "--format=%h %cI %s", "-n", "20")).out.trim()); }
 else if (cmd === "undo") {
   await ensureHistory();
+  // With nothing unsaved (a clean do saves its version), undo goes back to the version before the last save.
+  if (!(await git("status", "--porcelain", "--", ...TRACKED)).out.trim()) {
+    const prev = (await git("rev-parse", "--short=12", "--verify", "--quiet", "HEAD~1")).out.trim();
+    if (!prev) { console.error("nothing to undo: the last saved version is the first one."); Deno.exit(1); }
+    const last = (await git("rev-parse", "--short=12", "HEAD")).out.trim();
+    const r = await git("reset", "--hard", prev);
+    if (!r.ok) throw new Error(r.err);
+    console.log(`film is back at ${prev}, the version before the last save, programs included (the undone version is kept as ${last}). Run ./movas do to check it; ./movas undo again goes back one more version.`);
+    Deno.exit(0);
+  }
   // The film, programs included, goes back to the last saved version. Uncommitted work is saved first, so undo cannot lose it.
   const keep = await save("autosave before undo");
-  const r = await git("checkout", `${keep}~1`, "--", "film");
+  const back = (await git("rev-parse", "--short=12", `${keep}~1`)).out.trim();
+  const r = await git("reset", "--hard", back);
   if (!r.ok) throw new Error(r.err);
-  console.log(`film is back at ${keep}~1, programs included. The undone state is ${keep}.`);
+  console.log(`film is back at ${back}, the last saved version, programs included (the unsaved work is kept as ${keep}). ./movas undo again goes back one more version.`);
 } else if (cmd === "diff") {
   await ensureHistory();
   const [a = "HEAD", b] = rest, da = await scoreAt(a), db = b ? await scoreAt(b) : FILM;
@@ -787,5 +883,5 @@ else if (cmd === "undo") {
   console.error(`film report: ${text.length} characters, about ${Math.round(text.length / 3.5)} tokens by characters over 3.5.`);
 } else if (cmd === "do") {
   const { doCmd } = await import("./do.ts");
-  Deno.exit(await doCmd(rest, { HERE: ROOT, TOOL: HERE, FILM, WORK, PUBLIC, PORT, render, planFor, planError: () => planWhy, analyse, soundLevel, compile, readDirection, readKnown, git, ensureHistory, pictureNow: () => planFor(null, "pic0", [], true), meaningDelta: () => meaningDeltaLines([]) }));
+  Deno.exit(await doCmd(rest, { HERE: ROOT, TOOL: HERE, FILM, WORK, PUBLIC, PORT, render, planFor, planError: () => planWhy, analyse, soundLevel, compile, readDirection, readKnown, git, ensureHistory, pictureNow: () => planFor(null, "pic0", [], true), meaningDelta: () => meaningDeltaLines([]), save }));
 } else console.log("usage: movas version | brief [scene] | help [scene|programs|rules] | check [--full] | report | probe | timeline | at <q> | look <q>... | render | save <msg> | log | undo | diff <a> [b] | do <scene>.<id> [words|key=value|--why] | compare <ref> <event>... | rebuild <ref> <out> [--expect=sha256] | doctor [--freeze|--restore] | windows | film [--section=] [--file=] | leak | test-rules | test-ops");

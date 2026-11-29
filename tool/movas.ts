@@ -188,7 +188,7 @@ export type Solved = {
   film: Film; clock: Clock; events: Record<string, Ev>; texts: TextRow[]; sfx: SfxRow[]; floors: FloorRow[]; problems: Problem[]; scenes: SceneRow[]; durationFrames: number; snaps: SnapRow[]; ducks: number[]; duckSpans: { from: number; to: number }[]; media: any[]; style: Record<string, Record<string, string>>; defaultFormat: string; trimBeats: number; flashes: { id: string; frame: number; color: string; peak: number; len: number }[]; kvOf: Record<string, Record<string, string>>; panels: Record<string, Record<string, Record<string, string>>>;
 };
 export type TextRow = { id: string; scene: string; verb: string; text: string; words: number; at: string; out?: string; kv: Record<string, string>; loc: Loc };
-export type SfxRow = { key: string; scene: string; at: string; beat: number; frame: number; file: string; vol: number; cls: string; loc: Loc; cause: string; offsetFrames: number };
+export type SfxRow = { key: string; scene: string; at: string; beat: number; frame: number; file: string; vol: number; cls: string; loc: Loc; cause: string; offsetFrames: number; nudge?: number };
 export type FloorRow = { id: string; rule: string; words: number; needFrame: number; gotFrame: number; slackFrames: number };
 export type SceneRow = { id: string; title: string; startFrame: number; endFrame: number; startBeat: number; endBeat: number; program?: string; pre: number; post: number };
 export type SnapRow = { id: string; addedBeats: number; snap: string };
@@ -438,7 +438,7 @@ export const solve = (film: Film, publicDir?: string): Solved => {
   const pushRow = (key: string, scene: string, at: string, b: number, tok: string, vol: number, loc: Loc, cause: string, causeBeat: number) => {
     const file = pathOf(tok);
     sfx.push({ key, scene, at, beat: b, frame: frameOf(c, b), file, vol, cls: classOfFile(file), loc, cause, offsetFrames: Math.round((b - causeBeat) * c.fpb) });
-    if (publicDir && !existsSync(join(publicDir, file))) P.push({ level: "error", code: "asset.missing", msg: `${key}: sound file ${file} does not exist`, loc });
+    if (publicDir && !existsSync(join(publicDir, file)) && !(Deno.env.get("MOVAS_FILM") && existsSync(join(Deno.env.get("MOVAS_FILM")!, file)))) P.push({ level: "error", code: "asset.missing", msg: `${key}: sound file ${file} does not exist`, loc });
   };
   const evalVol = (spec: string, i: number): number => {
     const m = /^ramp\((.*)\)$/.exec(spec);
@@ -467,7 +467,16 @@ export const solve = (film: Film, publicDir?: string): Solved => {
     const cause = !l.at?.startsWith("@") ? prev : ref && !ref.startsWith("max(") ? resolveRef(scene, ref) : `${scene}.start`;
     let causeBeat = base;
     try { causeBeat = get(cause); } catch { /* an unknown name already failed evalAt above */ }
-    if (l.verb === "sfx") { pushRow(`${scene}.sfx${idx}`, scene, l.at ?? "", base, l.id ?? "", parseFloat(l.kv.vol ?? "1"), l.loc, cause, causeBeat); continue; }
+    if (l.verb === "sfx") {
+      pushRow(`${scene}.sfx${idx}`, scene, l.at ?? "", base, l.id ?? "", parseFloat(l.kv.vol ?? "1"), l.loc, cause, causeBeat);
+      // nudge=: a start finer than a frame, in samples at 48 kHz (nudge=385) or milliseconds (nudge=-2.5ms), added at mix time.
+      if (l.kv.nudge !== undefined) {
+        const m = /^([+-]?\d+(?:\.\d+)?)(ms)?$/.exec(l.kv.nudge);
+        if (!m) P.push({ level: "error", code: "sfx.nudge", msg: `sfx ${l.id}: nudge=${l.kv.nudge} is not a number of samples (nudge=385) or milliseconds (nudge=-2.5ms)`, loc: l.loc });
+        else sfx[sfx.length - 1].nudge = m[2] ? Math.round(parseFloat(m[1]) * 48) : Math.round(parseFloat(m[1]));
+      }
+      continue;
+    }
     const files = (l.kv.files ?? "").split(",").filter(Boolean);
     const times: number[] = [];
     if (l.kv.offs) for (const o of l.kv.offs.split(",")) times.push(base + parseFloat(o));
