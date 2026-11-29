@@ -8,7 +8,7 @@ While the version is 0.x, a minor bump may break the score syntax, the CLI or th
 
 ### Added
 
-- A quoted text may hold `{= expr }`. The compiler writes in its value, so a derived number is never typed by hand: `text eff "Ideal efficiency: {= round(100*(1-8^-0.4)) }%"` shows `Ideal efficiency: 56%`. A broken formula is a `text.formula` error.
+- A quoted text may hold `{= expr }`. The compiler writes in its value, so a derived number is never typed by hand: `text share "Share: {= round(100*3/7) }%"` shows `Share: 43%`. A broken formula is a `text.formula` error.
 
 ### Changed
 

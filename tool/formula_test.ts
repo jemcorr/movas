@@ -43,8 +43,8 @@ Deno.test("other functions", () => {
 });
 
 Deno.test("text around formulas", () => {
-  const r = evalFormulaText("Ideal efficiency: {= round(100*(1-8^-0.4)) }%");
-  if (r.text !== "Ideal efficiency: 56%" || r.err) throw new Error(r.text);
+  const r = evalFormulaText("Share: {= round(100*3/7) }%");
+  if (r.text !== "Share: 43%" || r.err) throw new Error(r.text);
   const two = evalFormulaText("{= 1+1 } and {= 2*2 }");
   if (two.text !== "2 and 4") throw new Error(two.text);
   if (evalFormulaText("no formula here").text !== "no formula here") throw new Error("plain text changed");
