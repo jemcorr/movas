@@ -29,11 +29,22 @@ const ensureHistory = async () => {
   }
 };
 // The history keeps the film. The tool has its own version control.
+type An = { defects: Map<string, string>; warns: Map<string, string>; rows: Map<string, any> };
+const versionRecord = (message: string, an: An, build: string) =>
+  ({ message, build, defects: Object.fromEntries(an.defects), warnings: Object.fromEntries(an.warns), texts: Object.fromEntries([...an.rows].map(([k, r]) => [k, { text: r.text, sec: r.sec, px: r.px, clipped: r.clipped }])) });
 const TRACKED = ["film"];
 const save = async (msg: string, given?: { defects: Map<string, string>; warns: Map<string, string>; rows: Map<string, any> }) => {
   await ensureHistory();
   // A save from do (it passes its analysis) with nothing changed since the last version keeps that version.
-  if (given && !(await git("status", "--porcelain", "--", ...TRACKED)).out.trim()) { const h = (await git("rev-parse", "--short=12", "--verify", "--quiet", "HEAD")).out.trim(); if (h) return h; }
+  // Its known issues recorded by another build are replaced by the analysis do passes, which is of the same tree under this one.
+  if (given && !(await git("status", "--porcelain", "--", ...TRACKED)).out.trim()) {
+    const h = (await git("rev-parse", "--short=12", "--verify", "--quiet", "HEAD")).out.trim();
+    if (h) {
+      const known = readKnown() ?? {}, v = known.versions?.[h];
+      if (v && v.build !== await buildId()) { known.versions[h] = versionRecord(v.message ?? msg, given, await buildId()); writeKnown(known); }
+      return h;
+    }
+  }
   await git("add", "-A", ...TRACKED);
   const r = await git("commit", "--quiet", "--allow-empty", "-m", msg);
   if (!r.ok) throw new Error(r.err);
@@ -42,12 +53,10 @@ const save = async (msg: string, given?: { defects: Map<string, string>; warns: 
   const now = given ?? await analysisNow();
   const known = readKnown() ?? {};
   known.versions ??= {};
-  known.versions[id] = now
-    ? { message: msg, defects: Object.fromEntries(now.defects), warnings: Object.fromEntries(now.warns), texts: Object.fromEntries([...now.rows].map(([k, r]) => [k, { text: r.text, sec: r.sec, px: r.px, clipped: r.clipped }])) }
-    : { message: msg, defects: null, warnings: null, texts: null };
+  known.versions[id] = now ? versionRecord(msg, now, await buildId()) : { message: msg, defects: null, warnings: null, texts: null };
   writeKnown(known);
   // A save outside do keeps the version's picture hashes too (do keeps its own): the next hand do compares frames with them.
-  if (!given) { const p = await planFor(null, "now", [], true); if (p?.picture) await Deno.writeTextFile(`${ROOT}/.movas/saved-picture.json`, JSON.stringify({ id, picture: p.picture, seen: p.seen ?? null, rests: Object.fromEntries((p.texts ?? []).filter((t: any) => t?.id && Array.isArray(t.rest)).map((t: any) => [t.id, { b: t.rest, t: String(t.text ?? "") }])) })).catch(() => {}); }
+  if (!given) { const p = await planFor(null, "now", [], true); if (p?.picture) await Deno.writeTextFile(`${ROOT}/.movas/saved-picture.json`, JSON.stringify({ id, build: await buildId(), picture: p.picture, seen: p.seen ?? null, rests: Object.fromEntries((p.texts ?? []).filter((t: any) => t?.id && Array.isArray(t.rest)).map((t: any) => [t.id, { b: t.rest, t: String(t.text ?? "") }])) })).catch(() => {}); }
   return id;
 };
 /** Checks a stored version's score out to a temp dir so that it can be compiled beside the working one. */
@@ -128,8 +137,33 @@ const readDirection = (): Decision[] => {
   }
   return out;
 };
-const planKey = async (film: string | null, extra: string[] = []) => {
-  const trees = [film ?? FILM, `${ROOT}/film/programs`, `${HERE}/programs`, `${HERE}/runtime`, `${HERE}/tool`, `${PUBLIC}/fonts`].map((d) => { try { return hashTree(d); } catch { return "none"; } });
+// The build a plan pass runs under: every input outside the film that decides its frame hashes, text boxes and checks (the
+// install's programs, runtime and tool, the fonts, the shell's version line, VERSION). Saved baselines keep it, so one made by
+// another build is re-derived instead of read as the edit's change. Computed once a process; the shell's line is kept by its
+// file's size and time, so a matching build costs no shell launch.
+const SHELL_BIN = Deno.env.get("MOVAS_SHELL") ?? "";
+const shellLine = async (): Promise<string> => {
+  if (!SHELL_BIN) return "none";
+  const st = await Deno.stat(SHELL_BIN).catch(() => null);
+  if (!st) return `missing:${SHELL_BIN}`;
+  const tag = `${SHELL_BIN}|${st.size}|${st.mtime?.getTime() ?? 0}`, kept = `${WORK}/shell-version.json`;
+  try { const j = JSON.parse(await Deno.readTextFile(kept)); if (j.tag === tag && j.line) return j.line; } catch { /* probe it */ }
+  let line = `unknown:${SHELL_BIN}`;
+  try { const o = await new Deno.Command(SHELL_BIN, { args: ["--version"], stdout: "piped", stderr: "null" }).output(); line = new TextDecoder().decode(o.stdout).split("\n")[0].trim() || line; } catch { /* unknown */ }
+  await Deno.mkdir(WORK, { recursive: true }).catch(() => {});
+  await Deno.writeTextFile(kept, JSON.stringify({ tag, line })).catch(() => {});
+  return line;
+};
+let buildMemo: Promise<string> | null = null;
+const buildId = () => buildMemo ??= (async () => {
+  const trees = [`${HERE}/programs`, `${HERE}/runtime`, `${HERE}/tool`, `${PUBLIC}/fonts`].map((d) => { try { return hashTree(d); } catch { return "none"; } });
+  const version = await Deno.readTextFile(`${HERE}/VERSION`).then((t) => t.trim()).catch(() => "none");
+  return (await sha256Hex(new TextEncoder().encode([version, ...trees, await shellLine()].join("|")))).slice(0, 16);
+})();
+/** `programs`: the film dir whose programs/ the pass draws with (a saved version's own); else the working film's. */
+const planKey = async (film: string | null, extra: string[] = [], programs?: string) => {
+  const trees = [film ?? FILM, `${programs ?? FILM}/programs`].map((d) => { try { return hashTree(d); } catch { return "none"; } });
+  trees.push(await buildId());
   let score = "nocompile";
   try { score = JSON.stringify(compile(film ?? FILM)); } catch { /* a film that does not compile fails its plan pass anyway */ }
   // A timeout changes how long the pass may run, not what it returns.
@@ -190,10 +224,10 @@ const keepMotion = (store: string, runs: any[]) => {
 /** One plan pass with no pixels. Returns null when it does not run, for example because the film has errors; quiet keeps the error text out. */
 /** With `still`, the same browser draws that frame after the plan; the png path comes back as `stillPng` (absent on a
  * plan-cache hit, when no browser runs). */
-const planFor = async (film: string | null, tag: string, extra: string[] = [], quiet = false, still?: { frame: number; dir: string }): Promise<any | null> => {
+const planFor = async (film: string | null, tag: string, extra: string[] = [], quiet = false, still?: { frame: number; dir: string }, programs?: string): Promise<any | null> => {
   const path = `${WORK}/checks-${PORT}-${tag}.json`;
-  // A plan pass is a pure function of the film, the programs, the runtime, the compiler and the fonts. The same tree gives the same answer, with no shell.
-  const key = await planKey(film, extra), kept = `${WORK}/plan-cache/${key}.json`;
+  // A plan pass is a pure function of the film, its programs and the build. The same tree gives the same answer, with no shell.
+  const key = await planKey(film, extra, programs), kept = `${WORK}/plan-cache/${key}.json`;
   try { const j = JSON.parse(Deno.readTextFileSync(kept)); stamp({ step: "plan.hit", tag }); return j; } catch { /* run it */ }
   const store = await motionStore();
   // do and report read the scan pass of the same tree next (meaning rules): one pass writes both, saving a browser launch.
@@ -201,7 +235,7 @@ const planFor = async (film: string | null, tag: string, extra: string[] = [], q
   if (scan) await Deno.remove(`${scan}.tmp`).catch(() => {}); // rows are appended: a killed pass's rows must not stay
   // A stale png must not read as drawn; stale plan files must not read as a finished plan when the still draw fails.
   if (still) { await Deno.mkdir(still.dir, { recursive: true }); for (const f of [`${still.dir}/${String(still.frame).padStart(5, "0")}.png`, path, `${path}.pic`]) await Deno.remove(f).catch(() => {}); }
-  const o = await render(["--planOnly", `--checksOut=${path}`, `--planOut=${path}.pic`, "--timeout=180", ...(film ? [`--film=${film}`] : []), ...extra, `--motionBase=${store}`, ...(scan ? [`--scanOut=${scan}.tmp`, "--motion"] : []), ...(still ? [`--still=${still.frame}`, `--stillOut=${still.dir}`] : [])]);
+  const o = await render(["--planOnly", `--checksOut=${path}`, `--planOut=${path}.pic`, "--timeout=180", ...(film ? [`--film=${film}`] : []), ...(programs ? [`--programs=${programs}`] : []), ...extra, `--motionBase=${store}`, ...(scan ? [`--scanOut=${scan}.tmp`, "--motion"] : []), ...(still ? [`--still=${still.frame}`, `--stillOut=${still.dir}`] : [])]);
   // The plan and its checks are written before the still is drawn: a still that fails after them leaves a good plan (do then draws the still on its own).
   const planDone = () => { try { return Deno.statSync(path).isFile && Deno.statSync(`${path}.pic`).isFile; } catch { return false; } };
   if (!o.success && still && planDone()) (o as any).success = true;
@@ -234,6 +268,11 @@ const planFor = async (film: string | null, tag: string, extra: string[] = [], q
   }
 };
 
+/** The plan of a saved version under this build, drawn with that version's own programs. Null when it does not run. */
+const planAt = async (ref: string, tag = "base", extra: string[] = []): Promise<any | null> => {
+  const dir = await scoreAt(ref);
+  try { return await planFor(dir, tag, extra, true, undefined, dir); } finally { await Deno.remove(dir.replace(/\/film$/, ""), { recursive: true }).catch(() => {}); }
+};
 /** A scan pass (display-list rows per frame, no pixels), cached by the same key as the plan. */
 const scanFor = async (film: string | null, extra: string[] = []): Promise<{ rows: Map<number, any[]>; checks: any } | null> => {
   const key = await planKey(film, extra), path = `${WORK}/film-scan-${key}.jsonl`, checksPath = `${WORK}/film-checks-${key}.json`;
@@ -459,7 +498,7 @@ const soundLevel = async (s: any, force = false): Promise<Level | null> => {
 const analysisNow = async () => { const c = await planFor(null, "now", [], true); if (!c) return null; const s = compile(); return analyse(s, c, await soundLevel(s)); };
 
 /** What do needs from the CLI. */
-const doCtx = () => ({ HERE: ROOT, TOOL: HERE, FILM, WORK, PUBLIC, PORT, render, planFor, planError: () => planWhy, analyse, soundLevel, compile, readDirection, readKnown, git, ensureHistory, pictureNow: () => planFor(null, "pic0", [], true), meaningDelta: () => meaningDeltaLines([]), save });
+const doCtx = () => ({ HERE: ROOT, TOOL: HERE, FILM, WORK, PUBLIC, PORT, render, planFor, planError: () => planWhy, analyse, soundLevel, compile, readDirection, readKnown, git, ensureHistory, pictureNow: () => planFor(null, "pic0", [], true), planAt: (ref: string) => planAt(ref), buildId, meaningDelta: () => meaningDeltaLines([]), save });
 
 // The bare brief's map: every score text by scene with its frame and source line, and the program lines that name its id in quotes.
 const filmMap = (s: any): string => {
@@ -720,7 +759,9 @@ else if (cmd === "at") {
   await ensureHistory();
   const head = (await git("rev-parse", "--short=12", "--verify", "--quiet", "HEAD")).out.trim();
   const known = readKnown();
-  const rec = head && known?.versions?.[head]?.defects ? known.versions[head] : null;
+  const rec0 = head && known?.versions?.[head]?.defects ? known.versions[head] : null;
+  // Known issues recorded by another movas build are re-derived under this one, so the delta holds only film changes.
+  const rec = rec0 && rec0.build === await buildId() ? rec0 : null;
   const mark = (_k: string, msg: string) => msg;
   const countsLine = (d: number, w: number, note = "") => `known issues: ${d} defects, ${w} warnings: ${KNOWN}${note}`;
   const listAll = (notes: string[]) => {
@@ -734,11 +775,15 @@ else if (cmd === "at") {
     let base: any = null, note = "";
     if (rec) base = { defects: migrateKnown(new Map<string, string>(Object.entries<string>(rec.defects)), sNow.texts), warns: new Map<string, string>(Object.entries<string>(rec.warnings)), rows: new Map<string, any>(Object.entries<any>(rec.texts)) };
     else {
-      const dir = await scoreAt(head), bp = await planFor(dir, "base", flags, true);
-      if (bp) { const sb = compile(dir); base = analyse(sb, bp, await soundLevel(sb)); }
-      await Deno.remove(dir.replace(/\/film$/, ""), { recursive: true });
+      const dir = await scoreAt(head);
+      let sb: any = null; try { sb = compile(dir); } catch { /* no baseline */ } finally { await Deno.remove(dir.replace(/\/film$/, ""), { recursive: true }); }
+      const bp = sb ? await planAt(head, "base", flags) : null;
+      if (bp) base = analyse(sb, bp, await soundLevel(sb));
+      // A record from another build is replaced by this one, once; a pass with flags is not the record save keeps.
+      if (bp && rec0 && !flags.length && known) { known.versions[head] = versionRecord(rec0.message ?? "save", base, await buildId()); writeKnown(known); }
       note = !bp ? `the saved version ${head} does not compile under the current rules, so there is no baseline: everything is listed.`
-        : `${known ? `no known issues recorded for ${head}` : `no ${KNOWN}`}: the baseline is re-derived from the working programs (old behaviour).`;
+        : rec0 ? `the known issues of ${head} were recorded by another movas build: re-derived them under this build before comparing.`
+        : `${known ? `no known issues recorded for ${head}` : `no ${KNOWN}`}: the baseline is re-derived from the saved version.`;
     }
     if (!base) listAll([note]);
     else {

@@ -412,6 +412,21 @@ export async function install({ extra }) {
     const r = await movas(d, ["do", "s01.c", "at=@b+2s"]);
     return r.ok && /^DONE s01\.c/m.test(r.out) && /picture: [1-9]\d* of \d+ frames change/.test(r.out) && !r.out.includes("sync.drawn") ? null : `want DONE with frames: ${r.text.slice(0, 400)}`;
   }],
+  ["do.stale-build", async () => {
+    // A saved version whose picture and known issues another build made: plain do re-derives them, so no frame reads as changed.
+    const d = await filmOf("chat", "stale");
+    const s = await movas(d, ["save"]);
+    if (!s.ok) return `save failed: ${s.text.slice(-300)}`;
+    const pf = `${d}/.movas/saved-picture.json`, kf = `${d}/.movas/known_issues.json`;
+    const p = JSON.parse(await Deno.readTextFile(pf)), k = JSON.parse(await Deno.readTextFile(kf));
+    p.build = "old"; p.picture.hashes = p.picture.hashes.map((h: string, i: number) => i % 3 ? h : `old${h}`);
+    for (const v of Object.values<any>(k.versions)) v.build = "old";
+    await Deno.writeTextFile(pf, JSON.stringify(p)); await Deno.writeTextFile(kf, JSON.stringify(k));
+    const h = await movas(d, ["do"]);
+    if (!/picture: 0 of \d+ frames change\./.test(h.out) || !h.out.includes("made by another movas build")) return `plain do on a stale save: ${h.text.slice(0, 500)}`;
+    const h2 = await movas(d, ["do"]);
+    return /picture: 0 of \d+ frames change\./.test(h2.out) && !h2.out.includes("another movas build") ? null : `second plain do: ${h2.text.slice(0, 500)}`;
+  }],
   ["do.group-markup", async () => {
     // ` / ` or `*` on a text line is refused before any write; a punch line still takes its groups and accent.
     const d = await filmOf("debt", "grpmark"), path = `${d}/film/s01-notice.movas`;
@@ -450,9 +465,10 @@ export async function install({ extra }) {
     const s = await movas(d, ["save"]);
     if (!s.ok) return `save failed: ${s.text.slice(-300)}`;
     const kf = `${d}/.movas/known_issues.json`, k = JSON.parse(await Deno.readTextFile(kf));
-    let olds: string[] = [];
+    let olds: string[] = [], build = "";
     for (const v of Object.values<any>(k.versions)) {
       if (!v.defects?.["text.unregistered|s02.total|numeric"]) continue;
+      build = v.build;
       delete v.defects["text.unregistered|s02.total|numeric"];
       ["0", "12", "47"].forEach((n, i) => { v.defects[`text.unregistered|s02.total|${i}`] = `text.unregistered s02.total f${200 + i}: "${n}"`; });
       olds = Object.keys(v.defects);
@@ -461,7 +477,7 @@ export async function install({ extra }) {
     await Deno.writeTextFile(kf, JSON.stringify(k));
     const r = await movas(d, ["report"]);
     if (!/: 0 new defects, 0 gone/.test(r.out)) return `report on an old list: ${r.out.split("\n")[0]}`;
-    await Deno.writeTextFile(`${d}/.movas/do-last.json`, JSON.stringify({ defects: olds, warnings: [] }));
+    await Deno.writeTextFile(`${d}/.movas/do-last.json`, JSON.stringify({ build, defects: olds, warnings: [] }));
     const h = await movas(d, ["do"]);
     return /0 new defects, 0 new warnings, 0 gone/.test(h.out) ? null : `do on an old do-last: ${h.text.slice(0, 400)}`;
   }],

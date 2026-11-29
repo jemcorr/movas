@@ -96,8 +96,11 @@ const sockets: Record<string, ((s: WebSocket) => void) | null> = { "/pipe": null
 const early: { path: string; ws: WebSocket; msgs: MessageEvent[] }[] = [];
 // Network block, the page side: the page may load only from its own origin and talk on its own websocket.
 const CSP = "default-src 'self' 'unsafe-inline' 'unsafe-eval' blob: data:; connect-src 'self' ws://127.0.0.1:*";
-// A program URL resolves to the film's own programs first, then to the tool's. The film's programs are always the root's: a temp copy of the score has no programs.
-const programFile = (p: string) => { const own = `${ROOT}/film${p}`; try { Deno.statSync(own); return own; } catch { return `${HERE}${p}`; } };
+// A program URL resolves to the film's own programs first, then to the tool's. The film's programs are the root's, since a
+// temp copy of the score has none; --programs=<film dir> takes them from that dir instead, as a saved version checked out
+// beside the working one holds its own.
+const OWN = args.programs ?? `${ROOT}/film`;
+const programFile = (p: string) => { const own = `${OWN}${p}`; try { Deno.statSync(own); return own; } catch { return `${HERE}${p}`; } };
 const files = (p: string) => p.split("/").includes("..") ? null : p.startsWith("/frames/") ? `${WORK}${p}` : p.startsWith("/runtime/") ? `${HERE}${p}` : p.startsWith("/programs/") ? programFile(p) : p.startsWith("/fonts/") ? `${PUBLIC}${p}` : p.startsWith("/assets/") ? at({ root: PUBLIC, alt: ROOT }, p.slice(8)) : p.startsWith("/three/") ? (THREE ? `${THREE}${p.slice(6)}` : null) : null;
 let pageLoaded = false;
 // Every font file in the public fonts/ folder becomes a face, named from its file name (runtime/fonts.ts). A text that
@@ -207,7 +210,7 @@ const audioStart = () => { if (!audioTask) { audioTask = startAudio(); audioTask
 const hashFiles = async (files: string[]) => { let acc = ""; for (const f of files.sort()) acc += await sha(await Deno.readFile(f)); return (await sha(new TextEncoder().encode(acc))).slice(0, 16); };
 const runtimeKey = await hashFiles([`${HERE}/runtime/reelrt.js`, `${HERE}/runtime/canvas-defaults.js`, `${HERE}/runtime/page.html`, `${HERE}/runtime/page.js`, `${HERE}/runtime/fonts.ts`, programFile("/programs/lib.js")]);
 // Both program roots. A folder in the film's own programs replaces one of the same name in the tool's. Names run in descending order on every file system: a frame that holds two GL programs hashes both, in this order.
-const PROGRAM_ROOTS = [`${HERE}/programs`, `${ROOT}/film/programs`];
+const PROGRAM_ROOTS = [`${HERE}/programs`, `${OWN}/programs`];
 const dirsOf = async (root: string) => { const out: string[] = []; try { for await (const e of Deno.readDir(root)) if (e.isDirectory) out.push(e.name); } catch { /* a tree may have only one root */ } return out; };
 // A program's hash covers every .js file under its folder and every module those files import, transitively (relative
 // specifiers and /programs/ paths; bare and remote specifiers are not program code). Hashing only the folder's top-level

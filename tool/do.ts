@@ -24,6 +24,8 @@ export type DoCtx = {
   git: (...a: string[]) => Promise<{ ok: boolean; out: string; err: string }>;
   ensureHistory: () => Promise<void>;
   pictureNow?: () => Promise<any | null>; // the plan of the tree as it stands, before an edit
+  planAt?: (ref: string) => Promise<any | null>; // the plan of a saved version under this build, with its own programs
+  buildId?: () => Promise<string>; // the build plans run under; a baseline saved by another build is not compared as it is
   save?: (msg: string, an?: { defects: Map<string, string>; warns: Map<string, string>; rows: Map<string, any> }) => Promise<string>; // saves the film as a version with its known issues; returns its id
 };
 
@@ -780,16 +782,30 @@ type Keys = { defects: Set<string>; warns: Set<string> };
 type Check = { an: Analysis; plan: any; newD: string[]; newW: string[]; gone: number };
 type Form = "text" | "insert" | "remove" | "keys" | "hold" | "hand";
 
-/** The keys to compare with: the last do's, else the saved version's known issues. */
-const baselineKeys = async (ctx: DoCtx): Promise<Keys> => {
+/** The build plans run under here, or null when the context does not say (then every baseline reads as this build's). */
+const buildOf = async (ctx: DoCtx): Promise<string | null> => ctx.buildId ? await ctx.buildId() : null;
+/** The record the keys come from: the last do's, else the saved version's known issues. `stale`: another build made it. */
+type BaseRec = { defects: Map<string, string>; warns: string[]; stale: boolean };
+const baselineRecord = async (ctx: DoCtx): Promise<BaseRec> => {
+  const cur = await buildOf(ctx), stale = (b: unknown) => cur !== null && b !== cur;
   try {
     const j = JSON.parse(await Deno.readTextFile(`${ctx.HERE}/.movas/do-last.json`));
-    return { defects: new Set(migrateKnown(new Map((j.defects ?? []).map((k: string) => [k, ""])), ctx.compile().texts).keys()), warns: new Set(j.warnings ?? []) };
+    return { defects: new Map((j.defects ?? []).map((k: string) => [k, ""])), warns: j.warnings ?? [], stale: stale(j.build) };
   } catch { /* no do yet in this tree */ }
   const head = (await ctx.git("rev-parse", "--short=12", "--verify", "--quiet", "HEAD")).out.trim();
   const v = head ? ctx.readKnown()?.versions?.[head] : undefined;
-  return { defects: new Set(migrateKnown(new Map(Object.entries<string>(v?.defects ?? {})), ctx.compile().texts).keys()), warns: new Set(Object.keys(v?.warnings ?? {})) };
+  return { defects: new Map(Object.entries<string>(v?.defects ?? {})), warns: Object.keys(v?.warnings ?? {}), stale: !!v?.defects && stale(v.build) };
 };
+/** The keys to compare with, from a record, or from a plan of the baseline tree drawn under this build when the record is stale. */
+const baselineKeys = async (ctx: DoCtx, rec?: BaseRec, from?: { s: Solved; plan: any }): Promise<Keys> => {
+  if (from) {
+    const an = ctx.analyse(from.s, from.plan, ctx.soundLevel ? await ctx.soundLevel(from.s) : null);
+    return { defects: new Set(migrateKnown(new Map([...an.defects.keys()].map((k) => [k, ""])), ctx.compile().texts).keys()), warns: new Set(an.warns.keys()) };
+  }
+  const r = rec ?? await baselineRecord(ctx);
+  return { defects: new Set(migrateKnown(r.defects, ctx.compile().texts).keys()), warns: new Set(r.warns) };
+};
+const STALE_NOTE = "the saved version was made by another movas build: re-derived it under this build before comparing";
 
 /** Step 3: one plan pass on the real tree, and the keys that are new or gone against the baseline. `fail` names why the plan did not run. */
 const checkNow = async (ctx: DoCtx, base: Keys, notes: string[], lv: Level | null = null, still?: Still): Promise<Check | PlanFail> => {
@@ -1207,10 +1223,16 @@ const textMoveLine = (before: any, now: any): string | null => {
 const SAVED_PIC = (ctx: DoCtx) => `${ctx.HERE}/.movas/saved-picture.json`;
 const keepSavedPicture = async (ctx: DoCtx, id: string | null, plan: any) => {
   if (!id || !plan?.picture) return;
-  await Deno.writeTextFile(SAVED_PIC(ctx), JSON.stringify({ id, picture: plan.picture, seen: plan.seen ?? null, rests: restsOf(plan) })).catch(() => {});
+  await Deno.writeTextFile(SAVED_PIC(ctx), JSON.stringify({ id, build: await buildOf(ctx), picture: plan.picture, seen: plan.seen ?? null, rests: restsOf(plan) })).catch(() => {});
 };
+/** The saved version's picture. `stale`: another build drew it, so its hashes can differ on frames nothing changed. */
 const savedPicture = async (ctx: DoCtx, head: string): Promise<any | null> => {
-  try { const j = JSON.parse(await Deno.readTextFile(SAVED_PIC(ctx))); return head.startsWith(j.id) || j.id.startsWith(head) ? { picture: j.picture, seen: j.seen ?? undefined, rests: j.rests ?? undefined } : null; } catch { return null; }
+  try {
+    const j = JSON.parse(await Deno.readTextFile(SAVED_PIC(ctx)));
+    if (!(head.startsWith(j.id) || j.id.startsWith(head))) return null;
+    const cur = await buildOf(ctx);
+    return { picture: j.picture, seen: j.seen ?? undefined, rests: j.rests ?? undefined, stale: cur !== null && j.build !== cur };
+  } catch { return null; }
 };
 /** Six frames of a range on one sheet, drawn on the still's port: what ./movas look a..b makes. */
 const sheetRow = async (ctx: DoCtx, now: Solved, a: number, b: number): Promise<string> => {
@@ -1301,10 +1323,21 @@ const finish = async (
     const [st, hd] = await Promise.all([ctx.git("status", "--porcelain", "--", "film").catch(() => null), ctx.git("rev-parse", "--short=12", "--verify", "--quiet", "HEAD").catch(() => null)]);
     const head = hd?.out.trim();
     if (!st?.ok || st.out.trim() || !head) return null;
+    cleanHead = head;
     const s = await savedPicture(ctx, head);
-    return s?.seen ? s : null;
+    if (s?.stale) picStale = true;
+    return s?.seen && !s.stale ? s : null;
   };
-  const picBefore = (await fromSave()) ?? (ctx.pictureNow ? await ctx.pictureNow() : null);
+  // A picture or known issues another build saved are re-derived from the plan of the tree before the write, under this
+  // build (the known issues need the whole plan, so a stale record skips the saved picture too).
+  let picStale = false, cleanHead: string | null = null;
+  const rec0 = await baselineRecord(ctx);
+  const saved0 = await fromSave();
+  const picBefore = (rec0.stale ? null : saved0) ?? (ctx.pictureNow ? await ctx.pictureNow() : null);
+  if ((rec0.stale || picStale) && picBefore) run.notes.push(STALE_NOTE);
+  else if (rec0.stale || picStale) run.notes.push("the saved version was made by another movas build and did not plan under this one: frames are not compared, and known issues are compared with it as saved");
+  // With film/ at the saved version, that plan is the saved version's under this build: kept, so the next do reads it.
+  if (picStale && cleanHead && picBefore) await keepSavedPicture(ctx, cleanHead, picBefore);
   // Programs edited by hand before this do need the purity check; the frame literals this do shifts itself cannot leak state.
   const progsBefore = await programsChanged(ctx);
   // Write, then compile the real tree. Any failure from here puts every file back.
@@ -1332,7 +1365,7 @@ const finish = async (
   // A refused edit waits for the early still and removes it, so no frame of a rolled-back tree is left in look/ and no
   // render outlives this process on the still's port.
   const dropEarly = async () => { if (!early) return; await early.p; await Deno.remove(`${ctx.WORK}/look/${String(early.f).padStart(5, "0")}.png`).catch(() => {}); };
-  const base = await baselineKeys(ctx);
+  const base = await baselineKeys(ctx, rec0, rec0.stale && picBefore ? { s: run.before, plan: picBefore } : undefined);
   const snd = await soundPair(ctx, run.before, now0);
   let res = await checkNow(ctx, base, run.notes, snd.lv, earlyF === undefined ? undefined : { frame: earlyF, dir: `${ctx.WORK}/look` });
   if (earlyF !== undefined) {
@@ -1421,7 +1454,7 @@ const finish = async (
   const dec = decisionsFor(ctx, [`${run.scene}.${run.lid}`, ...o.extraIds]);
   // Undo and the baseline for the next do.
   await run.tx.saveUndo();
-  await Deno.writeTextFile(`${ctx.HERE}/.movas/do-last.json`, JSON.stringify({ defects: [...res.an.defects.keys()], warnings: [...res.an.warns.keys()] }, null, 1));
+  await Deno.writeTextFile(`${ctx.HERE}/.movas/do-last.json`, JSON.stringify({ build: await buildOf(ctx), defects: [...res.an.defects.keys()], warnings: [...res.an.warns.keys()] }, null, 1));
   // The block.
   const { newD, newW } = res;
   const md = ctx.meaningDelta ? await ctx.meaningDelta() : null;
@@ -1568,8 +1601,14 @@ const handReport = async (ctx: DoCtx, preview: boolean, flags: Set<string> = new
   const purity = await startPurity(ctx, flags); // runs beside the checks below
   const cost = costOf(before, now);
   const i = impact(before, now);
-  const base = await baselineKeys(ctx);
   const notes: string[] = [];
+  // A picture or known issues saved by another build are re-derived from the saved version under this one: one plan pass,
+  // once, since the picture is kept again at once.
+  const [saved0, rec0] = await Promise.all([savedPicture(ctx, head), baselineRecord(ctx)]);
+  const headPlan = (saved0?.stale || rec0.stale) && ctx.planAt ? await ctx.planAt("HEAD") : null;
+  if (headPlan) { notes.push(STALE_NOTE); await keepSavedPicture(ctx, head, headPlan); }
+  else if (saved0?.stale || rec0.stale) notes.push("the saved version was made by another movas build and did not plan under this one: frames are not compared, and known issues are compared with it as saved");
+  const base = await baselineKeys(ctx, rec0, rec0.stale && headPlan ? { s: before, plan: headPlan } : undefined);
   // The still the report shows, drawn beside the checks on its own port.
   const focus = i.textChanged[0]?.id ?? i.moved[0]?.id;
   const focusFrame = focus === undefined ? undefined : now.events[focus]?.frame;
@@ -1585,13 +1624,13 @@ const handReport = async (ctx: DoCtx, preview: boolean, flags: Set<string> = new
   res.newD = res.newD.filter((k) => !sync.quiet.has(k));
   const firstId = i.textChanged[0]?.id ?? i.moved[0]?.id ?? "hand";
   // Which frames changed against the saved version's picture, program edits included; with no score event to show, a sheet of the first changed range.
-  const picBefore = await savedPicture(ctx, head);
+  const picBefore = headPlan ?? (saved0?.stale ? null : saved0);
   const pic = pictureChange(picBefore, res.plan);
   const sheet = !still && pic?.ranges.length ? sheetRow(ctx, now, pic.ranges[0][0], pic.ranges[0][1]).catch((e) => `frames: failed: ${String(e).slice(-200)}`) : null;
   const [frame1, prev] = await Promise.all([still ?? sheet, preview ? previewRows(ctx) : null]);
   await Deno.mkdir(`${ctx.HERE}/.movas`, { recursive: true });
   // A hand report writes nothing to the score, so it leaves the last do's undo as it was.
-  await Deno.writeTextFile(`${ctx.HERE}/.movas/do-last.json`, JSON.stringify({ defects: [...res.an.defects.keys()], warnings: [...res.an.warns.keys()] }, null, 1));
+  await Deno.writeTextFile(`${ctx.HERE}/.movas/do-last.json`, JSON.stringify({ build: await buildOf(ctx), defects: [...res.an.defects.keys()], warnings: [...res.an.warns.keys()] }, null, 1));
   const { newD, newW } = res;
   const md = ctx.meaningDelta ? await ctx.meaningDelta() : null;
   const pur = await purityRows(purity);

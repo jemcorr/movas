@@ -11,6 +11,7 @@ While the version is 0.x, a minor bump may break the score syntax, the CLI or th
 - The chunk cache key includes the headless shell's and ffmpeg's version lines. Before, a new shell or ffmpeg build kept serving chunks drawn or encoded by the old one. Every cached chunk misses once.
 - The audio cache and the clip decode cache are keyed by each clip's content (SHA-256) instead of its size, so a clip replaced by another of the same size is mixed again. Every cached mix and decoded clip misses once.
 - `./movas help gl` prints the GL program contract outside a film folder; it used to fail while loading the film.
+- `do` and `report` no longer report changes that only a new movas build made. Saved picture hashes, text rest boxes and known issues now record the build that made them (VERSION, the install's programs, runtime and tool, the fonts and the shell's version line). One saved by another build, or with no build recorded, is re-derived from the saved version under this build, with that version's own programs, then kept: the first do after an upgrade costs one more plan pass and prints a note. Before, a film saved under 0.3.8 showed 198 of 1800 frames changed on a plain `do` with no edit. The plan cache key now holds the shell's version line too, so every cached plan misses once.
 
 ## 0.4.1 (2026-11-29)
 

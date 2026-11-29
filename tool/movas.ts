@@ -677,7 +677,7 @@ export const hashTree = (dir: string): string => {
   const walk = (d: string, rel: string) => {
     const entries = readdirSync(d, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
     for (const e of entries) {
-      if (e.name === ".DS_Store" || e.name === "node_modules") continue;
+      if (e.name === ".DS_Store" || e.name === "node_modules" || e.name === "__pycache__") continue;
       const p = join(d, e.name), r = rel ? `${rel}/${e.name}` : e.name;
       if (e.isDirectory()) walk(p, r);
       else if (e.isFile()) h.update(r).update("\0").update(readFileSync(p)).update("\0");
