@@ -6,6 +6,10 @@ While the version is 0.x, a minor bump may break the score syntax, the CLI or th
 
 ## 0.4.2 (unreleased)
 
+### Changed
+
+- The brief gives the first `do --preview` as about 4 s on a 60 s film (measured 3.9 s cold, 0.9 s warm), not about 20 s.
+
 ### Fixed
 
 - The chunk cache key includes the headless shell's and ffmpeg's version lines. Before, a new shell or ffmpeg build kept serving chunks drawn or encoded by the old one. Every cached chunk misses once.
