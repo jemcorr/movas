@@ -23,8 +23,9 @@ Each column is one tool and shows its latest measured result, all on one Mac (M3
 | After a one-line text note ² | 20.8 | **1.6** | 21.6 | 34.0 | 35.6 | 33.4 | 59.3 | 39.3 | – |
 | **Small notes** (Sonnet low, 18 runs each) ³ | | | | | | | | | |
 | Correct | **18/18** | 16/18 | **18/18** | 17/18 | 17/18 | **18/18** | 17/18 | 17/18 | – |
-| Output tokens, % of Remotion | 100% | **82%** | 126% | 96% | 102% | 105% | 101% | 103% | – |
-| Wall time, % of Remotion | **100%** | 110% | 171% | 243% | 338% | 176% | 257% | 298% | – |
+| Output tokens | 1,693 | **1,380** | 2,338 | 1,783 | 1,894 | 1,949 | 1,882 | 1,922 | – |
+| Wall time (s) | **34.5** | 38 | 72 | 102 | 142 | 74 | 108 | 125 | – |
+| Dollars | $0.111 | $0.111 | $0.137 | $0.134 | $0.103 | $0.113 | **$0.098** | $0.120 | – |
 | **Planted defects** caught by the tool's own checks ⁴ | 0/6 | **4/6** | 2/6 | 2/5 | 0/6 | 1/5 | 0/6 | 0/5 | – |
 | **Harder film**, first cuts (Opus high, 3 each) ⁵ | | | | | | | | | |
 | Passing cuts | 0/3 | **3/3** | **3/3** | 1/3 | 1/3 | 0/3 | 0/3 | 0/3 | 2/3 |
@@ -36,7 +37,7 @@ Each column is one tool and shows its latest measured result, all on one Mac (M3
 Where each number comes from:
 1. movas 0.4.0 with `--final`, timed in one paired session with Remotion and fframes on 2026-11-29. The other tools were timed once, on 2026-11-24, by the same procedure; their builds have not changed since.
 2. Timed once, on 2026-11-24, with movas v0.1.0. No later round re-timed note renders.
-3. movas 0.4.1 against Remotion in the same shuffled batch (2026-11-29). Its shares are of that batch's Remotion. The other tools are from the original round (2026-11-24), with shares of that round's Remotion.
+3. movas 0.4.1 and Remotion in the same shuffled batch (2026-11-29). The other tools are from the original round (2026-11-24), when Remotion's medians were 1,858 tokens, 42 s and $0.100, and movas v0.1.0's were 2,355 tokens, 85.5 s and $0.126. All are medians of 18 runs.
 4. All tools on 2026-11-24, movas v0.1.0. A later movas rerun caught 6 of 6, but it ran Opus where the others ran Sonnet, and with checks built from these plants, so it is left out. A denominator of 5 means the tool clamped one planted defect, so it never reached the output.
 5. movas 0.4.1 (2026-11-29). The other tools are from the original round (2026-11-27), when movas v0.2.2 passed 1 of 3 cuts and 14 of 18 chain notes at $0.29. "No passing cut" means the tool had no correct first cut to start a chain from. "Plain code" is an arm with no video tool: Python, numpy, uharfbuzz and ffmpeg.
 
@@ -52,7 +53,7 @@ xychart-beta
 
 What the table shows:
 - **Renders.** movas leads every re-render after a note, because it redraws only the chunks that changed. On the full render it ties fframes, which renders without a browser.
-- **Agent work.** Agent cost is a tie with Remotion at best. movas's latest small-note run used fewer tokens but took slightly longer, and got 16 of 18 notes right against Remotion's 18.
+- **Agent work.** movas's latest small-note run used the fewest tokens and tied Remotion on dollars and wall time, but got 16 of 18 notes right against Remotion's 18. Helios was the cheapest.
 - **Checks.** movas's own checks caught the most planted defects.
 - **The harder film.** movas and fframes made the most passing first cuts. Revideo got the most chain notes right, at the lowest cost per correct note. Plain code with no video tool came close to movas.
 
