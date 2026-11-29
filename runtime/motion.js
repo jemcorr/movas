@@ -1,6 +1,6 @@
 // The motion check of the plan pass: steps and spikes on the path of each element. It reads display lists and the optional
 // track(params) hook of GL programs, and changes nothing, so it cannot change a plan hash or a pixel.
-// Rules (docs/plan-motion.md section 2, frozen):
+// Rules (docs/motion/plan-motion.md section 2, frozen):
 // - Identity: the op's id, else its kind, colour and text. An id seen once in the frame links to its track at any distance.
 //   Look-alikes and repeated ids link nearest-first to each track's predicted position, within 80 px and an area ratio of 0.5 to 2.
 // - Step: velocity steady within 1.5 px for 2 frames before and 2 after, and the frame off that path by 10 px, or 4 px on a still path.
