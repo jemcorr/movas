@@ -4,6 +4,21 @@ movas follows [Semantic Versioning](https://semver.org/). The version lives in `
 
 While the version is 0.x, a minor bump may break the score syntax, the CLI or the render output; a patch bump does not. From 1.0.0, a breaking change needs a major bump.
 
+## 0.4.0 (unreleased)
+
+### Changed
+
+- **Default master encode:** the default is now x264 `ultrafast` crf 10, replacing `medium` crf 16. On the bench film (1,800 frames, 1080x1920), a full render took 4.0 s against 5.6 to 6.2 s unsandboxed. Quality rose from SSIM Y .999867 and PSNR 59.0 dB to .999988 and 72.4 dB, measured against a lossless render. The video stream grew from 3.4 to 19.7 MB. Every master's bytes change, and old cache entries no longer match. Measurements: `docs/perf-gap/REPORT.md` sections 9 and 10.
+- **Renderer:** the pinned headless shell is now the release Chrome for Testing 149.0.7827.155, replacing the 157.0.8080.0 DCHECK build. Readback in a full render fell from about 5.0 s to 0.55 s. The output bytes are the same, and purity passes.
+- **Encoder input:** the encoders read frames from a loopback TCP socket instead of stdin.
+- **Frame transfer:** the page sends only the 16 KB blocks of a frame that changed, and Deno rebuilds each frame whole. Output bytes are unchanged, and purity passes.
+- **Module cache:** the install keeps its own Deno module cache in `<install>/.deno`. Fill it once with `./movas warm`. doctor skips that folder.
+- Together, the last three changes bring a sandboxed cold full render to 88% of 0.3.9's time.
+
+### Added
+
+- **`render --final`:** x264 `veryfast` crf 13, for the file you ship. It makes about a fifth of the default's bytes. Quality (SSIM Y .999889, PSNR 59.5 dB) stays at or above the old medium crf 16 default, except SSIM All, which is .000006 lower. It takes about 1 s longer on a 60 s film. Cache entries are kept per encoder setting, so the first `--final` render redraws every frame.
+
 ## 0.3.8 (2026-11-28)
 
 ### Added
