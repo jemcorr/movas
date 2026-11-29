@@ -329,3 +329,19 @@ It is frozen in `bench/tools/movas-0.4.0`, identical to the repo's `runtime/`, `
 - **Quality** of movas's full output against the lossless reference: SSIM Y .999988, SSIM All .999971, PSNR 72.4 dB. That is the highest of the three arms (`p4-matched-quality-results.md`: Remotion .999833 / .999734 / 58.35, fframes .999768 / .999646 / 56.50). On P4's matched-quality rule, movas runs at its default setting and has no need to lower quality.
 - **Size:** the file is 22.1 MB, against 5.9 MB for 0.3.9.
 - **Stability:** each arm's md5 is stable across reps.
+- **Superseded as the comparison** by the `--final` re-run below: this run timed movas's iterate mode (Constrained Baseline, 522% of fframes' video bitrate) against the other arms' shipping encodes (`audit-0.4.0.md` finding 1).
+
+## P4 re-run on movas 0.4.0 with `render --final` (2026-11-29)
+
+Test-condition change approved by Eduardo: movas's bench renders use `--final` (`render-final.md`). Same frozen tool, reference and procedure as the run above (`lean/p4r040f.py`, n=3, paired, arm order rotated, Seatbelt, cold `.work`). Results: `lean-runs/p4r040f.json`.
+
+| arm | full median (s) | full runs | noop median (s) |
+|---|---|---|---|
+| movas 0.4.0 `--final` | 6.09 | 6.13, 5.29, 6.09 | 0.75 |
+| fframes | 6.20 | 6.74, 6.20, 6.17 | 5.89 |
+| Remotion | 24.95 | 28.26, 24.36, 24.95 | 18.51 |
+
+- **Full:** movas takes 98% of fframes' time (a tie under the 80–120% rule) and 24% of Remotion's. The sandboxed candidate at this setting measured 89% in an earlier session (`docs/perf-gap/REPORT.md` §10); shares move about ±10 points between sessions.
+- **Noop:** movas takes 13% of fframes' time and 4% of Remotion's.
+- **Output:** H.264 High, video 0.58 Mbps (fframes 0.50 Mbps). md5 `c0740c43…`, the same in all three reps.
+- **This is P4's result for 0.4.0.** The iterate default (75% of fframes' time) is listed above as iterate mode only.
