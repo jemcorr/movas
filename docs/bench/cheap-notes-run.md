@@ -121,3 +121,25 @@ Shares are of the paired Remotion median of the same round and setting.
 
 - movas failures in both rounds are N6 `T1:s5.bdc` only. Paired Remotion failed N6 too, plus one sonnet-low N5 in the 0.3.4 round.
 - On 0.3.5, movas ties on every measure at sonnet-low and haiku-medium. At haiku-low, wall is 154%: means per run are model 28.0 s against 23.0 s, tool 17.9 s against 8.9 s. Tool time is mostly `do` (8.7 s a run, about 4.7 s a call under the batch's load; 1.5 s for a warm verb `do` and 3.3 s cold at idle) and `purity` (5.1 s a run; 8 to 13 s a call under load, 5.7 s at idle). Each `do` launches the browser twice, once for the still and once for the plan.
+
+### P7 paired re-runs on movas 0.3.6, 0.3.7 and 0.3.8 (2026-11-28)
+
+Same design as the 0.3.3 round: `bench/lean/cheap036.sh`, `cheap037.sh` and `cheap038.sh` (seeds 360, 370 and 380 + rep), both arms shuffled together, 6 at a time. movas starts from `templates/movas/ref-036`, `ref-037` and `ref-038`; each template's render equals `ref/out/master.mp4` in decoded frames. What each build changed is in `CHANGELOG.md`. The 0.3.6 and 0.3.7 runs were archived to `bench/evidence/cheap-v036` and `cheap-v037` (score, stream and prompt files; renders trashed); the 0.3.8 runs are in `lean-runs/cheap-v038`. Tables: `bench/lean/table_v036.py`, `table_v037.py` (pointed at the evidence folders) and `table_v038.py`. Written up on 2026-11-29.
+
+| Setting | Round | Remotion paired | movas | Dollars | Output tokens | Wall | Tool calls |
+|---|---|---|---|---|---|---|---|
+| sonnet-low | 0.3.6 | 18/18 | 18/18 | 99% (tie) | 86% (tie) | 73% | 93% (tie) |
+| sonnet-low | 0.3.7 | 18/18 | 17/18 | 107% (tie) | 78% | 123% | 92% (tie) |
+| sonnet-low | 0.3.8 | 17/18 | 18/18 | 96% (tie) | 77% | 111% (tie) | 100% (tie) |
+| haiku-medium | 0.3.6 | 16/18 | 16/18 | 77% | 91% (tie) | 83% (tie) | 92% (tie) |
+| haiku-medium | 0.3.7 | 15/18 | 17/18 | 79% | 92% (tie) | 80% (tie) | 87% (tie) |
+| haiku-medium | 0.3.8 | 15/18 | 16/18 | 92% (tie) | 97% (tie) | 103% (tie) | 100% (tie) |
+| haiku-low | 0.3.6 | 17/18 | 17/18 | 93% (tie) | 99% (tie) | 116% (tie) | 86% (tie) |
+| haiku-low | 0.3.7 | 18/18 | 16/18 | 92% (tie) | 92% (tie) | 109% (tie) | 90% (tie) |
+| haiku-low | 0.3.8 | 16/18 | 18/18 | 83% (tie) | 101% (tie) | 106% (tie) | 112% (tie) |
+
+Shares are of the paired Remotion median of the same round and setting. Below 80% movas leads; above 120% it trails.
+
+- **Failures.** Every movas failure in all three rounds is on N6. On 0.3.8 there are 2 of 54, both haiku-medium. One 0.3.7 sonnet-low run failed N6 on the loop and peak checks, not only on the label. Paired Remotion failed N6 in every round (2 to 4 of 54), plus N2 once at haiku-low in 0.3.8.
+- **Movement between rounds.** Paired Remotion's own medians moved between rounds (sonnet-low wall 41.5 s in 0.3.6 against 28 s in 0.3.7 and 0.3.8), so the 0.3.6 wall leads partly reflect a slow Remotion batch.
+- **In-sample.** These rounds re-ran the same six cards after builds designed from earlier rounds' failures, so they are in-sample evidence (`audit-0.4.0.md` finding 3). The 0.3.8 `texts moved` line targets the N6 failure directly.
