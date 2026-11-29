@@ -168,3 +168,27 @@ This is a candidate check, not a bench record. Script: `bench/lean/p4vf.py`. Res
   - medium crf 16: SSIM Y .999867, SSIM All .999767, PSNR 59.01.
   - fframes' default: SSIM Y .999768, SSIM All .999646, PSNR 56.50.
 - **Not adopted:** veryfast as the default needs Eduardo's ruling, an eye check of small text, and reruns of the other bench tests.
+
+## 11. Addendum (parent session, 2026-11-29): faster presets at lower crf
+
+This section records the sweep that set the 0.4.0 default. Until the audit, it existed only in the session log.
+
+- **Setup:** the repo tool after the patch, shell 149, unsandboxed, `--noaudio`, cold, two rounds in the same order. The load rose from 1.7 to 9.0 across the sweep.
+- **Quality reference:** `bench/lean-runs/P4mq-refs/movas-ref.mp4` (lossless).
+- **Script:** `scratchpad/vt/presets.sh` (session scratchpad, not kept).
+
+| preset, crf | wall s (r1, r2) | video bytes | SSIM Y | SSIM All | PSNR dB |
+|---|---|---|---|---|---|
+| medium 16 | 6.22, 5.60 | 3,424,704 | .999867 | .999767 | 59.01 |
+| veryfast 13 | 4.84, 4.86 | 4,377,963 | .999889 | .999761 | 59.47 |
+| superfast 12 | 4.47, 4.48 | 8,192,584 | .999947 | .999860 | 63.29 |
+| superfast 10 | 4.51, 4.50 | 9,367,666 | .999964 | .999897 | 65.17 |
+| ultrafast 10 | 4.02, 4.00 | 19,678,247 | .999988 | .999971 | 72.38 |
+| ultrafast 8 | 4.13, 4.05 | 21,537,337 | .999991 | .999978 | 73.57 |
+| ultrafast 6 | 4.01, 4.04 | 22,126,084 | .999993 | .999982 | 74.47 |
+
+- **Profiles:** ultrafast writes H.264 Constrained Baseline (no CABAC, no B-frames). superfast, veryfast and medium write High.
+- **Where the sweep falls short:**
+  - The audit (`docs/bench/audit-0.4.0.md`) found that ultrafast's Baseline profile fails the tricky bench's High-profile format gate.
+  - Bytes vary strongly by film.
+  - No sweep setting was timed in the sandbox except veryfast crf 13 (`p4vf.json`) and ultrafast crf 10 (`p4r040.json`).
