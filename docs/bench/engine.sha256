@@ -1,0 +1,7 @@
+b6bcfff98aba3225ae41a4e54e2ac59ce21c158570b35193839f9555f92849f1  docs/bench/film-engine.md
+44d4048de7bc461ac7caaf4540d24453dcc85f32d82c18711fba883c88fa80a5  docs/bench/notes-engine.md
+d4d234da0a8775e303c96fc6ff62d1f617c5f42694869ee21a64ffd8972c4e0d  docs/bench/engine-facts.md
+ab88e383f566b1f9d781a6ba5727be2e4633a8f14df33ec190419d3738a88df6  bench/engine/derive.py
+2148f719600afa7420d1992323804cafa3ae8850eb36bd758fc128f0ee27f743  bench/assets-engine/MANIFEST.sha256
+# frozen 2026-11-24 by owner ruling 'Freeze and start'
+# 2026-11-24: S4 basis line corrected to match camera position/target (was stale; no run used the old one)
