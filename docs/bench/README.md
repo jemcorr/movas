@@ -59,7 +59,7 @@ The `(tree)` lines hash folders as sorted file hashes, hashed again (`tricky-run
 The rubric was written for the full harness. Rule 1 of its section 8 says: a change is a dated amendment at the end of the file, it states its reason, it applies to every arm, and it leaves the old text in place. Three files cite three different hashes of it:
 
 - `amendments-draft.md`, line 8, cites `31d3a1095fece978…`. That is the rubric as first committed (`126b710`), with no amendments.
-- `brief.md`, line 5, cites `9965ad5637a17026…`. That is the rubric at `674ca78`, whose last amendment is A34. The text of that line names amendments A1 to A33 only, so the line's prose is one amendment behind its hash. `brief.md` is in the archive only.
+- `brief.md`, line 5, cites `9965ad5637a17026…`. That is the rubric at `674ca78`, whose last amendment is A34. The text of that line names amendments A1 to A33 only, so the line's prose is one amendment behind its hash. `brief.md` was removed from the tree in commit `5826913`; read it at `5826913^`.
 - `rubric.sha256` holds `5cd5ceb094f7325e…`, the rubric at `2e70058`, after A40. The check above confirms it.
 
 Every commit that changed `rubric.md` also wrote its new hash into `rubric.sha256`:
@@ -77,7 +77,7 @@ Every commit that changed `rubric.md` also wrote its new hash into `rubric.sha25
 | `347aa42` | 2026-11-24 | A39 | `58697011b5e2a867` |
 | `2e70058` | 2026-11-24 | A40 | `5cd5ceb094f7325e` |
 
-The rubric dates A1 to A28 2026-11-22 and A29 to A40 2026-11-23. A40 says that it was made after the A39 gate results were seen. A reader with archive access can rebuild this table:
+The rubric dates A1 to A28 2026-11-22 and A29 to A40 2026-11-23. A40 says that it was made after the A39 gate results were seen. Anyone can rebuild this table from the repository's history:
 
 ```sh
 for c in $(git log --reverse --format=%h -- docs/bench/rubric.md); do echo "$c $(git show $c:docs/bench/rubric.md | shasum -a 256 | cut -c1-16)"; done
@@ -109,13 +109,13 @@ Amendment records, one line each:
 - **`bench/`.** It holds the run folders, the scorers, the reference renderer of P8, the frozen tool copies (`bench/tools/movas-*`) and the per-arm templates. The P8 scorer (`bench/tricky-score/`) has no public copy. The engine-film scripts in `results/harness/engine/` are copies of `bench/engine/`.
 - **Agent transcripts.** The telemetry in `results/` was computed from them by `lean/telemetry.py`.
 - **Renders.** Masters, references and re-encodes are not kept here. `results/phase7/sheets/` and `results/phase8/reads*/` hold the frame sheets and frame reads.
-- **The unrun full-harness plan.** Its brief, harness design and build prompts are kept only in the private archive.
+- **The unrun full-harness plan.** Its brief, harness design, build prompts and scripts were removed from the tree in commits `e1d2d69` and `5826913`. They remain in the history before those commits.
 
 The main caveat is audit finding 3: most later movas gains come from movas-only reruns on the same films and notes, while every other arm stayed frozen at one round, so those gains are in-sample.
 
 ## Provenance
 
-The frozen files and the run records cite commits and tags of the original repository. The original repository is now a private archive. It keeps every original commit and tag. The public repository starts at a new root commit, so these SHAs do not exist in it.
+The frozen files and the run records cite commits and tags of this repository. Its full history is public, so every cited SHA resolves.
 
 The table lists every cited string that resolves to a commit in `docs/**/*.md`, `CHANGELOG.md` and `README.md`, plus the release tags the records cite (`v0.1.0` to `v0.4.0`). Tree columns give the first 12 characters of `git rev-parse <commit>:<folder>`. A dash means the folder is absent.
 
@@ -161,7 +161,7 @@ The table lists every cited string that resolves to a commit in `docs/**/*.md`, 
 
 "Contained in" names the first release tag that contains the commit. The six tag rows without a cited SHA (`6bbe804`, `a7e1793`, `a28ce44`, `832568a`, `4dc2818`, `95b7edd`) are cited by tag name only.
 
-A reader with archive access can match every row with `git rev-parse <commit>:tool` and the same for `runtime` and `programs`. A reader with only the public repository can run the same commands on the public release and compare the result with the last row, `v0.4.0`. The public release is 0.4.1. On 2026-11-29 the 0.4.1 candidate's `programs` tree equalled the `v0.4.0` row. Its `tool` and `runtime` trees differed, because 0.4.1 changes six files there (see `CHANGELOG.md`, 0.4.1). The bench's frozen tool copies are 0.4.0 and earlier; the audit found that `bench/tools/movas-{0.3.5,0.3.6,0.3.8,0.4.0}` equal their tags.
+Anyone can match every row with `git rev-parse <commit>:tool` and the same for `runtime` and `programs`. The public release is 0.4.1. On 2026-11-29 the 0.4.1 candidate's `programs` tree equalled the `v0.4.0` row. Its `tool` and `runtime` trees differed, because 0.4.1 changes six files there (see `CHANGELOG.md`, 0.4.1). The bench's frozen tool copies are 0.4.0 and earlier; the audit found that `bench/tools/movas-{0.3.5,0.3.6,0.3.8,0.4.0}` equal their tags.
 
 ## Layout
 
@@ -169,4 +169,4 @@ A reader with archive access can match every row with `git rev-parse <commit>:to
 - `results/`: the raw numbers, tables, frame sheets and frame reads of each phase, and public copies of harness scripts (`results/harness/`, `results/phase7/harness/`, `results/phase8/harness/`).
 - `tricky-consistency/`: the scripts behind `tricky-consistency.md`, which rechecked the derived numbers of `film-tricky.md`.
 
-The full-harness plan that never ran (its brief, harness design, integration notes, build prompts and scripts), with its security audits of each tool and its review diffs, is kept only in the private archive.
+The full-harness plan that never ran (its brief, harness design, integration notes, build prompts and scripts), with its security audits of each tool and its review diffs, was removed from the tree in commits `e1d2d69` and `5826913` and remains in the history before them.
