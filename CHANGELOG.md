@@ -13,6 +13,7 @@ While the version is 0.x, a minor bump may break the score syntax, the CLI or th
 ### Changed
 
 - `do` ends DONE WITH UNCONFIRMED MOVES when a text moved that the edit did not name, and does not save that version. `./movas do --moves=<ids>` confirms the named moves; the edited line's own texts are confirmed already. Before, the move was an info line and the version was saved.
+- When `do` asks for `./movas purity` on a slow film, it and the brief say to run it once in the foreground with a 10-minute timeout, not in the background.
 
 ### Fixed
 

@@ -1277,7 +1277,7 @@ const startPurity = async (ctx: DoCtx, flags: Set<string>): Promise<{ run: Promi
   const ask = "programs changed since the last save: run ./movas purity before you report done.";
   if (flags.has("--nopurity")) return ask;
   const last = await Deno.readTextFile(`${ctx.WORK}/purity-memo.json`).then((t) => JSON.parse(t).last_secs as number | undefined).catch(() => undefined);
-  if (last !== undefined && last > PURITY_INLINE_MAX_S) return `${ask} Its last run here took ${Math.round(last)} s: give it a long limit or run it in the background.`;
+  if (last !== undefined && last > PURITY_INLINE_MAX_S) return `${ask} Its last run here took ${Math.round(last)} s: run it once in the foreground with a 10-minute timeout (600000 ms), not in the background; its last line is the verdict.`;
   const port = String(parseInt(ctx.PORT) + 30000);
   return { run: (async () => {
     const o = await new Deno.Command("python3", { args: ["-B", `${ctx.TOOL ?? ctx.HERE}/tool/purity.py`], cwd: ctx.HERE, stdout: "piped", stderr: "piped", env: { MOVAS_PORT: port } }).output();
