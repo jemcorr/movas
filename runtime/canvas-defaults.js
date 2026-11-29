@@ -81,7 +81,7 @@
       d.set.call(this, v);
       if (lighterWarned || v !== "lighter" || own.has(this) || !globalThis.__movasFonts) return;
       lighterWarned = true;
-      console.warn(`canvas: "lighter" on a 2D canvas adds in 8 bits per channel and clips each channel at 255, so light summed past white is lost before a later blur or bloom reads it. Where many additive marks overlap (particles, sparks, glows), add them in a float GL target instead: see ./movas help gl.`);
+      console.warn(`canvas: "lighter" on a 2D canvas adds in 8 bits per channel and clips each channel at 255, so light summed past white is lost before a later blur or bloom reads it. Where many additive marks overlap (particles or glows), add them in a float GL target instead: see ./movas help gl.`);
     } });
   }
 })();

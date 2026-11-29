@@ -4,26 +4,33 @@ movas follows [Semantic Versioning](https://semver.org/). The version lives in `
 
 While the version is 0.x, a minor bump may break the score syntax, the CLI or the render output; a patch bump does not. From 1.0.0, a breaking change needs a major bump.
 
-## 0.4.0 (unreleased)
+## 0.4.1 (unreleased)
 
 ### Changed
 
-- **Default master encode:** the default is now x264 `ultrafast` crf 10, replacing `medium` crf 16. On the bench film (1,800 frames, 1080x1920), a full render took 4.0 s against 5.6 to 6.2 s unsandboxed. Quality rose from SSIM Y .999867 and PSNR 59.0 dB to .999988 and 72.4 dB, measured against a lossless render. The video stream grew from 3.4 to 19.7 MB. Every master's bytes change, and old cache entries no longer match. Measurements: `docs/perf-gap/REPORT.md` sections 9 and 10.
+- Examples in the syntax help, the compiler's `nudge=` error, the GL precision notes and this changelog no longer reuse values and ids from the bench films.
+- The brief gives `--final` as about 1 to 2 s slower than the default on a 60 s film.
+
+## 0.4.0 (2026-11-29)
+
+### Changed
+
+- **Default master encode:** the default is now x264 `ultrafast` crf 10, replacing `medium` crf 16. On the bench film (1,800 frames, 1080x1920), a full render took 4.0 s against 5.6 to 6.2 s unsandboxed. Quality rose from SSIM Y .999867 and PSNR 59.0 dB to .999988 and 72.4 dB, measured against a lossless render. The video stream grew from 3.4 to 19.7 MB, and the profile changed from H.264 High to Constrained Baseline (no CABAC, no B-frames): use `--final` where a High-profile or smaller file is required. Every master's bytes change, and old cache entries no longer match. Measurements: `docs/perf-gap/REPORT.md` sections 9 to 11.
 - **Renderer:** the pinned headless shell is now the release Chrome for Testing 149.0.7827.155, replacing the 157.0.8080.0 DCHECK build. Readback in a full render fell from about 5.0 s to 0.55 s. The output bytes are the same, and purity passes.
 - **Encoder input:** the encoders read frames from a loopback TCP socket instead of stdin.
 - **Frame transfer:** the page sends only the 16 KB blocks of a frame that changed, and Deno rebuilds each frame whole. Output bytes are unchanged, and purity passes.
 - **Module cache:** the install keeps its own Deno module cache in `<install>/.deno`. Fill it once with `./movas warm`. doctor skips that folder.
-- Together, the last three changes bring a sandboxed cold full render to 88% of 0.3.9's time.
+- Together, the last three changes bring a sandboxed cold full render to 88% of 0.3.9's time. Most of the module-cache share comes from the sandbox's fresh `HOME`, which made Deno recompile every module on every run; a user with a warm Deno cache sees little of it.
 
 ### Added
 
-- **`render --final`:** x264 `veryfast` crf 13, for the file you ship. It makes about a fifth of the default's bytes. Quality (SSIM Y .999889, PSNR 59.5 dB) stays at or above the old medium crf 16 default, except SSIM All, which is .000006 lower. It takes about 1 s longer on a 60 s film. Cache entries are kept per encoder setting, so the first `--final` render redraws every frame.
+- **`render --final`:** x264 `veryfast` crf 13, for the file you ship. It writes H.264 High. Its video stream is about a fifth (22%) of the default's; the whole file, audio included, is 31%. Luma quality (SSIM Y .999889, PSNR Y 58.7 dB) is above the old medium crf 16 default (.999867, 58.0 dB). Chroma is slightly below it: PSNR U 60.8 against 61.4 dB, PSNR V 62.7 against 63.5 dB, SSIM All .000006 lower. It takes about 1 s longer on a 60 s film. Cache entries are kept per encoder setting, so the first `--final` render redraws every frame.
 
 ## 0.3.8 (2026-11-28)
 
 ### Added
 
-- `do` lists texts that rest somewhere new while their words are unchanged (`texts moved (words unchanged): s5.bdc x -147 px`). The plan pass records each text's box on the first frame it shows whole, and the saved version keeps those boxes. In the 0.3.7 cheap-notes round, all 4 failing movas runs had moved an axis label that the note keeps in place (`s5.bdc` in 3, `s5.tdc` in 1), and nothing they read named it. Replayed on all 54 movas runs of that round, the line prints on those 4 and on none of the 50 passing runs.
+- `do` lists texts that rest somewhere new while their words are unchanged (`texts moved (words unchanged): <scene>.<id> x -147 px`). The plan pass records each text's box on the first frame it shows whole, and the saved version keeps those boxes. In the 0.3.7 cheap-notes round, all 4 failing movas runs had moved a label that the note keeps in place, and nothing they read named it. Replayed on all 54 movas runs of that round, the line prints on those 4 and on none of the 50 passing runs.
 
 ### Changed
 
@@ -33,7 +40,7 @@ While the version is 0.x, a minor bump may break the score syntax, the CLI or th
 
 ### Added
 
-- `do` lists the sound rows an edit moved against their cause, grouped by file and shift (`sounds: 23 rows move against their cause: burst.wav x8 f2175-2208 +15f, ...`). Before, its length line counted only score events, so a hand edit that shifted every sound row after a frame showed no sound at all. In the 0.3.6 tricky chains, a C5 agent moved 8 sounds the note keeps in place, and nothing it read named them.
+- `do` lists the sound rows an edit moved against their cause, grouped by file and shift (`sounds: 23 rows move against their cause: hit.wav x8 f900-930 +15f, ...`). Before, its length line counted only score events, so a hand edit that shifted every sound row after a frame showed no sound at all. In the 0.3.6 tricky chains, a C5 agent moved 8 sounds the note keeps in place, and nothing it read named them.
 
 ### Changed
 
@@ -57,7 +64,7 @@ Changed
 Changed
 - A verb `do` that retimes a line a program draws from a frame literal of its own (`if (F >= 450)`) now gives that literal the same shift as the score (450 to 420) and re-checks, instead of refusing with "make the score edit by hand". It prints a `program:` line naming the file, line and values; `do undo` puts back both files. It does this only when every such line names one literal that occurs once on its line, and refuses as before otherwise.
 - `bed:` lines no longer keep a hand `do` from saving its version. A note that changes the bed on purpose left the next note's `do` reporting the previous note's changes as its own.
-- A `new:` line from `do` says when the same rule already stands as known issues elsewhere, how many, how many carry the same value, and which (`new: min.text s2.l_wall: largest 34.0 px, rule 48 (23 known min.text issues already stand, 6 with the same value: s2.l_piston, ...)`), so an element made like its siblings reads as that.
+- A `new:` line from `do` says when the same rule already stands as known issues elsewhere, how many, how many carry the same value, and which (`new: min.text <scene>.<id>: largest 34.0 px, rule 48 (23 known min.text issues already stand, 6 with the same value: <scene>.<id>, ...)`), so an element made like its siblings reads as that.
 
 ## 0.3.4 (2026-11-28)
 
@@ -80,7 +87,7 @@ Added
 - Text a program draws across the left or right edge of its 2D canvas prints a `page log: text:` warning with its alignment, anchor and span (at most 8, one per anchor). The compositor's own canvases are not audited, and text across the top or bottom edge is not warned, as scrolling text crosses those on purpose.
 - The first `globalCompositeOperation = "lighter"` on a program's 2D canvas prints a `page log: canvas:` note: canvas adds in 8 bits and clips at white, so a later blur or bloom reads clipped light.
 - `help gl` says where precision is lost (RGBA8 framebuffer and canvases) and how to keep values above 1 in a float target.
-- `sfx file @t nudge=385` (samples at 48 kHz) or `nudge=-2.5ms` starts a sound less than a frame from its score time, in the mix only, so a sample-exact cue no longer needs a hand-built premix.
+- `sfx file @t nudge=200` (samples at 48 kHz) or `nudge=-2.5ms` starts a sound less than a frame from its score time, in the mix only, so a sample-exact cue no longer needs a hand-built premix.
 - `render` prints `progress:` lines on stderr as it goes: how many frames it will draw and how many chunks come from the cache, then the frames drawn every 10 s. They show when the output is redirected.
 - `purity` says up front that it takes a little longer than one full render, and how long the last run took.
 - A plain `do` says when `film/` is unchanged since the last saved version, so a hand edit that did not land (a failed `sed`) is not read as checked.

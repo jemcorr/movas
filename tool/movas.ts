@@ -469,10 +469,10 @@ export const solve = (film: Film, publicDir?: string): Solved => {
     try { causeBeat = get(cause); } catch { /* an unknown name already failed evalAt above */ }
     if (l.verb === "sfx") {
       pushRow(`${scene}.sfx${idx}`, scene, l.at ?? "", base, l.id ?? "", parseFloat(l.kv.vol ?? "1"), l.loc, cause, causeBeat);
-      // nudge=: a start finer than a frame, in samples at 48 kHz (nudge=385) or milliseconds (nudge=-2.5ms), added at mix time.
+      // nudge=: a start finer than a frame, in samples at 48 kHz (nudge=200) or milliseconds (nudge=-2.5ms), added at mix time.
       if (l.kv.nudge !== undefined) {
         const m = /^([+-]?\d+(?:\.\d+)?)(ms)?$/.exec(l.kv.nudge);
-        if (!m) P.push({ level: "error", code: "sfx.nudge", msg: `sfx ${l.id}: nudge=${l.kv.nudge} is not a number of samples (nudge=385) or milliseconds (nudge=-2.5ms)`, loc: l.loc });
+        if (!m) P.push({ level: "error", code: "sfx.nudge", msg: `sfx ${l.id}: nudge=${l.kv.nudge} is not a number of samples (nudge=200) or milliseconds (nudge=-2.5ms)`, loc: l.loc });
         else sfx[sfx.length - 1].nudge = m[2] ? Math.round(parseFloat(m[1]) * 48) : Math.round(parseFloat(m[1]));
       }
       continue;

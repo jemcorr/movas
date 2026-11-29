@@ -10,7 +10,7 @@ Verbs:
 - `text`, `tag`, `typed`, `credits`, `panel`, `mark` place other text. A format adds verbs: a film with `use chat` in `film/meaning.txt` has `msg` and `chat`.
 - `text n @t from=800 "3,000"`: a program that counts up to the line's number reads `from` as its start; every number it draws between the two passes the text check.
 - `cue id @t key=value` is any named moment a program reads. `end @t` ends the scene.
-- `sfx file @t vol= nudge=`, or `sfx=file:vol[+-offset],...` attached to any line. `hits=` gives one sound per word group. `pulse @t n= every= files= vol=` makes a run of sounds. A score time falls on a frame; `nudge=385` (samples at 48 kHz) or `nudge=-2.5ms` moves an `sfx` line's start by less than a frame, in the mix only.
+- `sfx file @t vol= nudge=`, or `sfx=file:vol[+-offset],...` attached to any line. `hits=` gives one sound per word group. `pulse @t n= every= files= vol=` makes a run of sounds. A score time falls on a frame; `nudge=200` (samples at 48 kHz) or `nudge=-2.5ms` moves an `sfx` line's start by less than a frame, in the mix only.
 - `vo id @t file=vo/a.wav gain=1 "spoken words"` plays speech. `clip id @t file=clips/x.mp4 in=2 dur=5s` shows video. Their length comes from the file, so `@id.out` is when it ends and a line with no time follows the one before it. Run `./movas probe` after adding a file. `duck bed gain=0.3 on=vo` lowers the music under speech.
 - `var name "value"` at film level and `${name}` anywhere make variants. `MOVAS_SET='{"name":"x"}' ./movas render` overrides it.
 - `flash=color:peak:lenf` on any line. `assert id on=kick` fails the build if an event leaves the kick.
