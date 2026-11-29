@@ -586,7 +586,7 @@ export const solve = (film: Film, publicDir?: string): Solved => {
   const pushRow = (key: string, scene: string, at: string, b: number, tok: string, vol: number, loc: Loc, cause: string, causeBeat: number) => {
     const file = pathOf(tok);
     sfx.push({ key, scene, at, beat: b, frame: frameOf(c, b), file, vol, cls: classOfFile(file), loc, cause, offsetFrames: Math.round((b - causeBeat) * c.fpb) });
-    if (publicDir && !existsSync(join(publicDir, file)) && !(Deno.env.get("MOVAS_FILM") && existsSync(join(Deno.env.get("MOVAS_FILM")!, file)))) P.push({ level: "error", code: "asset.missing", msg: `${key}: sound file ${file} does not exist`, loc });
+    if (publicDir && !existsSync(join(publicDir, file)) && !(Deno.env.get("MOVAS_FILM") && existsSync(join(Deno.env.get("MOVAS_FILM")!, file))) && !(Deno.env.get("MOVAS_FILM") && existsSync(join(Deno.env.get("MOVAS_FILM")!, "film", file)))) P.push({ level: "error", code: "asset.missing", msg: `${key}: sound file ${file} does not exist`, loc });
   };
   const evalVol = (spec: string, i: number): number => {
     const m = /^ramp\((.*)\)$/.exec(spec);

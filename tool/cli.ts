@@ -643,8 +643,8 @@ else if (cmd === "help") {
     ...s.media.filter((m: any) => m.verb === "clip" && m.file).map((m: any) => m.file),
     ...s.film.assets.filter((a: any) => a.kv?.file).map((a: any) => a.kv.file),
   ].filter(Boolean));
-  if (PUBLIC) for (const f of [...mediaFiles].sort()) { try { await Deno.stat(`${PUBLIC}/${f}`); } catch { try { await Deno.stat(`${ROOT}/${f}`); continue; } catch { /* in neither folder */ } const rel = (() => { for (const d of [`${ROOT}/film`, PUBLIC]) { try { Deno.statSync(`${d}/${f}`); return relPath(ROOT, `${d}/${f}`); } catch { /* not there */ } } return null; })();
-      errs.push({ level: "error", code: "media.missing", msg: `${f} is not in the public folder (${PUBLIC}); the render would stop on it. Media paths are relative to that folder or to the film folder${rel ? `: this file is at ${rel}` : ""}.` }); } }
+  if (PUBLIC) for (const f of [...mediaFiles].sort()) { try { await Deno.stat(`${PUBLIC}/${f}`); } catch { try { await Deno.stat(`${ROOT}/${f}`); continue; } catch { try { await Deno.stat(`${ROOT}/film/${f}`); continue; } catch { /* in none of the three folders */ } } const rel = (() => { for (const d of [`${ROOT}/film`, PUBLIC]) { try { Deno.statSync(`${d}/${f}`); return relPath(ROOT, `${d}/${f}`); } catch { /* not there */ } } return null; })();
+      errs.push({ level: "error", code: "media.missing", msg: `${f} is not in the public folder (${PUBLIC}); the render would stop on it. Media paths are relative to that folder, to the film folder or to its film/ folder${rel ? `: this file is at ${rel}` : ""}.` }); } }
   const ms = (performance.now() - t0).toFixed(1);
   await ensureHistory();
   // Compared with the last saved version, so one command answers "is it valid" and "what did it do".

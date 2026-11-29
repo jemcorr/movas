@@ -14,7 +14,7 @@ async function decode(file: string, cacheDir: string): Promise<Float32Array> {
   const copy = new Uint8Array(raw); return new Float32Array(copy.buffer, 0, copy.byteLength / 4);
 }
 /** A media path: the public folder first, then the film's own folder (film/audio/mix.wav and the like). */
-export const at = (o: { root: string; alt?: string }, f: string) => { const p = `${o.root}/${f}`; if (!o.alt) return p; try { Deno.statSync(p); return p; } catch { const q = `${o.alt}/${f}`; try { Deno.statSync(q); return q; } catch { return p; } } };
+export const at = (o: { root: string; alt?: string }, f: string) => { const p = `${o.root}/${f}`; if (!o.alt) return p; for (const q of [p, `${o.alt}/${f}`, `${o.alt}/film/${f}`]) { try { Deno.statSync(q); return q; } catch { /* next candidate */ } } return p; };
 export type MixOpts = { root: string; alt?: string; cache: string; music: any; sfxGain: number; duckFloor: number; release: number; capFrames: number; gains?: Record<string, number> };
 /** Returns stems and their sum as interleaved float32 stereo. A changed row costs only its own addition. */
 export async function mix(solved: any, o: MixOpts) {
