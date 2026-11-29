@@ -16,6 +16,8 @@ const PUBLIC = args.public ?? Deno.env.get("MOVAS_PUBLIC") ?? "";
 if (!PUBLIC) { console.error("MOVAS_PUBLIC is not set. Add MOVAS_PUBLIC=<folder holding fonts/ and sfx/> to .movasrc."); Deno.exit(2); }
 const SHELL = args.shell ?? Deno.env.get("MOVAS_SHELL") ?? "";
 if (!SHELL) { console.error("MOVAS_SHELL is not set. Add MOVAS_SHELL=<path of the headless shell binary> to .movasrc."); Deno.exit(2); }
+// The shell and ffmpeg builds join every chunk's key: a new build can draw or encode other pixels from the same display lists.
+const buildIds = Promise.all([[SHELL, "--version"], ["ffmpeg", "-version"]].map(async ([c, a]) => { try { const o = await new Deno.Command(c, { args: [a], stdout: "piped", stderr: "null" }).output(); return new TextDecoder().decode(o.stdout).split("\n")[0].trim(); } catch { return `unknown:${c}`; } })).then((v) => v.join("|"));
 const THREE = Deno.env.get("MOVAS_THREE") ?? ""; // The three.js package folder. Only a film that imports three needs it.
 const WORK = args.work ?? `${ROOT}/.work`;
 const PORT = parseInt(args.port ?? "3517");
@@ -173,7 +175,7 @@ const startAudio = async () => {
   const a0 = performance.now();
   const f32 = `${WORK}/mix.f32`;
   const mixOpts = { root: PUBLIC, alt: ROOT, cache: `${WORK}/clips`, music: film.music, sfxGain: parseFloat(args.sfxgain ?? String(film.sfxGain)), duckFloor: film.duck?.gain ?? 0.6, release: 8, capFrames: 90 };
-  const sized = await Promise.all([...new Set([...solved.sfx.map((r: any) => r.file), film.music?.file].filter(Boolean))].sort().map(async (f) => `${f}:${(await Deno.stat(at(mixOpts, f))).size}`));
+  const sized = await Promise.all([...new Set([...solved.sfx.map((r: any) => r.file), film.music?.file].filter(Boolean))].sort().map(async (f) => `${f}:${await sha(await Deno.readFile(at(mixOpts, f)))}`));
   const audioKey = (await sha(new TextEncoder().encode(JSON.stringify({ sfx: solved.sfx, ducks: solved.ducks, duckSpans: solved.duckSpans ?? [], clock: solved.clock, trim: solved.trimBeats, n: solved.durationFrames, o: { ...mixOpts, root: "", alt: "", cache: "" }, preview, sized, mix: await sha(await Deno.readFile(`${HERE}/runtime/mix.ts`)) })))).slice(0, 24);
   const keptAudio = `${WORK}/audio-cache/${audioKey}.m4a`;
   const samples = Math.round(solved.durationFrames * (48000 / (solved.clock.fps ?? 30)));
@@ -241,7 +243,7 @@ for (const root of PROGRAM_ROOTS) for (const name of (await dirsOf(root)).sort()
 // Scene modules can draw pixels themselves (a GL context of their own, canvases baked into images), not only emit display
 // lists, so their code and everything it imports joins every chunk's key. An edit to scene code redraws the whole film.
 const sceneKey = await hashFiles(await withImports((await Promise.all(PROGRAM_ROOTS.map((r) => jsUnder(`${r}/scenes`)))).flat()));
-const encKey = (await sha(new TextEncoder().encode(`${runtimeKey}|${formatId}|${scale}|${preset}|${crf}|${CHUNK}|${film.fps}|${threads}`))).slice(0, 16);
+const encKey = (await sha(new TextEncoder().encode(`${runtimeKey}|${await buildIds}|${formatId}|${scale}|${preset}|${crf}|${CHUNK}|${film.fps}|${threads}`))).slice(0, 16);
 const cacheDir = `${WORK}/cache/${formatId}-${scale}-${preset}-${crf}`; await Deno.mkdir(cacheDir, { recursive: true });
 // Cache key completeness: the page's fonts and every clip, image and model the score names join the chunk key by content
 // hash. A warm hash cache costs one stat per file. The GL renderer joins the key at plan time, once the page reports it.

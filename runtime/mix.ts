@@ -3,8 +3,8 @@
 const SR = 48000;
 const run = async (cmd: string[]) => { const p = await new Deno.Command(cmd[0], { args: cmd.slice(1), stdout: "piped", stderr: "piped" }).output(); if (!p.success) throw new Error(new TextDecoder().decode(p.stderr)); return p.stdout; };
 async function decode(file: string, cacheDir: string): Promise<Float32Array> {
-  const stat = await Deno.stat(file);
-  const key = `${file.replace(/[^a-z0-9._-]/gi, "_")}.${stat.size}.f32`;
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", await Deno.readFile(file)));
+  const key = `${file.replace(/[^a-z0-9._-]/gi, "_")}.${[...digest.slice(0, 8)].map((x) => x.toString(16).padStart(2, "0")).join("")}.f32`;
   const cached = `${cacheDir}/${key}`;
   try { const b = await Deno.readFile(cached); return new Float32Array(b.buffer, b.byteOffset, b.byteLength / 4); } catch { /* decode below */ }
   const probe = new TextDecoder().decode(await run(["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=channels", "-of", "csv=p=0", file])).trim();

@@ -4,6 +4,14 @@ movas follows [Semantic Versioning](https://semver.org/). The version lives in `
 
 While the version is 0.x, a minor bump may break the score syntax, the CLI or the render output; a patch bump does not. From 1.0.0, a breaking change needs a major bump.
 
+## 0.4.2 (unreleased)
+
+### Fixed
+
+- The chunk cache key includes the headless shell's and ffmpeg's version lines. Before, a new shell or ffmpeg build kept serving chunks drawn or encoded by the old one. Every cached chunk misses once.
+- The audio cache and the clip decode cache are keyed by each clip's content (SHA-256) instead of its size, so a clip replaced by another of the same size is mixed again. Every cached mix and decoded clip misses once.
+- `./movas help gl` prints the GL program contract outside a film folder; it used to fail while loading the film.
+
 ## 0.4.1 (2026-11-29)
 
 ### Changed
