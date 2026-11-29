@@ -21,7 +21,9 @@ const WORK = args.work ?? `${ROOT}/.work`;
 const PORT = parseInt(args.port ?? "3517");
 const filmDir = args.film ? (args.film.startsWith("/") ? args.film : `${Deno.cwd()}/${args.film}`) : `${ROOT}/film`;
 const preview = "preview" in args, scale = parseFloat(args.scale ?? (preview ? "0.5" : "1"));
-const preset = args.preset ?? (preview ? "veryfast" : "medium"), crf = args.crf ?? (preview ? "24" : "16"), threads = args.threads ?? "3", maxEnc = parseInt(args.encoders ?? "6");
+// Default: x264 ultrafast crf 10, the fastest full render and the highest quality measured (docs/perf-gap/REPORT.md). --final: veryfast crf 13, about a fifth of the bytes at the old medium crf 16 quality, for the file you ship.
+const final = "final" in args;
+const preset = args.preset ?? (preview ? "veryfast" : final ? "veryfast" : "ultrafast"), crf = args.crf ?? (preview ? "24" : final ? "13" : "10"), threads = args.threads ?? "3", maxEnc = parseInt(args.encoders ?? "6");
 // Each frame is queued on its chunk's ffmpeg stdin and acked at once, with at most --feedq frames (default 60, ~187 MB at 1080x1920) not yet written.
 const FEEDQ = parseInt(args.feedq ?? "60"), inq: Promise<void>[] = [];
 // --hashonly draws and hashes raw frames (into --pixhash) with no encoder, cache write, concat or audio: purity's renders.
