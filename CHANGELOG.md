@@ -4,7 +4,7 @@ movas follows [Semantic Versioning](https://semver.org/). The version lives in `
 
 While the version is 0.x, a minor bump may break the score syntax, the CLI or the render output; a patch bump does not. From 1.0.0, a breaking change needs a major bump.
 
-## 0.5.0 (unreleased)
+## 0.5.0 (2026-11-29)
 
 ### Added
 
@@ -13,7 +13,13 @@ While the version is 0.x, a minor bump may break the score syntax, the CLI or th
 ### Changed
 
 - `do` ends DONE WITH UNCONFIRMED MOVES when a text moved that the edit did not name, and does not save that version. `./movas do --moves=<ids>` confirms the named moves; the edited line's own texts are confirmed already. Before, the move was an info line and the version was saved.
+- When `do` adds a line, it also gives the new line's time as a beat offset from the line before, `@<prev>+<n>b`.
 - When `do` asks for `./movas purity` on a slow film, it and the brief say to run it once in the foreground with a 10-minute timeout, not in the background.
+- Media files also resolve under the film's `film/` folder, after the public folder and the film folder.
+- `./movas look` with two or more frames and no range puts them on one sheet, as `--sheet` does.
+- `./movas help gl` prints the `drawTextLine` signature.
+- The film map names each program file once per row: `a.js:12,40`.
+- The brief is about 40% shorter (3.8k characters, from 6.5k). The encoder options and font loading moved to `./movas help`.
 
 ### Fixed
 
