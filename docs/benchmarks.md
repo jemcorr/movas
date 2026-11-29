@@ -28,6 +28,8 @@ movas; Remotion 4.0.545 (the control in every phase); HyperFrames 0.9.64; GiveMo
 
 The audit found no code in `tool/`, `runtime/`, `programs/` or `checks/` that recognises a bench film, note, id, scene or frame. It did find bench-specific content in agent-facing docs (finding 4): the `nudge=385` example in `tool/syntax.md` is the P8 film's answer, and a spark-layer recipe in `tool/programs.md` matches a P8 check. Both are general features with a bench-shaped example. 0.4.1 removed both examples.
 
+The 0.5.x reruns (P4, P5, P7, P8) are in [bench/rerun-0.5.md](bench/rerun-0.5.md). No audit has read them yet, and all of them are in-sample. 0.5.0 repeated finding 4's fault: its formula example was a P7 note's expected text. The affected runs are set aside there, and `bench/lean/answer_leak.py` now checks each frozen tool copy for card answers before a batch.
+
 ## P1: first cuts
 
 Eight arms built a 60 s film (1,800 frames, 1080x1920, 30 fps) from an exact spec, Opus at high effort, one run each, all eight at once. Every arm delivered a correct-format master inside the cap.
