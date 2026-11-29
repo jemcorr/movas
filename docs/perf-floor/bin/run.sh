@@ -1,12 +1,12 @@
 #!/bin/bash
 # run.sh <label> <shellname: s149|pinned> [render args...]
-S=/private/tmp/claude-501/-Users-eduardocorrea-git-movas/bdd52065-fd88-4651-a0ee-c3b07fced245/scratchpad/floor
-IDLE=/Users/eduardocorrea/git/movas/bench/lean-runs/tricky-v038-idle/run.log
+S=$SCRATCH/floor
+IDLE=$REPO/bench/lean-runs/tricky-v038-idle/run.log
 if [ -f "$IDLE" ] && grep -q "idle at" "$IDLE"; then echo "IDLE-STARTED: bench running, stop"; exit 99; fi
 label=$1; shift; sh=$1; shift
 case $sh in
-  s149) SHELLP=/Users/eduardocorrea/git/movas/vendor/_dl-149.0.7827.155/unpacked/chrome-headless-shell-mac-arm64/chrome-headless-shell;;
-  pinned) SHELLP=/Users/eduardocorrea/git/movas/vendor/chrome-headless-shell-mac-arm64/chrome-headless-shell;;
+  s149) SHELLP=$REPO/vendor/_dl-149.0.7827.155/unpacked/chrome-headless-shell-mac-arm64/chrome-headless-shell;;
+  pinned) SHELLP=$REPO/vendor/chrome-headless-shell-mac-arm64/chrome-headless-shell;;
   *) SHELLP=$sh;;
 esac
 FILM=${FILM:-$S/film}

@@ -12,8 +12,8 @@ Appends one JSON line per run to $S/runs.jsonl.
 import json, os, re, subprocess, sys, time, statistics as st, hashlib
 from pathlib import Path
 
-S = Path("/private/tmp/claude-501/-Users-eduardocorrea-git-movas/bdd52065-fd88-4651-a0ee-c3b07fced245/scratchpad")
-BENCH = Path("/Users/eduardocorrea/git/movas/bench")
+S = Path("$SCRATCH")
+BENCH = Path("$REPO/bench")
 RUNS = BENCH / "lean-runs"
 LOADMAX = float(os.environ.get("LOADMAX", "6"))
 TAG = os.environ.get("TAG", "")

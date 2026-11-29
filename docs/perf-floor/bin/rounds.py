@@ -1,6 +1,6 @@
 # rounds.py <rounds> <shell> "label|args" ... : runs every variant once per round, order reversed on odd rounds.
 import subprocess, sys, json, shlex
-S = "/private/tmp/claude-501/-Users-eduardocorrea-git-movas/bdd52065-fd88-4651-a0ee-c3b07fced245/scratchpad/floor"
+S = "$SCRATCH/floor"
 R, shell = int(sys.argv[1]), sys.argv[2]
 vs = [v.split("|", 1) for v in sys.argv[3:]]
 res = {l: [] for l, _ in vs}

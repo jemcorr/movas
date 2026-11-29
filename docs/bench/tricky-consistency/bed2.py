@@ -4,7 +4,7 @@ import numpy as np, sys, csv, io, re, subprocess
 from scipy.io import wavfile
 np.seterr(over='ignore')
 SR=48000
-OUT='/private/tmp/claude-501/-Users-eduardocorrea-git-movas/bdd52065-fd88-4651-a0ee-c3b07fced245/scratchpad/fixes/'
+OUT='$SCRATCH/fixes/'
 def h32(x):
     x=x.astype(np.uint32)
     x^=x>>np.uint32(16); x=(x*np.uint32(0x7FEB352D)).astype(np.uint32)
@@ -92,12 +92,12 @@ def fx_all():
     fx['_bitdiff']=int(np.sum(np.abs(old-x)>1e-12))
     r=np.arange(2880); tt=r/SR
     fx['burst']=np.stack([0.8*nzL(r)*np.exp(-tt/0.02),0.8*nzR(r)*np.exp(-tt/0.02)],1)
-    A='/Users/eduardocorrea/git/movas/bench/assets/sfx/'
+    A='$REPO/bench/assets/sfx/'
     for nm in ['pop','tick','click_a','click_b','impact','end_hit','whoosh','riser']:
         sr,d=wavfile.read(A+nm+'.wav'); fx[nm]=d.astype(np.float64)/32768
     return fx
 def events():
-    src=open('/Users/eduardocorrea/git/movas/docs/bench/film-tricky.md').read()
+    src=open('$REPO/docs/bench/film-tricky.md').read()
     blk=re.search(r'```csv[^\n]*\nid,frame,start(.*?)```',src,re.S).group(0)
     blk=blk.split('\n',1)[1].rsplit('```',1)[0]
     return [(r['id'],int(r['frame']),int(r['start']),r['sound'],float(r['level'])) for r in csv.DictReader(io.StringIO(blk))]

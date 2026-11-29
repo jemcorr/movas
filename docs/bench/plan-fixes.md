@@ -29,8 +29,8 @@ Fix.
 Note: a deduplicated chunk is never drawn in either render, so `purity` cannot test it. That is acceptable: the chunk cache would serve the same file for it in any render.
 
 Verify.
-1. `cp -Rc bench/lean-runs/P5-movas-clean/work /private/tmp/claude-501/movas-fix/clean` (APFS clone).
-2. `MOVAS_FILM=/private/tmp/claude-501/movas-fix/clean /Users/eduardocorrea/git/movas/movas purity` must print `PASS purity` (or noise lines only) where it printed the 1770/1800 error.
+1. `cp -Rc bench/lean-runs/P5-movas-clean/work $TMP/movas-fix/clean` (APFS clone).
+2. `MOVAS_FILM=$TMP/movas-fix/clean $REPO/movas purity` must print `PASS purity` (or noise lines only) where it printed the 1770/1800 error.
 3. On the same copy, `./movas render --nocache --pixhash=<abs path>`: the file must have 1,800 keys, and keys 150..179 must equal 120..149.
 4. On the approved benchmark film (no identical chunks), `./movas purity` must still pass, unchanged.
 5. `./movas test-rules` (78 tests) passes.
@@ -62,7 +62,7 @@ Risk: low. If the shell needs the debug port for anything undocumented, dropping
 
 ## 3. `./movas film` warns `craft.sync` on a clean film
 
-Status: cause confirmed by recomputing the statistic from `P5-movas-clean/work/out/master.mp4` and its spec (`.work/film-px-8e2d9408e21afd36b97807ee.json.spec`). Scratch script: `/private/tmp/claude-501/movas-plan/lag.py`.
+Status: cause confirmed by recomputing the statistic from `P5-movas-clean/work/out/master.mp4` and its spec (`.work/film-px-8e2d9408e21afd36b97807ee.json.spec`). Scratch script: `$TMP/movas-plan/lag.py`.
 
 Cause. `tool/film_px.py:181-188` scans one lag for the whole film: the mean, over all 62 events, of a broadband energy rise (`envelope()`, `film_px.py:136-140`: first difference, 400-sample hops, rise over 3 hops) at each lag from -10 to +10 frames. The recomputed curve has three peaks of the same height: -8 frames 30.9 dB, 0 frames 27.3 dB, +7 frames 27.4 dB. The spacing is 7.5 frames, the eighth note of the 120 BPM bed (15 frames per beat). Every cue in this film sits on the 15-frame grid, so a bed transient sits about 7.5 frames before and after every cue. At -8 frames the rise is a near-constant 30 to 33 dB on all 62 events: that is the bed. At 0 frames, soft-attack sounds pull the mean down (riser 7 dB, the first whoosh -26 dB, `end_hit` 25 dB). So the argmax lands on a bed transient, and `film.ts:271` reports `cue_lag_frames` 8 because the -8 peak beats lag 0 by 3.6 dB, over `sync.over0_db` 3 (`tool/packs/craft.meaning:11`). The per-event best rise in -1 to +3 frames (`film_px.py:190-191`) is 35 dB median: the sounds are on cue. The statistic cannot tell an event sound from the bed's own beat, and it cannot name an event, so it also misses d2 (one sound 4 frames late out of 62).
 

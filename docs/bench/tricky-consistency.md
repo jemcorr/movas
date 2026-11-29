@@ -1,6 +1,6 @@
 # Consistency check: film-tricky.md ("Sand That Thinks")
 
-Checked on 2026-11-26 against `docs/bench/film-tricky.md` (969 lines). Every number below was recomputed in float64 Python (numpy 2.5.5, scipy wavfile, HarfBuzz `hb-shape`, ffmpeg 9.1). Assets were found in `bench/assets/` (fonts, `sfx/*.wav`), so the riser and loudness claims were checkable. Scripts: `/private/tmp/claude-501/-Users-eduardocorrea-git-movas/bdd52065-fd88-4651-a0ee-c3b07fced245/scratchpad/consistency/` (`c1.py`, `c2.py`, `bed.py`).
+Checked on 2026-11-26 against `docs/bench/film-tricky.md` (969 lines). Every number below was recomputed in float64 Python (numpy 2.5.5, scipy wavfile, HarfBuzz `hb-shape`, ffmpeg 9.1). Assets were found in `bench/assets/` (fonts, `sfx/*.wav`), so the riser and loudness claims were checkable. Scripts: `$SCRATCH/consistency/` (`c1.py`, `c2.py`, `bed.py`).
 
 Overall: every stated derived number checked is correct, including the bed peak, the riser placement and the mix loudness. The problems are one false sentence in hook 4, one under-specified hook (C1), and eight places where two careful implementers would draw or synthesise different values.
 

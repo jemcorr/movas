@@ -1,7 +1,7 @@
 # x264 alone: encode the exact chunk files with the render's ffmpeg args, N at a time, in film order.
 # usage: enc_alone.py N threads mode(file|pipe) [preset] [crf]
 import json, os, subprocess, sys, time, threading
-S = "/private/tmp/claude-501/-Users-eduardocorrea-git-movas/bdd52065-fd88-4651-a0ee-c3b07fced245/scratchpad/floor"
+S = "$SCRATCH/floor"
 N, threads, mode = int(sys.argv[1]), sys.argv[2], sys.argv[3]
 preset = sys.argv[4] if len(sys.argv) > 4 else "medium"; crf = sys.argv[5] if len(sys.argv) > 5 else "16"
 ch = json.load(open(f"{S}/raw/chunks.json")); seen = set(); todo = []

@@ -1,5 +1,5 @@
 {
- "video": "/Users/eduardocorrea/git/movas/bench/lean-runs/tricky-smoke/A-revideo-1/work/out/master.mp4",
+ "video": "$REPO/bench/lean-runs/tricky-smoke/A-revideo-1/work/out/master.mp4",
  "state": "base",
  "note": null,
  "pass": false,

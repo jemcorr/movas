@@ -82,7 +82,7 @@
  if (!conformance.ok) { for (const m of conformance.problems) console.error(`error output.conformance ${m}`); Deno.exit(5); }
  traceOut("render", { framesDrawn: report.framesDrawn, frames: report.framesTotal, chunksDrawn: report.chunksDrawn, audioMs: Math.round(audioMs), audioTaskMs: Math.round(audioRes.ms), audioHit: audioRes.hit, planMs: Math.round(report.planMs ?? 0), page: summary.page });
  Deno.exit(0);
---- /Users/eduardocorrea/git/movas/render.sh	2026-11-08 02:09:49
+--- $REPO/render.sh	2026-11-08 02:09:49
 +++ inst/render.sh	2026-11-28 23:16:23
 @@ -10,4 +10,4 @@
  done

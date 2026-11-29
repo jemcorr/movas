@@ -1,5 +1,5 @@
 import csv,io,re
-src=open('/Users/eduardocorrea/git/movas/docs/bench/film-tricky.md').read()
+src=open('$REPO/docs/bench/film-tricky.md').read()
 blk=re.search(r'```csv[^\n]*\n(id,scene,first.*?)```',src,re.S).group(1)
 rows=list(csv.DictReader(io.StringIO(blk)))
 EX={'s4.eq','s4.va','s4.vb','s4.vsum','s4.vcar','s5.count','s8.hex','s8.type'}

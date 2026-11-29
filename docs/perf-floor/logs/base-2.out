@@ -1,5 +1,5 @@
 {
- "out": "/private/tmp/claude-501/-Users-eduardocorrea-git-movas/bdd52065-fd88-4651-a0ee-c3b07fced245/scratchpad/floor/film/.work/out/.copy-1795918671472.mp4",
+ "out": "$SCRATCH/floor/film/.work/out/.copy-1795918671472.mp4",
  "bytes": 5872704,
  "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M3 Pro, Unspecified Version)",
  "frames": 1800,
@@ -57,4 +57,4 @@
  }
 }
 
-written: /private/tmp/claude-501/-Users-eduardocorrea-git-movas/bdd52065-fd88-4651-a0ee-c3b07fced245/scratchpad/floor/film/out/runs/base-2.mp4
+written: $SCRATCH/floor/film/out/runs/base-2.mp4

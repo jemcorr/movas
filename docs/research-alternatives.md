@@ -8,7 +8,7 @@ Sources and labels used below:
 - "verified": checked on 2026-11-22 against the primary source (the GitHub repository's README, source file or LICENSE through the GitHub API, the arXiv abstract page, or the vendor's own docs page). Vendor READMEs are primary sources for what a tool claims to do, not proof that it works.
 - "contradicted": the primary source says something else.
 - "unverified": not checked, or the primary source does not say.
-- movas facts come from `CLAUDE.local.md` (local, not in version control), `README.md`, `doing.md`, the files in `docs/`, and the Reel 2 evidence in `~/git/dev_sandbox/docs/ai-video-suite/`. No movas number below was measured for this report.
+- movas facts come from `CLAUDE.local.md` (local, not in version control), `README.md`, `doing.md`, the files in `docs/`, and the Reel 2 evidence in `$PRIVATE/docs/ai-video-suite/`. No movas number below was measured for this report.
 
 GitHub metadata pulled on 2026-11-22 (`gh api repos/<repo>`):
 

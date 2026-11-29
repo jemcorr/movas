@@ -70,7 +70,7 @@ Draft kill criteria: clean s07 at 0 with no any-event excuse, met; wall hook und
 
 Two rules changed after the first planted-wall run: an id seen once links at any distance (the 85 px jump at f1834 broke its track), and the 4 px floor on still paths (f1954 and f1994 were 6 to 7 px). Tried and dropped: steadiness relative to jump size, which added 7 false events at the s01 zoom punches and caught nothing more.
 
-Prototype: `/private/tmp/claude-501/-Users-eduardocorrea-git-movas/c5f27bc6-9e53-42be-918f-39bf4a6a2178/scratchpad/mplan/` (`install/runtime/motion.js`, hooks in `film_clean_s6/film/programs/`, `mrun.sh`, `keys.py`). The scratchpad can be wiped; this section is the record.
+Prototype: `$SCRATCH/mplan/` (`install/runtime/motion.js`, hooks in `film_clean_s6/film/programs/`, `mrun.sh`, `keys.py`). The scratchpad can be wiped; this section is the record.
 
 ## 6. Risks and blind spots
 

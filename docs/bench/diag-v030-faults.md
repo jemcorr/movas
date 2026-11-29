@@ -27,8 +27,8 @@ Category key: (a) movas CLI usage error or unclear behaviour, (b) movas missing 
 | Run | # | Tool | Input (excerpt) | Error (excerpt) | Cat |
 |---|---|---|---|---|---|
 | 1 | 34 | Bash | `sleep 45; tail -c 600 .work/render.log` | `Blocked: sleep 45 followed by: tail...  use Monitor with an until-loop` | c |
-| 2 | 29 | Bash | `cd .../.work/look && ffmpeg -v error -y -i 00135.png ... m1.png` (output in the session scratchpad under /private/tmp) | `Could not open file : /private/tmp/claude-501/.../scratchpad/m1.png ... Operation not permitted` | c (b: no contact-sheet command) |
-| 2 | 30 | Read | `/private/tmp/claude-501/.../scratchpad/m1.png` | `File does not exist.` (follow-up of #29) | c |
+| 2 | 29 | Bash | `cd .../.work/look && ffmpeg -v error -y -i 00135.png ... m1.png` (output in the session scratchpad under /private/tmp) | `Could not open file : $TMP/.../scratchpad/m1.png ... Operation not permitted` | c (b: no contact-sheet command) |
+| 2 | 30 | Read | `$TMP/.../scratchpad/m1.png` | `File does not exist.` (follow-up of #29) | c |
 | 2 | 40 | Bash | `sleep 60; cd .../work && tail -c 600 .work/render1.log; ls .work/cache/*` | `Blocked: sleep 60 followed by ...` | c |
 | 3 | 25 | Bash | `cat > tools/sheet.py <<EOF ... S.save(out)` (out path in the scratchpad) | `PermissionError: Operation not permitted` from PIL `Image.save` | c (b: no contact-sheet command) |
 | 3 | 31 | Bash | `sleep 45; cat .../.work/render1.log \| tail -5` | `Blocked: sleep 45 followed by ...` | c |
@@ -83,7 +83,7 @@ Turn estimates are based on the number of calls from the failing call to the fir
 ## 6. Category (c) items a tool change could avoid
 
 - **Blocked `sleep N; cmd` (run 1 #34, run 2 #40, run 3 #31: 3 of 3 runs).** The agents waited for a render. A tool change that avoids it: `./movas render` could run in the foreground with a progress line (the agents ran it as a background job with `time`), or the brief could say "use `run_in_background` and an until-loop on `.work/render.log`". Cost per hit: 1 call plus 1 retry; the 3 hits wasted about 3 calls total.
-- **Writes to the session scratchpad (`/private/tmp/claude-501/.../scratchpad`) fail with "Operation not permitted" (run 2 #29-30, run 3 #25: 2 of 3 runs).** The agents wrote contact sheets there by habit. Fix 1 above (built-in contact sheet written to `.work/look/`) removes the need. Alternatively, `brief` can say that only the work folder is writable.
+- **Writes to the session scratchpad (`$TMP/.../scratchpad`) fail with "Operation not permitted" (run 2 #29-30, run 3 #25: 2 of 3 runs).** The agents wrote contact sheets there by habit. Fix 1 above (built-in contact sheet written to `.work/look/`) removes the need. Alternatively, `brief` can say that only the work folder is writable.
 - No other sandbox hits appear in the three transcripts.
 
 ## 7. Caveats

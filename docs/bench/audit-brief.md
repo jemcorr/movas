@@ -21,7 +21,7 @@ You audit one video tool (named in your prompt as AUDIT_TARGET) before it is ins
 9. License terms relevant to running it for an internal benchmark.
 
 ## Output
-Write `/Users/eduardocorrea/git/movas/docs/bench/audit/<tool-name-lowercase>.md` (create the folder if missing). Short sentences. Sections:
+Write `$REPO/docs/bench/audit/<tool-name-lowercase>.md` (create the folder if missing). Short sentences. Sections:
 1. Verdict: one of "low risk", "medium risk", "high risk", "do not run", with the scope of the review in one sentence.
 2. Findings table: check number, finding, evidence (URL or file:line at the pinned version), severity (none / low / medium / high).
 3. Constraints: for each of these, whether it can be loosened for this tool and on what condition: (a) network during agent runs beyond loopback, (b) write scope beyond the run folder, (c) scripted renders outside any sandbox, (d) installs outside a sandbox, (e) telemetry left at default.

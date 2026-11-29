@@ -184,9 +184,9 @@ rerender control rc=0 5349.58s
 done C5 control C5 wall=900s
 score C5 C1+C2+C3+C4+C5 C5 rc=0
 score C3 C1+C2+C3 C3 rc=0
-/Users/eduardocorrea/git/movas/bench/tricky/chain.sh: line 11: 36360 Killed: 9                  MOVAS_PORT=$port "$bench/tricky/rerender.sh" "$d" "$arm"
+$REPO/bench/tricky/chain.sh: line 11: 36360 Killed: 9                  MOVAS_PORT=$port "$bench/tricky/rerender.sh" "$d" "$arm"
 score C1 C1 C1 rc=1
-xargs: /Users/eduardocorrea/git/movas/bench/tricky/chain.sh: terminated with signal 9; aborting
+xargs: $REPO/bench/tricky/chain.sh: terminated with signal 9; aborting
 done C6 control C6 wall=900s
 done C4 control C4 wall=900s
 rerender revideo rc=0 364.23s
@@ -199,17 +199,17 @@ rerender revideo rc=0 423.97s
 score C3 C1+C2+C3 C3 rc=0
 done C4 revideo C4 wall=463s
 rerender revideo rc=0 364.42s
-xargs: /Users/eduardocorrea/git/movas/bench/tricky/chain.sh: terminated with signal 15; aborting
-xargs: /Users/eduardocorrea/git/movas/bench/tricky/chain.sh: terminated with signal 15; aborting
-tricky/rerender.sh: line 13: cd: /Users/eduardocorrea/git/movas/bench/lean-runs/tricky/chain-revideo-2/work: No such file or directory
-cp: /Users/eduardocorrea/git/movas/bench/templates/C4/render.sh: No such file or directory
-tricky/rerender.sh: line 13: cd: /Users/eduardocorrea/git/movas/bench/lean-runs/tricky/chain-revideo-3/work: No such file or directory
-cp: /Users/eduardocorrea/git/movas/bench/templates/C2/render.sh: No such file or directory
+xargs: $REPO/bench/tricky/chain.sh: terminated with signal 15; aborting
+xargs: $REPO/bench/tricky/chain.sh: terminated with signal 15; aborting
+tricky/rerender.sh: line 13: cd: $REPO/bench/lean-runs/tricky/chain-revideo-2/work: No such file or directory
+cp: $REPO/bench/templates/C4/render.sh: No such file or directory
+tricky/rerender.sh: line 13: cd: $REPO/bench/lean-runs/tricky/chain-revideo-3/work: No such file or directory
+cp: $REPO/bench/templates/C2/render.sh: No such file or directory
 rerender C4 rc=65 0.16s
 rerender C2 rc=65 0.17s
-telemetry failed: /Users/eduardocorrea/git/movas/bench/lean-runs/tricky/chain-revideo-2
+telemetry failed: $REPO/bench/lean-runs/tricky/chain-revideo-2
 score chain-revideo-2 C4 5307/ rc=1
-telemetry failed: /Users/eduardocorrea/git/movas/bench/lean-runs/tricky/chain-revideo-3
+telemetry failed: $REPO/bench/lean-runs/tricky/chain-revideo-3
 score chain-revideo-3 C2 5311/ rc=1
 rerender control rc=0 4704.85s
 score C4 C1+C2+C3+C4 C4 rc=0

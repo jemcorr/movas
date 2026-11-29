@@ -20,7 +20,7 @@ Four agents fix the benchmark scripts in parallel. Each owns a disjoint set of f
 - Edit only the files your section owns. If a fix needs a change in a file you do not own, write it under "Requests to other owners" in your notes file and work around it in your own file only if the workaround is harmless.
 - Do not edit `docs/bench/rubric.md`, `brief.md` or `harness.md`. Write every doc change the fix needs into your notes file: `docs/bench/integration-notes-<your letter>.md`, as exact text to add or replace, with the section.
 - Keep every self-test passing, and add a pass case and a fail case for each fix. Run your scripts' self-tests at the end, then the shared library's (`uv run benchlib/selftest.py --self-test`).
-- Environment: run uv from `bench/scripts/` with `UV_CACHE_DIR=/Users/eduardocorrea/git/movas/bench/tools/_scorer/uv-cache` and `TESSDATA_PREFIX=/Users/eduardocorrea/git/movas/bench/tools/_scorer/tessdata`. Install nothing. Use no network. Run no video tool under test, no `srt`, no `claude` and no agent session: mock them.
+- Environment: run uv from `bench/scripts/` with `UV_CACHE_DIR=$REPO/bench/tools/_scorer/uv-cache` and `TESSDATA_PREFIX=$REPO/bench/tools/_scorer/tessdata`. Install nothing. Use no network. Run no video tool under test, no `srt`, no `claude` and no agent session: mock them.
 - Do not commit. Do not touch `bench/scripts/testdata/` of scripts you do not own.
 - Mark each item of `integration-todo.md` you close in your notes file (quote it, then say what you did). Do not edit the todo file itself.
 
