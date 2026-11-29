@@ -1,6 +1,6 @@
 # Motion check: the gate failures, traced (2026-11-08)
 
-This file follows `docs/gate-motion.md`. It traces each failure of that gate to its cause, and records the fix or why there is none. Section 2's thresholds in `docs/plan-motion.md` are unchanged. Logs, scripts and the tracker dump are in `.work/fix-motion-2026-11-08/`. Every run used a fresh `cp -c` clone of the base film that runs this branch's install. One movas process ran at a time.
+This file follows `docs/motion/gate-motion.md`. It traces each failure of that gate to its cause, and records the fix or why there is none. Section 2's thresholds in `docs/motion/plan-motion.md` are unchanged. Logs, scripts and the tracker dump are in `.work/fix-motion-2026-11-08/`. Every run used a fresh `cp -c` clone of the base film that runs this branch's install. One movas process ran at a time.
 
 ## Commits
 
@@ -102,7 +102,7 @@ Paired cost of the n7 note (`s07.sort hold=+1b`), master install against this br
 | `test-rules` (`MOVAS_PUBLIC` = the clone's `assets`) | 78 of 78. A first run gave 35 of 78 because the worktree had no `vendor/`; a symlink to the repo's `vendor/`, as instB and instC use, fixed it |
 | `./movas leak` | 0 machine paths |
 
-Clause table, before (`docs/gate-motion.md`, master `17b9c82`) and after (this branch):
+Clause table, before (`docs/motion/gate-motion.md`, master `17b9c82`) and after (this branch):
 
 | Clause | Before | After |
 |---|---|---|

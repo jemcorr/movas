@@ -1,6 +1,6 @@
 # Motion check: acceptance gate (2026-11-08)
 
-The gate in `docs/plan-motion.md` section 4 was run against the uncommitted build (`runtime/motion.js`, `runtime/page.js`, `runtime/render.ts`, `tool/cli.ts`, `tool/do.ts`, `tool/programs.md`). No file in `tool/`, `runtime/` or `programs/` was edited, and no rule or threshold was changed. Every run used a fresh APFS clone of the base film with both GL hooks (`.work/motion-hooks/hooks.patch`) applied before its first save. Raw logs, key diffs and scripts are in `.work/gate-motion-2026-11-08/`.
+The gate in `docs/motion/plan-motion.md` section 4 was run against the uncommitted build (`runtime/motion.js`, `runtime/page.js`, `runtime/render.ts`, `tool/cli.ts`, `tool/do.ts`, `tool/programs.md`). No file in `tool/`, `runtime/` or `programs/` was edited, and no rule or threshold was changed. Every run used a fresh APFS clone of the base film with both GL hooks (`.work/motion-hooks/hooks.patch`) applied before its first save. Raw logs, key diffs and scripts are in `.work/gate-motion-2026-11-08/`.
 
 ## Verdict
 
@@ -183,7 +183,7 @@ Both are under the +0.5 s budget. The wall note is 0.01 to 0.04 s under it, and 
 
 ## D. Agent A/B (2026-11-08)
 
-Run after A to C failed, at Eduardo's call ("Keep it, run D"). Sonnet low, n=3 per arm per note, 24 runs, one at a time, same prompt in both arms. Arm B: install at `ec7d14c` (no motion check). Arm C: install at `ad03b2b` (motion keys), with `docs/plan-motion.md` and this file removed from the install so they could not name the fixes. Harness, proofs and grader: `.work/dgate-2026-11-08/` (README.md). Grading used the motion-check install for both arms.
+Run after A to C failed, at Eduardo's call ("Keep it, run D"). Sonnet low, n=3 per arm per note, 24 runs, one at a time, same prompt in both arms. Arm B: install at `ec7d14c` (no motion check). Arm C: install at `ad03b2b` (motion keys), with `docs/motion/plan-motion.md` and this file removed from the install so they could not name the fixes. Harness, proofs and grader: `.work/dgate-2026-11-08/` (README.md). Grading used the motion-check install for both arms.
 
 Notes: W "Run the tile wall 3 seconds longer." (s12 trap: `% 400` scroll that wraps once the scene runs longer). K insert "Pode ser bem cedo?" after "Quero. Pode ser amanhã?" (s12 chat trap: an unrelated insert makes the scroll step 67 px in one frame). H hold on s03.b3 and T word change on s02.answer (clean).
 
