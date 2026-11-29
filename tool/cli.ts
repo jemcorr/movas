@@ -692,7 +692,8 @@ else if (cmd === "at") {
   // `a..b` puts evenly spaced frames of a range on one image, since one frame cannot show which way something moved.
   const range = rest.find((q) => q.includes(".."));
   // --sheet puts the frames it is given (numbers, events, scenes) on one image, in the order given, up to 24.
-  const sheetList = rest.includes("--sheet") ? rest.filter((q) => !q.startsWith("--")) : null;
+  const positional = rest.filter((q) => !q.startsWith("--"));
+  const sheetList = rest.includes("--sheet") || (!rest.some((q) => q.includes("..")) && positional.length > 1) ? positional : null;
   if (sheetList && !sheetList.length) throw new UserError("look --sheet needs frames: ./movas look --sheet 60 120 s02.title");
   if (range || sheetList) {
     let picks: number[];
