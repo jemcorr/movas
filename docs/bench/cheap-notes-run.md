@@ -143,3 +143,25 @@ Shares are of the paired Remotion median of the same round and setting. Below 80
 - **Failures.** Every movas failure in all three rounds is on N6. On 0.3.8 there are 2 of 54, both haiku-medium. One 0.3.7 sonnet-low run failed N6 on the loop and peak checks, not only on the label. Paired Remotion failed N6 in every round (2 to 4 of 54), plus N2 once at haiku-low in 0.3.8.
 - **Movement between rounds.** Paired Remotion's own medians moved between rounds (sonnet-low wall 41.5 s in 0.3.6 against 28 s in 0.3.7 and 0.3.8), so the 0.3.6 wall leads partly reflect a slow Remotion batch.
 - **In-sample.** These rounds re-ran the same six cards after builds designed from earlier rounds' failures, so they are in-sample evidence (`audit-0.4.0.md` finding 3). The 0.3.8 `texts moved` line targets the N6 failure directly.
+
+### P7 paired re-run on movas 0.4.1 (2026-11-29)
+
+Same design as the 0.3.3 round: `bench/lean/cheap041.sh` (seed 410 + rep), both arms shuffled together, 6 at a time, on `bench/tools/movas-0.4.1`. movas starts from `templates/movas/ref-041`, whose render uses `--final` ([render-final.md](render-final.md)). Runs in `lean-runs/cheap-v041`; table `bench/lean/table_v041.py`.
+
+- **Void first attempt.** The first batch used a `ref-041` whose saved version 0.3.8 had made. Under 0.4.x the first `do` reported 198 changed frames that no edit caused. This was a setup error, not a run result. Those runs are set aside in `lean-runs/cheap-v041-void` and none of their numbers count. The template was re-saved under 0.4.1, a plain `do` showed 0 changed frames, and the batch ran again. The tool fix that re-derives such a baseline is in 0.4.2.
+- **Scoring.** The first 61 runs were scored with `engine/score.py` and the other 47 with `engine/score_par.py`. `score_par.py` runs the same rules concurrently. It wrote a `score.json` identical to `score.py`'s on all 28 runs checked, across every card and both arms (`bench/engine/score_par.md`).
+
+| Setting | Remotion paired | movas | Dollars | Output tokens | Wall | Tool calls |
+|---|---|---|---|---|---|---|
+| sonnet-low | 18/18 | 16/18 | 100% (tie) | 82% (tie) | 110% (tie) | 93% (tie) |
+| haiku-medium | 16/18 | 15/18 | 80% | 96% (tie) | 92% (tie) | 83% (tie) |
+| haiku-low | 17/18 | 17/18 | 80% | 90% (tie) | 94% (tie) | 90% (tie) |
+
+Shares are of the paired Remotion median of the same setting. Below 80% movas leads; above 120% it trails; 80% is counted as a lead.
+
+- **Failures.** movas failed 6 of 54 runs and paired Remotion 3 of 54:
+  - movas, N6 (5 runs): 3 at haiku-medium, 1 at haiku-low and 1 at sonnet-low. All 5 failed `T1:s5.bdc`, the label ambiguity of earlier rounds. The sonnet-low run also failed `N6:eff_text`.
+  - movas, N5 (sonnet-low rep 1): the only movas failure off N6 in the 0.3.4 to 0.4.1 rounds. The agent's new label tick sounds 247 ms early, and its text does not read at frame 490. The agent reported DONE, and its last `do` reported no new defects.
+  - Remotion: all 3 failures are on N6.
+- **Wall.** Wall ties at every setting. It was 111% (tie) to 123% at sonnet-low in the 0.3.7 and 0.3.8 rounds.
+- **In-sample.** As in the 0.3.6 to 0.3.8 rounds, these are the same six cards after builds designed from earlier failures.

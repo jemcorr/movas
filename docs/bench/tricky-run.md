@@ -185,3 +185,14 @@ Same design on `bench/tools/movas-0.3.8` (0.3.7 plus the 0.3.8 section of `CHANG
 
 - First cuts (finished 20:50): 3 of 3 PASS. Median $6.02 (138% of phase 8's Remotion median), output tokens 100.6k, wall 28.6 min (unpaired, under load). Neither new `do` line printed in any first cut; the agents made 75 to 82 `do` calls (66 to 73 on 0.3.7).
 - Chains: C1 to C5 pass 14 of 15. The miss is chain 1's C2: `iris` fails at frames 246 and 247 (error -11.5 against 9.1), the progress spread over X1's 16 frames. C6 fails the frozen primary score on all 3 (as every arm) and passes the secondary score on all 3. Median note cost $0.192.
+
+## movas 0.4.1 re-run (2026-11-29, same approval)
+
+Same design on `bench/tools/movas-0.4.1`. Template `templates/movas/tricky-empty-041`. The chain reference is `lean-runs/tricky-v041/ref-movas-1`: the 0.3.6 reference, copied from `lean-runs/tricky-v036/A-movas-1`, with MOVAS_HOME at the 0.4.1 copy. The header of the driver `tricky/v041.sh` calls it "phase 8's movas reference", which is wrong: that reference is gone (see the 0.3.6 re-run). Ports 5691-5693 and 5791-5793. Runs are in `lean-runs/tricky-v041`. The bench renders with `--final` ([render-final.md](render-final.md)).
+
+- Void first attempt: every first cut and chain hit the account usage limit. The runs are set aside in `lean-runs/tricky-v041-void`, and none of their numbers count.
+- First cuts (finished 2026-11-29): 3 of 3 PASS. Median $4.60, which is 106% of phase 8's Remotion median, a tie. Output tokens were 93.9k and wall 24.0 min. Wall is unpaired, measured while the 0.4.1 P7 batch ran and was scored beside it.
+- Chains:
+  - C1 to C5 pass 14 of 15. The miss is chain 3's C2, where `iris` fails, as chain 1's C2 did on 0.3.8.
+  - C6 fails the frozen primary score on all 3, as on every arm. It passes the secondary score (`tricky/c6_secondary.py`) on 1 of 3: chains 1 and 3 fail rows `s9.t1` and `s9.t2` on strings and caption colour.
+  - The median note cost is $0.20 over all 18 notes. No note hit a cap.
