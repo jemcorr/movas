@@ -42,7 +42,7 @@ This sweep set the 0.4.0 default. Conditions: the repo tool with the 0.4.0 pipel
 
 ### Preview and VideoToolbox
 
-- **Preview.** `--preview` renders at half size with `veryfast` crf 24 and 128 kb/s audio. No preview timing was measured on 0.4.x.
+- **Preview.** `--preview` renders at half size with `veryfast` crf 24 and 128 kb/s audio. On 0.4.2 (pre-release, 2026-11-29), the 60 s bench film (1,800 frames), the first `do --preview` after a cleared preview cache took 3.9 s end to end, 3 of 3 runs within 0.1 s; its preview render redrew 1,770 frames in 2.3 s. With nothing changed it took 0.9 s. The Mac was at load 9 with a backup running.
 - **VideoToolbox.** At `--preset=vt --crf=80`, a full render took 9.5 s and wrote 7.48 MB. x264 `medium` crf 16 took 5.8 s in the same session. Conditions: one run each, load 6 to 12, bench film, the 0.3.9 tool with the 0.4.0 pipeline changes and shell 149, unsandboxed (`docs/perf-gap/REPORT.md` §8). The VT render used 126% CPU, so the media engine bounded it, not the CPU.
 - **VideoToolbox, old build.** VT needs about q80 to match x264 on small text, and `-q:v` moves in steps. On an older build and an older 3,151-frame film (1080x1920), VT q80 wrote about 180 MB against 106 MB for x264 medium crf 16 (`docs/perf-full-redraw.md` §6, from the owner's notes).
 
