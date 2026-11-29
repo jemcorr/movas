@@ -27,7 +27,9 @@ You are working alone in this directory. It holds a finished 60-second vertical 
 
 ## Your tool
 
-This project is made with GiveMotion (HTML). Its agent skill is in .claude/skills/givemotion/ and its notes for agents are in AGENTS.md. Use them, and the givemotion command through npx. Do not update or add any package. Do not run givemotion install. The browser is already set up.
+This project is made with GiveMotion 0.1.6 (HTML). Its agent skill is in .claude/skills/givemotion/ (start with SKILL.md) and its notes for agents are in AGENTS.md. The composition is index.html.
+Run the tool with `npx --no-install givemotion`: `check index.html` finds problems, `snapshot index.html` and `review index.html` show the frames, `render index.html -o out/master.mp4` renders the video.
+Do not run givemotion install, init, skill, add, bundle or dev, and do not update or add any package. There is no network. The browser is already set up.
 
 ## The note
 

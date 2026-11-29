@@ -1,0 +1,177 @@
+--- bench/tools/movas-0.3.3/tool/cli.ts	2026-11-27 21:02:50
++++ tool/cli.ts	2026-11-28 00:57:55
+@@ -192,7 +192,13 @@
+   const key = await planKey(film, extra), kept = `${WORK}/plan-cache/${key}.json`;
+   try { const j = JSON.parse(Deno.readTextFileSync(kept)); stamp({ step: "plan.hit", tag }); return j; } catch { /* run it */ }
+   const store = await motionStore();
+-  const o = await render(["--planOnly", `--checksOut=${path}`, `--planOut=${path}.pic`, "--timeout=180", ...(film ? [`--film=${film}`] : []), ...extra, `--motionBase=${store}`]);
++  // do and report read the scan pass of the same tree next (meaning rules): one pass writes both, saving a browser launch.
++  const scan = (cmd === "do" || cmd === "report") ? `${WORK}/film-scan-${key}.jsonl` : null;
++  const o = await render(["--planOnly", `--checksOut=${path}`, `--planOut=${path}.pic`, "--timeout=180", ...(film ? [`--film=${film}`] : []), ...extra, `--motionBase=${store}`, ...(scan ? [`--scanOut=${scan}.tmp`, "--motion"] : [])]);
++  if (scan) {
++    if (o.success) { try { Deno.copyFileSync(path, `${WORK}/film-checks-${key}.json`); Deno.renameSync(`${scan}.tmp`, scan); } catch { /* the scan pass runs on its own */ } }
++    else Deno.remove(`${scan}.tmp`).catch(() => {});
++  }
+   if (!o.success) {
+     const err = new TextDecoder().decode(o.stderr);
+     planWhy = missingIdWhy(firstErrorLine(err), film ?? FILM) || `the renderer stopped with code ${o.code} and printed nothing`;
+--- bench/tools/movas-0.3.3/tool/do.ts	2026-11-27 23:26:07
++++ tool/do.ts	2026-11-28 00:59:35
+@@ -3,6 +3,7 @@
+ import { type Clock, impact, keysPhrase, loadFilm, parseLine, solve, type Solved, WORD_KEYS } from "./movas.ts";
+ import { unchanged } from "./options.ts";
+ import type { Level } from "../runtime/mix.ts";
++import { decodeMono, follow, followLines } from "./bed.ts";
+ import {
+   applyAccent, atOfRaw, costSentences, formatAt, hasMarkup, isCommentLine, nextId, parseAt, parseValue, plainText, rankSplits,
+   accentSpan, migrateKnown, replaceRepeats, sentencePairs, type Shape, shapeOf, STOP_DEFAULT, TEXT_KEYS, textOfRaw, unquote, withAt, withKey, withText, wordsProof,
+@@ -1181,6 +1182,10 @@
+       return 1;
+     }
+   }
++  // The still the report shows, drawn beside the checks (its own port) rather than after them. A refused edit drops it;
++  // a panel fit may change the tree again, so then it waits for the final tree.
++  const inPanel = o.panelOn && !!parseLine((await linesOf(run, run.path))[run.idx] ?? "", { file: run.path, line: run.idx + 1 })?.kv.in;
++  const early = inPanel ? null : ((f) => (f === undefined ? null : { f, p: frameRow(ctx, f).catch((e) => `frame: failed: ${String(e).slice(-200)}`) }))(frameOf(run, form, now0));
+   const base = await baselineKeys(ctx);
+   const snd = await soundPair(ctx, run.before, now0);
+   let res = await checkNow(ctx, base, run.notes, snd.lv);
+@@ -1238,7 +1243,7 @@
+   }
+   const cost = costOf(run.before, now);
+   const frame = frameOf(run, form, now);
+-  const [frame1, prev] = await Promise.all([frame === undefined ? null : frameRow(ctx, frame), o.preview ? previewRows(ctx) : null]);
++  const [frame1, prev] = await Promise.all([frame === undefined ? null : early && early.f === frame ? early.p : frameRow(ctx, frame), o.preview ? previewRows(ctx) : null]);
+   const dec = decisionsFor(ctx, [`${run.scene}.${run.lid}`, ...o.extraIds]);
+   // Undo and the baseline for the next do.
+   await run.tx.saveUndo();
+@@ -1256,6 +1261,10 @@
+   const kick = cost.kick;
+   out.push(`  length: film ${run.before.durationFrames}f -> ${now.durationFrames}f (${signed(cost.frames)}f). ${cost.moved} events move, ${cost.phase} change bar phase, ${kick.length} leave the kick${kick.length ? `: ${kick.slice(0, 3).join(", ")}` : ""}`);
+   out.push(...addedLines(run.before, now));
++  // A verb edits only the score, so the bed is the saved one unless it was changed by hand since the save.
++  { const rel = bedRel(ctx, now), moved = rel ? impact(run.before, now).moved.length : 0;
++    const st = moved ? await ctx.git("status", "--porcelain", "--", rel!).catch(() => null) : null;
++    if (st?.ok && !st.out.trim()) out.push(`  bed: ${rel} is unchanged while ${moved} events moved, so a sound baked into it stays at its old time. If it carries cues, rebuild it and run plain ./movas do.`); }
+   if (run.alt) out.push(`  other fit: ${run.alt.cmd}  (${signed(run.alt.cost.frames)}f, ${run.alt.cost.moved} move, ${run.alt.cost.phase} change bar phase)`);
+   if (run.panel) out.push(`  panel: ${run.panel}`);
+   if (run.also.length) out.push(`  also changed: ${run.also.join(", ")}`);
+@@ -1322,6 +1331,34 @@
+   await w.close();
+   await tar.status;
+   return `${dir}/film`;
++};
++
++/** The bed as the film folder holds it, when the score's bed is a file inside film/ (a bed the film builds): its path
++ * relative to the film root, else null. A bed in the public folder is not versioned, so it has no saved copy. */
++const bedRel = (ctx: DoCtx, s: Solved): string | null => {
++  const f = s.film.music?.file; if (!f) return null;
++  const canon = (p: string) => { try { return Deno.realPathSync(p); } catch { return p; } };
++  const norm = (p: string) => p.split("/").reduce((a: string[], x) => (x === ".." ? a.slice(0, -1) : x && x !== "." ? [...a, x] : a), []).join("/");
++  const real = `/${norm(`${canon(ctx.PUBLIC)}/${f}`)}`, here = canon(ctx.HERE).replace(/\/+$/, "");
++  return real.startsWith(`${here}/film/`) ? real.slice(here.length + 1) : null;
++};
++/** The film-built bed against its saved copy (`saved`: its bytes, or null when the saved version had none). */
++const bedCheck = async (ctx: DoCtx, before: Solved, now: Solved, saved: Uint8Array | null): Promise<{ lines: string[]; misses: number }> => {
++  const rel = bedRel(ctx, now); if (!rel || bedRel(ctx, before) === null) return { lines: [], misses: 0 };
++  if (!saved) return { lines: [`  bed: ${rel} has no copy in the saved version, so it was not compared.`], misses: 0 };
++  const cur = await Deno.readFile(`${ctx.HERE}/${rel}`).catch(() => null); if (!cur) return { lines: [], misses: 0 };
++  let same = cur.length === saved.length; for (let i = 0; same && i < cur.length; i++) same = cur[i] === saved[i];
++  if (same) {
++    const moved = impact(before, now).moved.length;
++    return { lines: moved ? [`  bed: ${rel} is unchanged while ${moved} events moved, so a sound baked into it stays at its old time. If it carries cues, rebuild it and run ./movas do again.`] : [], misses: 0 };
++  }
++  const tmp = await Deno.makeTempFile({ dir: ctx.WORK, prefix: "bed-", suffix: rel.slice(rel.lastIndexOf(".")) });
++  try {
++    await Deno.writeFile(tmp, saved);
++    const [a, b] = await Promise.all([decodeMono(tmp), decodeMono(`${ctx.HERE}/${rel}`)]);
++    return followLines(follow(a, b, Object.values(before.events), Object.values(now.events), now.clock.fps), rel, now.clock.fps);
++  } catch (e) { return { lines: [`  bed: ${rel} changed, and it could not be compared with the saved bed: ${String((e as Error).message ?? e).split("\n")[0]}`], misses: 0 }; }
++  finally { await Deno.remove(tmp).catch(() => {}); }
+ };
+ 
+ /** The hand form: the working score against the saved version, with no edit. */
+@@ -1338,9 +1375,11 @@
+   const st = await ctx.git("status", "--porcelain", "--", "film").catch(() => null);
+   if (st?.ok && !st.out.trim()) console.log(`film/ is unchanged since the last saved version ${head}: if you edited a file in film/, the edit did not land. Files outside film/ are not compared.`);
+   const dir = await scoreAtRef(ctx, "HEAD");
+-  let before: Solved;
++  let before: Solved, savedBed: Uint8Array | null = null;
+   try {
+     before = solve(loadFilm(dir), ctx.PUBLIC);
++    const rel = bedRel(ctx, before);
++    if (rel) savedBed = await Deno.readFile(`${dir.replace(/\/film$/, "")}/${rel}`).catch(() => null);
+   } finally {
+     await Deno.remove(dir.replace(/\/film$/, ""), { recursive: true }).catch(() => {});
+   }
+@@ -1349,16 +1388,18 @@
+   const i = impact(before, now);
+   const base = await baselineKeys(ctx);
+   const notes: string[] = [];
+-  const snd = await soundPair(ctx, before, now);
++  // The still the report shows, drawn beside the checks on its own port.
++  const focus = i.textChanged[0]?.id ?? i.moved[0]?.id;
++  const focusFrame = focus === undefined ? undefined : now.events[focus]?.frame;
++  const still = focusFrame === undefined ? null : frameRow(ctx, Math.min(focusFrame + 20, now.durationFrames - 1)).catch((e) => `frame: failed: ${String(e).slice(-200)}`);
++  const [snd, bed] = await Promise.all([soundPair(ctx, before, now), bedCheck(ctx, before, now, savedBed)]);
+   const res = await checkNow(ctx, base, notes, snd.lv);
+   if ("fail" in res) return planRefused(res);
+   // The same rule as an edit: a cue that moved without its picture is a sync row; a picture that followed it within a frame is not new.
+   const sync = syncSplit(res.newD.filter((k) => k.startsWith("sync.drawn ")), before, now, base, null);
+   res.newD = res.newD.filter((k) => !sync.quiet.has(k));
+   const firstId = i.textChanged[0]?.id ?? i.moved[0]?.id ?? "hand";
+-  const focus = i.textChanged[0]?.id ?? i.moved[0]?.id;
+-  const focusFrame = focus === undefined ? undefined : now.events[focus]?.frame;
+-  const [frame1, prev] = await Promise.all([focusFrame === undefined ? null : frameRow(ctx, Math.min(focusFrame + 20, now.durationFrames - 1)), preview ? previewRows(ctx) : null]);
++  const [frame1, prev] = await Promise.all([still, preview ? previewRows(ctx) : null]);
+   await Deno.mkdir(`${ctx.HERE}/.movas`, { recursive: true });
+   // A hand report writes nothing to the score, so it leaves the last do's undo as it was.
+   await Deno.writeTextFile(`${ctx.HERE}/.movas/do-last.json`, JSON.stringify({ defects: [...res.an.defects.keys()], warnings: [...res.an.warns.keys()] }, null, 1));
+@@ -1368,6 +1409,7 @@
+   out.push(`  length: film ${before.durationFrames}f -> ${now.durationFrames}f (${signed(cost.frames)}f). ${cost.moved} events move, ${cost.phase} change bar phase, ${cost.kick.length} leave the kick${cost.kick.length ? `: ${cost.kick.slice(0, 3).join(", ")}` : ""}`);
+   out.push(...addedLines(before, now));
+   if (snd.line) out.push(snd.line);
++  out.push(...bed.lines);
+   out.push(`  checks: ${errorsOf(now).length} errors. ${newD.length} new defects, ${newW.length} new warnings, ${res.gone} gone.`);
+   if (md) out.push(...md.lines.map((l) => `  ${l}`));
+   const newMsgs = [...newD.map((k) => res.an.defects.get(k)!), ...newW.map((k) => res.an.warns.get(k)!)];
+@@ -1383,9 +1425,9 @@
+   if (prev) out.push(...prev);
+   // A clean DONE becomes the saved version, so the next do reports only the edits after it. With new defects or warnings
+   // it does not: they would turn into known issues and stop being reported.
+-  const savedId = await saveIfClean(ctx, `do: ${firstId}`, res.an, newD.length + newW.length, md?.newValidated);
++  const savedId = await saveIfClean(ctx, `do: ${firstId}`, res.an, newD.length + newW.length + bed.misses, md?.newValidated);
+   if (savedId) out.push(`  saved: ${savedId}. The next do compares with this version. ./movas undo goes back to the version before it.`);
+-  else out.push(`  undo: hand edits have no do undo. ./movas undo restores film/, film/programs included, from the last saved version.${newW.length && !newD.length ? " Not saved, since it has new warnings: ./movas save <msg> accepts them." : ""}`);
++  else out.push(`  undo: hand edits have no do undo. ./movas undo restores film/, film/programs included, from the last saved version.${(newW.length || bed.misses) && !newD.length ? ` Not saved, since it has new ${newW.length ? "warnings" : "bed lines"}: ./movas save <msg> accepts them.` : ""}`);
+   const R = costSentences(cost);
+   if (md?.newValidated) R.push(`${md.newValidated} new meaning-rule misses: ${md.lines[1]?.replace(/^NEW rule /, "") ?? ""}.`);
+   if (newD.length === 0 && newW.length === 0 && !md?.newValidated) R.push(unc.ids.length ? `Checks clean, but ${unc.ids.length} of ${unc.total} score texts are drawn inside images or programs and were not checked.` : "Checks clean.");
+@@ -1393,6 +1435,7 @@
+     if (newW.length) R.push(`${newW.length} new warnings: ${newW[0]}.`);
+     if (newD.length) R.push(`${newD.length} new defects: ${newD[0]}.`);
+   }
++  if (bed.misses) R.push(`In ${bed.misses} place${bed.misses > 1 ? "s" : ""} the bed's sound is not where the score events around it moved.`);
+   R.push(`${snd.lv ? "Sound other than mix clipping" : "Sound"} and motion other than steps and spikes not checked.`);
+   out.push(`report (send it after you read the frame): ${reportText(R)}`);
+   console.log(out.join("\n"));
+@@ -1492,6 +1535,19 @@
+       next.forEach((l, i) => console.log(`  ./movas do ${r.scene}.${l.id} ${JSON.stringify(groups[i])}`));
+     } else console.log(`Give plain words, or put each group on its own line by hand.`);
+     console.log(`\`*\` is markup for punch and dock lines. On a ${line.verb} line the program draws it as typed; the accent comes from the program.`);
++    // Where the program draws each id, so the colour can be read there instead of searched for.
++    const ids = fits ? next.map((l) => l.id as string) : [line.id].filter(Boolean) as string[];
++    const where: string[] = [];
++    for (const f of await programFiles({ ctx })) {
++      const ls = (await Deno.readTextFile(f)).split("\n");
++      for (const id of ids) if (!where.some((w) => w.startsWith(`${r.scene}.${id} `))) {
++        const i = ls.findIndex((l) => l.includes(`"${id}"`) || l.includes(`'${id}'`) || l.includes(`"${r.scene}.${id}"`));
++        if (i >= 0) where.push(`${r.scene}.${id} ${shortPath({ ctx }, f)}:${i + 1}\t${ls[i].trim().slice(0, 160)}`);
++      }
++    }
++    const byLine = new Map<string, string[]>();
++    for (const w of where) { const k = w.indexOf(" "), id = w.slice(0, k), at = w.slice(k + 1); byLine.set(at, [...(byLine.get(at) ?? []), id]); }
++    if (byLine.size) { console.log("Where the program draws them (the colour is set there):"); for (const [at, ids] of byLine) console.log(`  ${ids.join(", ")}: ${at.replace("\t", "  ")}`); }
+     return 1;
+   }
+   const run: Run = {

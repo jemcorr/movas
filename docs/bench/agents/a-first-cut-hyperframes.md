@@ -23,7 +23,7 @@ You are working alone in this directory. It holds an empty project that the tool
 - You work alone. Nobody answers questions. Where something is unclear, decide, and say what you decided in the report.
 - Limits: {{WALL_CAP_MIN}} minutes and {{OUTPUT_CAP}} output tokens, counted until you write REPORT.md. The run is stopped at either limit.
 - Take every font, sound, model and image from assets/. Make no asset of your own.
-- Scripts will measure your file against FILM.md: each text read at its frames, each event's first frame, each sound's start, text that is cut off, and smooth motion in the 3D scene and on the wall of tiles.
+- Scripts will measure your file against FILM.md: each text read at its frames, each event's first frame, each sound's start, text that is cut off, and smooth motion in the 3D scene.
 
 ## Your tool
 

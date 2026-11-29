@@ -1,0 +1,64 @@
+{
+ "run": "A-fframes-1",
+ "cost_usd": 5.643145999999996,
+ "model": [
+  "claude-opus-5-5"
+ ],
+ "input_tokens": 124,
+ "cache_read_tokens": 10583150,
+ "cache_write_tokens": 196925,
+ "output_tokens": 97531,
+ "thinking_tokens": 28443,
+ "peak_context": 228605,
+ "assistant_turns": 59,
+ "num_turns": 5,
+ "tool_calls": 60,
+ "tool_errors": 3,
+ "wall_s": 2828,
+ "session_s": 1498.8,
+ "result_events": 3,
+ "model_s": 868.8,
+ "tool_s": 627.6,
+ "rest_s": 1331.7,
+ "families": {
+  "files": {
+   "calls": 26,
+   "s": 21.2,
+   "errors": 0
+  },
+  "other": {
+   "calls": 13,
+   "s": 106.5,
+   "errors": 0
+  },
+  "probe": {
+   "calls": 9,
+   "s": 80.9,
+   "errors": 2
+  },
+  "render": {
+   "calls": 11,
+   "s": 418.9,
+   "errors": 0
+  },
+  "wait": {
+   "calls": 1,
+   "s": 0.1,
+   "errors": 1
+  }
+ },
+ "status": "DONE",
+ "said_done": true,
+ "faults": "none known; approximations listed below (blur, anti-aliasing, kerning only) may cost pixel parity",
+ "fault_pattern": "aliasing|approximations|kerning|listed|parity|pixel",
+ "fault_calls": 11,
+ "fault_s": 47.2,
+ "result_subtype": "success",
+ "coverage": {
+  "result_event": true,
+  "api_time": true,
+  "calls_untimed": 0,
+  "calls_without_result": 0
+ },
+ "cap_hit": false
+}

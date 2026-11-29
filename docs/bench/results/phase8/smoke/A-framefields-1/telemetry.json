@@ -1,0 +1,69 @@
+{
+ "run": "A-framefields-1",
+ "cost_usd": 5.495932999999999,
+ "model": [
+  "claude-opus-5-5"
+ ],
+ "input_tokens": 130,
+ "cache_read_tokens": 10323105,
+ "cache_write_tokens": 198969,
+ "output_tokens": 91952,
+ "thinking_tokens": 33529,
+ "peak_context": 230649,
+ "assistant_turns": 64,
+ "num_turns": 67,
+ "tool_calls": 66,
+ "tool_errors": 4,
+ "wall_s": 2371,
+ "session_s": 2370.0,
+ "result_events": 1,
+ "model_s": 873.8,
+ "tool_s": 1496.3,
+ "rest_s": 0.9,
+ "families": {
+  "files": {
+   "calls": 40,
+   "s": 9.7,
+   "errors": 0
+  },
+  "probe": {
+   "calls": 3,
+   "s": 2.2,
+   "errors": 0
+  },
+  "render": {
+   "calls": 5,
+   "s": 46.4,
+   "errors": 1
+  },
+  "other": {
+   "calls": 16,
+   "s": 1431.5,
+   "errors": 1
+  },
+  "tsc": {
+   "calls": 1,
+   "s": 6.6,
+   "errors": 1
+  },
+  "wait": {
+   "calls": 1,
+   "s": 0.0,
+   "errors": 1
+  }
+ },
+ "status": "NOT DONE",
+ "said_done": false,
+ "faults": "H.264 profile is Constrained Baseline (framefields' hardware encoder), not High; bloom (F2 rule 11) is omitted in every scene; blurs (depth of field, card shadow, glass backdrop, electron/spark/trace glow, X8 beam) are analytic approximations, not separable Gaussian blurs; S4 binary-rain digits are stroked approximations of the 0/1 glyphs, and the glass uses a constant backdrop estimate; S1/S9 bonds are evaluated only between neighbouring lattice cells; X6 block means use at most 4x4 samples; texts do not pass through transitions (rows that run into X1/X3/X4/X5/X6/X8 are cut at the transition, or drawn flat); S5 texts are placed and scaled to approximate the barrel warp and miss the aperture grille; text shadows and the s3.n1 amber glow use framefields text shadows (blurRadius 20/48), not the F2 rule 15 layer blur.",
+ "fault_pattern": "amber|analytic|aperture|approximate|approximations|backdrop|barrel|baseline|binary|block|bloom|blurradius|blurs|bonds|cells|constant|constrained|depth|digits|drawn|electron|encoder|estimate|evaluated|field|framefields|gaussian|glass|glyphs|grille|hardware|lattice|layer|means|neighbouring|omitted|placed|profile|samples|scaled|separable|shadow|shadows|spark|stroked|texts|trace|transition|transitions",
+ "fault_calls": 53,
+ "fault_s": 1437.7,
+ "result_subtype": "success",
+ "coverage": {
+  "result_event": true,
+  "api_time": true,
+  "calls_untimed": 0,
+  "calls_without_result": 0
+ },
+ "cap_hit": false
+}

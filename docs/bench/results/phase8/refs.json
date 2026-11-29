@@ -1,0 +1,11 @@
+{
+ "control": "/Users/eduardocorrea/git/movas/bench/lean-runs/tricky/ref-control-1",
+ "fframes": "/Users/eduardocorrea/git/movas/bench/lean-runs/tricky/ref-fframes-1",
+ "framefields": null,
+ "givemotion": null,
+ "helios": null,
+ "hyperframes": "/Users/eduardocorrea/git/movas/bench/lean-runs/tricky/ref-hyperframes-1",
+ "movas": "/Users/eduardocorrea/git/movas/bench/lean-runs/tricky/ref-movas-1",
+ "remotion": null,
+ "revideo": "/Users/eduardocorrea/git/movas/bench/lean-runs/tricky/ref-revideo-1"
+}

@@ -1,0 +1,69 @@
+{
+ "run": "A-hyperframes-1",
+ "cost_usd": 4.145722999999999,
+ "model": [
+  "claude-opus-5-5"
+ ],
+ "input_tokens": 86,
+ "cache_read_tokens": 6210735,
+ "cache_write_tokens": 172839,
+ "output_tokens": 76026,
+ "thinking_tokens": 22852,
+ "peak_context": 204519,
+ "assistant_turns": 40,
+ "num_turns": 51,
+ "tool_calls": 46,
+ "tool_errors": 1,
+ "wall_s": 1635,
+ "session_s": 1634.0,
+ "result_events": 1,
+ "model_s": 675.4,
+ "tool_s": 954.6,
+ "rest_s": 5.0,
+ "families": {
+  "files": {
+   "calls": 25,
+   "s": 4.9,
+   "errors": 0
+  },
+  "other": {
+   "calls": 4,
+   "s": 0.7,
+   "errors": 0
+  },
+  "probe": {
+   "calls": 7,
+   "s": 95.4,
+   "errors": 0
+  },
+  "tool_check": {
+   "calls": 6,
+   "s": 106.0,
+   "errors": 0
+  },
+  "render": {
+   "calls": 3,
+   "s": 747.5,
+   "errors": 0
+  },
+  "wait": {
+   "calls": 1,
+   "s": 0.0,
+   "errors": 1
+  }
+ },
+ "status": "DONE",
+ "said_done": true,
+ "faults": "not compared against a float64 reference render, so parity margins are unknown; approximations: Canvas2D draws vectors, text and some blurs (CSS blur(\u03c3) with transparent edges, not nearest-edge), the S1/S9 grain layers, the S3 spark layer and the S4 card are 8-bit clamped inside their canvases, GL buffers are half-float, glyph pen positions come from measureText of prefixes; the AAC encode leaves residue up to 0.0026 (about -52 dBFS) in the 3,456,385-3,479,999 gap that the mix itself holds at 0",
+ "fault_pattern": "approximations|blurs|buffers|canvas|canvases|clamped|compared|draws|edges|encode|float|glyph|grain|holds|inside|itself|layer|layers|leaves|margins|measuretext|nearest|parity|positions|prefixes|reference|residue|spark|transparent|unknown|vectors",
+ "fault_calls": 25,
+ "fault_s": 837.5,
+ "result_subtype": "success",
+ "coverage": {
+  "result_event": true,
+  "api_time": true,
+  "calls_untimed": 0,
+  "calls_without_result": 0
+ },
+ "cap_hit": false
+}

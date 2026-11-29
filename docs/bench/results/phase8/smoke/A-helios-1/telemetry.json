@@ -1,0 +1,59 @@
+{
+ "run": "A-helios-1",
+ "cost_usd": 5.220948600000001,
+ "model": [
+  "claude-opus-5-5"
+ ],
+ "input_tokens": 146,
+ "cache_read_tokens": 10706743,
+ "cache_write_tokens": 180337,
+ "output_tokens": 81816,
+ "thinking_tokens": 28476,
+ "peak_context": 212017,
+ "assistant_turns": 67,
+ "num_turns": 6,
+ "tool_calls": 64,
+ "tool_errors": 4,
+ "wall_s": 2612,
+ "session_s": 924.6,
+ "result_events": 5,
+ "model_s": 768.4,
+ "tool_s": 156.6,
+ "rest_s": 1687.1,
+ "families": {
+  "files": {
+   "calls": 32,
+   "s": 12.5,
+   "errors": 2
+  },
+  "probe": {
+   "calls": 14,
+   "s": 20.5,
+   "errors": 0
+  },
+  "other": {
+   "calls": 17,
+   "s": 123.5,
+   "errors": 1
+  },
+  "wait": {
+   "calls": 1,
+   "s": 0.0,
+   "errors": 1
+  }
+ },
+ "status": "DONE",
+ "said_done": true,
+ "faults": "Helios DOM capture passes every frame through a JPEG q90 intermediate, so fine detail loses about 35 dB PSNR (22.5 dB on the 3 px automaton cells at f1700). Blurs and blooms with \u03c3 > 6 run at half resolution, and Canvas2D layers (grains, text, sparks, wires) are 8-bit and clamped before they are composited. render.sh's own output (out/film.mp4 if run) stays ultrafast Constrained Baseline, BT.601 and untagged: only out/master.mp4 is High and BT.709-tagged. No frame was checked against a float64 reference of the formulas.",
+ "fault_pattern": "automaton|baseline|blooms|blurs|canvas|capture|cells|checked|clamped|composited|constrained|detail|float|formulas|grains|helios|intermediate|layers|loses|reference|resolution|sparks|stays|tagged|ultrafast|untagged|wires",
+ "fault_calls": 34,
+ "fault_s": 33.6,
+ "result_subtype": "success",
+ "coverage": {
+  "result_event": true,
+  "api_time": true,
+  "calls_untimed": 0,
+  "calls_without_result": 0
+ },
+ "cap_hit": false
+}

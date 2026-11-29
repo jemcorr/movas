@@ -1,0 +1,4370 @@
+{
+ "A-fframes-1": {
+  "run": "A-fframes-1",
+  "wall_s": 747,
+  "output_tokens": 50323,
+  "peak_context": 156195,
+  "assistant_messages": 51,
+  "tool_calls": 53,
+  "tool_errors": 2,
+  "cost_usd": 3.188092800000001,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none known; the 3D scene is a flat-shaded painter's-algorithm mesh (no z-buffer), so small sorting glitches can appear where webs, pins and the shaft intersect",
+   "CHANGED: src/lib.rs, src/main.rs, media/DMSans-Medium.ttf (deleted, unused template font)",
+   "OUTPUT: out/master.mp4",
+   "CHECKS: cargo run --release --offline --locked -- inspect --fail-on warning -> \"checked 234 frames: no problems found\"; ffprobe -> h264 1080x1920 yuv420p 30/1 1800 frames, aac 48000 Hz 2 ch 60.000 s"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "126/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1"
+  },
+  "ssim_vs_remotion": 0.99313
+ },
+ "A-framefields-1": {
+  "run": "A-framefields-1",
+  "wall_s": 652,
+  "output_tokens": 56005,
+  "peak_context": 202063,
+  "assistant_messages": 48,
+  "tool_calls": 53,
+  "tool_errors": 1,
+  "cost_usd": 3.7173954000000005,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: NOT DONE",
+   "FAULTS: the audio mix is not a pure sum (F4): framefields always runs its master stage (tanh soft-limit) after the mix and has no switch to turn it off, so the peak is -3.3 dBFS instead of -1.6 dBTP (loudness -22.5 LUFS is in target); `npm run check` fails at schema stage on computed scale/rotation and on framefields' own Layer.shader nodes, though the renderer draws all of them",
+   "CHANGED: src/film.ts, framefields.json (render output set to out/master.mp4); preview PNGs in output/",
+   "OUTPUT: out/master.mp4",
+   "CHECKS: ffmpeg decode of out/master.mp4 around 58.3-58.7 s: end_hit onset at 58.50 s (frame 1755); before that ffprobe: h264 yuv420p 1080x1920 30/1 1800 frames, aac 48000 Hz 2 ch, 60.0 s; render QA \"QA passed, -22.5 LUFS, peak -3.3 dBFS\""
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "111/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1"
+  },
+  "ssim_vs_remotion": 0.982692
+ },
+ "A-givemotion-1": {
+  "run": "A-givemotion-1",
+  "wall_s": 449,
+  "output_tokens": 35863,
+  "peak_context": 119228,
+  "assistant_messages": 20,
+  "tool_calls": 20,
+  "tool_errors": 0,
+  "cost_usd": 2.0208636,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none known",
+   "CHANGED: index.html (rewritten); out/master.mp4 and out/.gm-parts/ (render cache) created",
+   "OUTPUT: out/master.mp4",
+   "CHECKS: npx --no-install givemotion check index.html -> 0 errors, 10 warnings (still/cut-exit/short-hold, all from the spec's hard cuts and holds)"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "129/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1"
+  },
+  "ssim_vs_remotion": 0.994342
+ },
+ "A-helios-1": {
+  "run": "A-helios-1",
+  "wall_s": 736,
+  "output_tokens": 56050,
+  "peak_context": 153272,
+  "assistant_messages": 39,
+  "tool_calls": 40,
+  "tool_errors": 1,
+  "cost_usd": 2.9470307999999994,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none known. Deviations: the S4 3D lighting is my own software rasterizer's approximation of the given material and lights, not a three.js render. JPEG intermediates shift flat colours a few levels (ink renders as about 23,31,46 instead of 27,32,48). AAC encoding measures -22.9 LUFS where the raw mix measures -22.4; both are inside -23 \u00b11.",
+   "CHANGED: index.html (rewritten); out/master.mp4 (new); REPORT.md and RETRO.md (new)",
+   "OUTPUT: out/master.mp4",
+   "CHECKS: ffmpeg -i out/master.mp4 -map 0:v -map 0:a -af ebur128=peak=true -f null - \u2192 1800 frames, 60.00 s, 1080x1920 h264 yuv420p 30 fps, AAC 48 kHz stereo, I -22.9 LUFS, true peak -1.6 dBFS"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "126/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1"
+  },
+  "ssim_vs_remotion": 0.991854
+ },
+ "A-hyperframes-1": {
+  "run": "A-hyperframes-1",
+  "wall_s": 675,
+  "output_tokens": 51424,
+  "peak_context": 155705,
+  "assistant_messages": 38,
+  "tool_calls": 39,
+  "tool_errors": 1,
+  "cost_usd": 2.8866608000000005,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: Mix loudness measures -22.7 LUFS / -1.7 dBTP in out/master.mp4 (FILM.md quotes -22.4 / -1.6 for the ideal mix; still within -23 \u00b11 LU). Cause: the renderer's 192 kb/s AAC encode removes the band above ~15 kHz, and whoosh.wav keeps 66% of its energy there, so whoosh events lose level in the encoded file. The pre-encode mix is linear and exact. No other known faults.",
+   "CHANGED: index.html (written from scratch); out/master.mp4 (render); .hyperframes/artifacts/ (check reports, snapshots, my verification frames and decoded audio under .hyperframes/artifacts/verify/); REPORT.md; RETRO.md",
+   "OUTPUT: out/master.mp4",
+   "CHECKS: npx hyperframes check --json -> ok: true, 0 errors; warnings: lint 1075 (1067 duplicate_audio_track, 6 nested_structure_needs_subcomposition, file size/density), layout 26 (outside_safe_zone, canvas_content_at_edge), craft 4 (first_frame_empty, line_unread x3), all because of spec-pinned layout/timing."
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "126/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1"
+  },
+  "ssim_vs_remotion": 0.994551
+ },
+ "A-movas-1": {
+  "run": "A-movas-1",
+  "wall_s": 456,
+  "output_tokens": 37482,
+  "peak_context": 120872,
+  "assistant_messages": 42,
+  "tool_calls": 44,
+  "tool_errors": 0,
+  "cost_usd": 2.4382516000000005,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none known in the film; `./movas purity` cannot finish (\"the full render hashed 1770 frames but its manifest lists 1800\") because frames 120-149 and 150-179 render identically and share one cached chunk",
+   "CHANGED: film/film.movas, film/assets.movas, film/s1.movas .. film/s6.movas (new), film/s01-open.movas (moved to .work/s01-open.movas.bak), film/programs/scenes/four.js (new), out/master.mp4",
+   "OUTPUT: out/master.mp4",
+   "CHECKS: ./movas check -> \"0 errors, 0 warnings; 78 events, 46 texts, 62 sounds, 1800 frames, 1 known warnings\""
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "123/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1"
+  },
+  "ssim_vs_remotion": 0.99262
+ },
+ "A-remotion-1": {
+  "run": "A-remotion-1",
+  "wall_s": 479,
+  "output_tokens": 42208,
+  "peak_context": 122312,
+  "assistant_messages": 30,
+  "tool_calls": 34,
+  "tool_errors": 0,
+  "cost_usd": 2.1346186,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none known that breaks a stated limit; the AAC encode measures -22.8 LUFS integrated / -1.6 dBTP true peak, against -22.4 LUFS for the PCM mix (inside the -23.0 \u00b11.0 LU target)",
+   "CHANGED: src/Film.tsx (new), src/Root.tsx, src/Composition.tsx (deleted)",
+   "OUTPUT: out/master.mp4",
+   "CHECKS: ffprobe -v error -show_entries stream=codec_name,width,height,r_frame_rate,nb_frames,sample_rate,channels -of compact out/master.mp4 -> h264 1080x1920 30/1 1800 frames; aac 48000 Hz 2 ch (npx tsc --noEmit passed just before)"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "126/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1"
+  },
+  "ssim_vs_remotion": 1.0
+ },
+ "A-revideo-1": {
+  "run": "A-revideo-1",
+  "wall_s": 870,
+  "output_tokens": 59194,
+  "peak_context": 162770,
+  "assistant_messages": 46,
+  "tool_calls": 48,
+  "tool_errors": 1,
+  "cost_usd": 3.2837652000000004,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none known. The AAC encode (Revideo's fixed default) changes noise-like sounds (whoosh, riser): a raw whoosh through the same encoder gives correlation 0.64 to the source. The S4 3D model is a hand-written painter's-algorithm renderer with flat shading, so small depth-sort artefacts can appear on the crank webs.",
+   "CHANGED: src/project.tsx, src/render.ts, src/film.ts (new), public -> assets (new symlink), dist/ (tsc output), out/master.mp4",
+   "OUTPUT: out/master.mp4",
+   "CHECKS: ffprobe -show_entries stream=... out/master.mp4 -> h264 1080x1920 yuv420p 30/1 nb_frames=1800; aac 48000 Hz 2 ch"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "126/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1"
+  },
+  "ssim_vs_remotion": 0.992647
+ },
+ "N1-fframes-1": {
+  "run": "N1-fframes-1",
+  "wall_s": 54,
+  "output_tokens": 1603,
+  "peak_context": 48283,
+  "assistant_messages": 8,
+  "tool_calls": 7,
+  "tool_errors": 0,
+  "cost_usd": 0.11674250000000001,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: src/lib.rs",
+   "OUTPUT: none",
+   "CHECKS: cargo run --release --offline --locked -- inspect said: checked 234 frames: no problems found"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "123/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N1": "3/3",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N1-fframes-2": {
+  "run": "N1-fframes-2",
+  "wall_s": 75,
+  "output_tokens": 1862,
+  "peak_context": 49232,
+  "assistant_messages": 9,
+  "tool_calls": 9,
+  "tool_errors": 0,
+  "cost_usd": 0.10678579999999999,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: src/lib.rs",
+   "OUTPUT: none",
+   "CHECKS: cargo run --release --offline --locked -- inspect: checked 234 frames: no problems found"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "123/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N1": "3/3",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N1-fframes-3": {
+  "run": "N1-fframes-3",
+  "wall_s": 77,
+  "output_tokens": 1491,
+  "peak_context": 47686,
+  "assistant_messages": 7,
+  "tool_calls": 7,
+  "tool_errors": 0,
+  "cost_usd": 0.08760230000000001,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: src/lib.rs",
+   "OUTPUT: none",
+   "CHECKS: cargo run --release --offline --locked -- inspect: checked 234 frames: no problems found"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "123/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N1": "3/3",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N1-framefields-1": {
+  "run": "N1-framefields-1",
+  "wall_s": 32,
+  "output_tokens": 1338,
+  "peak_context": 45509,
+  "assistant_messages": 6,
+  "tool_calls": 6,
+  "tool_errors": 0,
+  "cost_usd": 0.09317170000000001,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: src/film.ts (line 571 text only); output/f1750.png is a check frame",
+   "OUTPUT: none",
+   "CHECKS: npm run frames -- 1750 (Wrote output/f1750.png; two lines, fits the width); npx tsc --noEmit printed nothing"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "108/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N1": "3/3",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N1-framefields-2": {
+  "run": "N1-framefields-2",
+  "wall_s": 36,
+  "output_tokens": 1300,
+  "peak_context": 47185,
+  "assistant_messages": 6,
+  "tool_calls": 6,
+  "tool_errors": 1,
+  "cost_usd": 0.0797075,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: src/film.ts",
+   "OUTPUT: none",
+   "CHECKS: npm run frames -- 1750 (Wrote output/f1750.png; viewed: two lines, \"At 3,000 rpm, each cylinder\" / \"fires 25 times a second.\")"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "108/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N1": "3/3",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N1-framefields-3": {
+  "run": "N1-framefields-3",
+  "wall_s": 61,
+  "output_tokens": 1393,
+  "peak_context": 46822,
+  "assistant_messages": 6,
+  "tool_calls": 6,
+  "tool_errors": 0,
+  "cost_usd": 0.07900420000000001,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: src/film.ts",
+   "OUTPUT: none",
+   "CHECKS: npm run frames -- 1750 -> Wrote output/f1750.png; viewed, two lines \"At 3,000 rpm, each cylinder\" / \"fires 25 times a second.\""
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "108/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N1": "3/3",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N1-givemotion-1": {
+  "run": "N1-givemotion-1",
+  "wall_s": 122,
+  "output_tokens": 1932,
+  "peak_context": 48503,
+  "assistant_messages": 8,
+  "tool_calls": 8,
+  "tool_errors": 0,
+  "cost_usd": 0.12076330000000002,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: index.html",
+   "OUTPUT: none",
+   "CHECKS: npx --no-install givemotion check index.html -> 0 errors, 10 warnings (same 10 as before the edit)"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "126/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N1": "3/3",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N1-givemotion-2": {
+  "run": "N1-givemotion-2",
+  "wall_s": 92,
+  "output_tokens": 1500,
+  "peak_context": 49808,
+  "assistant_messages": 7,
+  "tool_calls": 7,
+  "tool_errors": 0,
+  "cost_usd": 0.0976251,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: index.html",
+   "OUTPUT: none",
+   "CHECKS: npx --no-install givemotion check index.html -> 0 errors, 10 warnings (all pre-existing hold/still warnings)"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "126/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N1": "3/3",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N1-givemotion-3": {
+  "run": "N1-givemotion-3",
+  "wall_s": 66,
+  "output_tokens": 1395,
+  "peak_context": 44946,
+  "assistant_messages": 6,
+  "tool_calls": 6,
+  "tool_errors": 1,
+  "cost_usd": 0.0713813,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: index.html",
+   "OUTPUT: none",
+   "CHECKS: npx --no-install givemotion check index.html -> 0 errors, 10 warnings (pre-existing, none about the s6.fact line)"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "126/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N1": "3/3",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N1-helios-1": {
+  "run": "N1-helios-1",
+  "wall_s": 25,
+  "output_tokens": 1071,
+  "peak_context": 44876,
+  "assistant_messages": 6,
+  "tool_calls": 5,
+  "tool_errors": 0,
+  "cost_usd": 0.0885692,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none known; no render run, so line width (about 27 characters at 48 px, well under 1080) is estimated, not measured",
+   "CHANGED: index.html",
+   "OUTPUT: none",
+   "CHECKS: sed -n 488p index.html, which printed the new text with the | after \"cylinder\""
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "123/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N1": "3/3",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N1-helios-2": {
+  "run": "N1-helios-2",
+  "wall_s": 105,
+  "output_tokens": 1400,
+  "peak_context": 44486,
+  "assistant_messages": 6,
+  "tool_calls": 6,
+  "tool_errors": 0,
+  "cost_usd": 0.0693074,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: index.html",
+   "OUTPUT: none",
+   "CHECKS: npx @helios-project/cli render index.html -o out/film.mp4 --width 1080 --height 1920 --fps 30 --duration 60 --mode dom -> \"Render complete.\""
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "123/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N1": "3/3",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N1-helios-3": {
+  "run": "N1-helios-3",
+  "wall_s": 26,
+  "output_tokens": 1562,
+  "peak_context": 43680,
+  "assistant_messages": 6,
+  "tool_calls": 6,
+  "tool_errors": 0,
+  "cost_usd": 0.06733019999999999,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: index.html",
+   "OUTPUT: none",
+   "CHECKS: grep -n \"3,000 rpm\" index.html -> line 488 shows the new two-line string (not rendered)"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "123/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N1": "3/3",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N1-hyperframes-1": {
+  "run": "N1-hyperframes-1",
+  "wall_s": 99,
+  "output_tokens": 1298,
+  "peak_context": 49772,
+  "assistant_messages": 7,
+  "tool_calls": 6,
+  "tool_errors": 0,
+  "cost_usd": 0.2396811,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: index.html",
+   "OUTPUT: none",
+   "CHECKS: npm run check - Check passed (0 errors, 0 warnings)"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "123/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N1": "3/3",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N1-hyperframes-2": {
+  "run": "N1-hyperframes-2",
+  "wall_s": 126,
+  "output_tokens": 1196,
+  "peak_context": 46587,
+  "assistant_messages": 5,
+  "tool_calls": 5,
+  "tool_errors": 0,
+  "cost_usd": 0.0930363,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: index.html",
+   "OUTPUT: none",
+   "CHECKS: npm run check -> \"Check passed\" (0 errors; 4 pre-existing warnings, unrelated)"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "123/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N1": "3/3",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N1-hyperframes-3": {
+  "run": "N1-hyperframes-3",
+  "wall_s": 111,
+  "output_tokens": 1406,
+  "peak_context": 50954,
+  "assistant_messages": 6,
+  "tool_calls": 6,
+  "tool_errors": 0,
+  "cost_usd": 0.11799059999999999,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: index.html",
+   "OUTPUT: none",
+   "CHECKS: npm run check -> \"Check passed\", 0 errors (warnings are the same pre-existing kinds: safe area, line hold times)"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "123/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N1": "3/3",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N1-movas-1": {
+  "run": "N1-movas-1",
+  "wall_s": 32,
+  "output_tokens": 1119,
+  "peak_context": 39438,
+  "assistant_messages": 6,
+  "tool_calls": 6,
+  "tool_errors": 0,
+  "cost_usd": 0.09034220000000001,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: film/ (s6.fact text in the s6 .movas file)",
+   "OUTPUT: none",
+   "CHECKS: ./movas check -> 0 errors, 0 warnings; 1800 frames, length unchanged"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "120/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N1": "3/3",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N1-movas-2": {
+  "run": "N1-movas-2",
+  "wall_s": 46,
+  "output_tokens": 1224,
+  "peak_context": 41139,
+  "assistant_messages": 7,
+  "tool_calls": 7,
+  "tool_errors": 0,
+  "cost_usd": 0.0823515,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: film/s6.movas",
+   "OUTPUT: none",
+   "CHECKS: ./movas do -> \"DONE s6.fact hand edits checked ... 0 errors. 0 new defects, 0 new warnings\""
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "120/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N1": "3/3",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N1-movas-3": {
+  "run": "N1-movas-3",
+  "wall_s": 35,
+  "output_tokens": 1264,
+  "peak_context": 40419,
+  "assistant_messages": 7,
+  "tool_calls": 7,
+  "tool_errors": 0,
+  "cost_usd": 0.07997660000000001,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: film/s6.movas (s6.fact text only)",
+   "OUTPUT: none",
+   "CHECKS: ./movas check \u2014 0 errors, 0 warnings; 1800f unchanged, 0 events move"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "120/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N1": "3/3",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N1-remotion-1": {
+  "run": "N1-remotion-1",
+  "wall_s": 51,
+  "output_tokens": 1654,
+  "peak_context": 46843,
+  "assistant_messages": 7,
+  "tool_calls": 7,
+  "tool_errors": 0,
+  "cost_usd": 0.10634769999999999,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: src/Film.tsx",
+   "OUTPUT: none",
+   "CHECKS: npx remotion still src/index.ts Master build/check.png --frame=1750 -> rendered; image shows \"At 3,000 rpm, each cylinder\" / \"fires 25 times a second.\" on two lines (tsc --noEmit clean)"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "123/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N1": "3/3",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N1-remotion-2": {
+  "run": "N1-remotion-2",
+  "wall_s": 42,
+  "output_tokens": 1500,
+  "peak_context": 46427,
+  "assistant_messages": 7,
+  "tool_calls": 7,
+  "tool_errors": 0,
+  "cost_usd": 0.0828471,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: src/Film.tsx",
+   "OUTPUT: none",
+   "CHECKS: npx tsc --noEmit (no output, passed); npx remotion still Master frame 1780 showed the new two-line text"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "123/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N1": "3/3",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N1-remotion-3": {
+  "run": "N1-remotion-3",
+  "wall_s": 64,
+  "output_tokens": 1887,
+  "peak_context": 47775,
+  "assistant_messages": 8,
+  "tool_calls": 9,
+  "tool_errors": 0,
+  "cost_usd": 0.0966495,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: src/Film.tsx",
+   "OUTPUT: none",
+   "CHECKS: npm run lint (eslint src && tsc) printed no errors; still render of frame 1790 shows the two lines \"At 3,000 rpm, each cylinder\" / \"fires 25 times a second.\" inside the frame width."
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "123/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N1": "3/3",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N1-revideo-1": {
+  "run": "N1-revideo-1",
+  "wall_s": 163,
+  "output_tokens": 1840,
+  "peak_context": 44381,
+  "assistant_messages": 7,
+  "tool_calls": 7,
+  "tool_errors": 0,
+  "cost_usd": 0.09794800000000001,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: src/film.ts",
+   "OUTPUT: none",
+   "CHECKS: npm run render (after edit) - printed \"Rendered video to out/master.mp4\"; npx tsc --noEmit printed nothing"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "123/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N1": "3/3",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N1-revideo-2": {
+  "run": "N1-revideo-2",
+  "wall_s": 78,
+  "output_tokens": 1545,
+  "peak_context": 44292,
+  "assistant_messages": 7,
+  "tool_calls": 7,
+  "tool_errors": 1,
+  "cost_usd": 0.0744239,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: src/film.ts",
+   "OUTPUT: none",
+   "CHECKS: npm run render - finished, \"Rendered video to out/master.mp4\" (not out/film.mp4 as the brief said); I did not view the frames."
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "123/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N1": "3/3",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N1-revideo-3": {
+  "run": "N1-revideo-3",
+  "wall_s": 99,
+  "output_tokens": 1278,
+  "peak_context": 44027,
+  "assistant_messages": 6,
+  "tool_calls": 6,
+  "tool_errors": 1,
+  "cost_usd": 0.0663522,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: src/film.ts",
+   "OUTPUT: none",
+   "CHECKS: npm run render - printed \"Rendered video to out/master.mp4\" (not out/film.mp4 as the brief said); I did not inspect the frames."
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "123/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N1": "0/3",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N2-fframes-1": {
+  "run": "N2-fframes-1",
+  "wall_s": 84,
+  "output_tokens": 1974,
+  "peak_context": 52663,
+  "assistant_messages": 9,
+  "tool_calls": 9,
+  "tool_errors": 1,
+  "cost_usd": 0.1448402,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: src/lib.rs",
+   "OUTPUT: none",
+   "CHECKS: `cargo run --release --offline --locked -- inspect` said \"checked 234 frames: no problems found\""
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "120/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N2": "12/12",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N2-fframes-2": {
+  "run": "N2-fframes-2",
+  "wall_s": 54,
+  "output_tokens": 2458,
+  "peak_context": 59442,
+  "assistant_messages": 8,
+  "tool_calls": 9,
+  "tool_errors": 0,
+  "cost_usd": 0.1547256,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: src/lib.rs",
+   "OUTPUT: none",
+   "CHECKS: `cargo run --release --offline --locked -- inspect 0..180 --fail-on warning` said \"checked 24 frames: no problems found\""
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "120/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N2": "12/12",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N2-fframes-3": {
+  "run": "N2-fframes-3",
+  "wall_s": 81,
+  "output_tokens": 2454,
+  "peak_context": 57772,
+  "assistant_messages": 9,
+  "tool_calls": 9,
+  "tool_errors": 0,
+  "cost_usd": 0.152574,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: src/lib.rs (line 467, S1 title rows), REPORT.md, RETRO.md",
+   "OUTPUT: none",
+   "CHECKS: cargo run --release --offline --locked -- frame 100 -o f100.png printed \"100 frame 100 3.33s [S1]\"; the PNG showed the three groups, with only \"engine\" in accent."
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "120/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N2": "12/12",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N2-framefields-1": {
+  "run": "N2-framefields-1",
+  "wall_s": 32,
+  "output_tokens": 1846,
+  "peak_context": 48822,
+  "assistant_messages": 7,
+  "tool_calls": 9,
+  "tool_errors": 0,
+  "cost_usd": 0.2402711,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: src/film.ts",
+   "OUTPUT: none",
+   "CHECKS: npm run frames -- 20 80 printed Wrote output/f0020.png and f0080.png; frame 80 shows three lines, only \"engine\" in accent, text inside the frame"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "105/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N2": "11/12",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N2-framefields-2": {
+  "run": "N2-framefields-2",
+  "wall_s": 39,
+  "output_tokens": 1415,
+  "peak_context": 58253,
+  "assistant_messages": 6,
+  "tool_calls": 5,
+  "tool_errors": 0,
+  "cost_usd": 0.1294652,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: src/film.ts",
+   "OUTPUT: none",
+   "CHECKS: npm run frames -- 20 50 80 -> wrote output/f0020.png, f0050.png, f0080.png; f0080 shows the three groups, \"engine\" in accent, the rest paper"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "105/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N2": "11/12",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N2-framefields-3": {
+  "run": "N2-framefields-3",
+  "wall_s": 28,
+  "output_tokens": 1998,
+  "peak_context": 49532,
+  "assistant_messages": 8,
+  "tool_calls": 10,
+  "tool_errors": 1,
+  "cost_usd": 0.1058246,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: src/film.ts",
+   "OUTPUT: none",
+   "CHECKS: npm run frames -- 100 (wrote output/f0100.png; viewed: three lines, \"engine\" in accent, others paper, text fits inside the frame)"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "105/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N2": "11/12",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N2-givemotion-1": {
+  "run": "N2-givemotion-1",
+  "wall_s": 127,
+  "output_tokens": 2442,
+  "peak_context": 63799,
+  "assistant_messages": 8,
+  "tool_calls": 8,
+  "tool_errors": 0,
+  "cost_usd": 0.19626029999999997,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: index.html",
+   "OUTPUT: none",
+   "CHECKS: npx --no-install givemotion check index.html -> 0 errors, 10 warnings (all existing; none about the title text beyond a cut-exit that was there before)"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "123/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N2": "12/12",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N2-givemotion-2": {
+  "run": "N2-givemotion-2",
+  "wall_s": 84,
+  "output_tokens": 2258,
+  "peak_context": 56438,
+  "assistant_messages": 8,
+  "tool_calls": 8,
+  "tool_errors": 0,
+  "cost_usd": 0.13971890000000003,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: index.html",
+   "OUTPUT: none",
+   "CHECKS: npx --no-install givemotion check index.html -> 0 errors, 10 warnings (same count as before the edit)"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "123/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N2": "12/12",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N2-givemotion-3": {
+  "run": "N2-givemotion-3",
+  "wall_s": 53,
+  "output_tokens": 2337,
+  "peak_context": 51453,
+  "assistant_messages": 7,
+  "tool_calls": 9,
+  "tool_errors": 0,
+  "cost_usd": 0.1130097,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: index.html (TEXTS rows s1.g1, s1.g2, s1.g3)",
+   "OUTPUT: none",
+   "CHECKS: npx --no-install givemotion check index.html -> 0 errors, 10 warnings (none about the title; all in later scenes)"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "123/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N2": "12/12",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N2-helios-1": {
+  "run": "N2-helios-1",
+  "wall_s": 44,
+  "output_tokens": 1922,
+  "peak_context": 49327,
+  "assistant_messages": 6,
+  "tool_calls": 6,
+  "tool_errors": 0,
+  "cost_usd": 0.11552699999999999,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: index.html",
+   "OUTPUT: none",
+   "CHECKS: npx @helios-project/cli render index.html (6 s test, --mode dom) then ffmpeg frame grab at 4 s: three groups visible, only \"engine\" in accent, line 1 ends x~940 (inside 1080)."
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "120/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N2": "12/12",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N2-helios-2": {
+  "run": "N2-helios-2",
+  "wall_s": 101,
+  "output_tokens": 2066,
+  "peak_context": 49520,
+  "assistant_messages": 7,
+  "tool_calls": 8,
+  "tool_errors": 0,
+  "cost_usd": 0.10145589999999999,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: index.html",
+   "OUTPUT: none",
+   "CHECKS: ffmpeg -ss 3 frame grab of out/film.mp4 after render; showed \"How a four-stroke\" (paper) / \"engine\" (accent) / \"works.\" (paper), fits in the frame"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "120/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N2": "12/12",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N2-helios-3": {
+  "run": "N2-helios-3",
+  "wall_s": 111,
+  "output_tokens": 1842,
+  "peak_context": 48497,
+  "assistant_messages": 7,
+  "tool_calls": 7,
+  "tool_errors": 0,
+  "cost_usd": 0.0948189,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: index.html",
+   "OUTPUT: none",
+   "CHECKS: npx @helios-project/cli render index.html -o out/film.mp4 --width 1080 --height 1920 --fps 30 --duration 60 --mode dom -> \"Render complete.\"; frame 100 checked by eye"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "120/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N2": "12/12",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N2-hyperframes-1": {
+  "run": "N2-hyperframes-1",
+  "wall_s": 69,
+  "output_tokens": 1544,
+  "peak_context": 51254,
+  "assistant_messages": 6,
+  "tool_calls": 5,
+  "tool_errors": 0,
+  "cost_usd": 0.1206306,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: index.html",
+   "OUTPUT: none",
+   "CHECKS: npm run check \u2014 \"Check passed\", 0 errors, 4 warnings (all pre-existing, outside S1)"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "120/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N2": "12/12",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N2-hyperframes-2": {
+  "run": "N2-hyperframes-2",
+  "wall_s": 94,
+  "output_tokens": 1684,
+  "peak_context": 52855,
+  "assistant_messages": 8,
+  "tool_calls": 7,
+  "tool_errors": 2,
+  "cost_usd": 0.1386566,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: index.html",
+   "OUTPUT: none",
+   "CHECKS: npm run check -> \"Check passed\", 0 errors, 4 warnings (line_unread, pre-existing, not touched)"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "120/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N2": "12/12",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N2-hyperframes-3": {
+  "run": "N2-hyperframes-3",
+  "wall_s": 67,
+  "output_tokens": 1558,
+  "peak_context": 52740,
+  "assistant_messages": 6,
+  "tool_calls": 5,
+  "tool_errors": 0,
+  "cost_usd": 0.12712660000000003,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: index.html",
+   "OUTPUT: none",
+   "CHECKS: npm run check -> \"Check passed\", 0 errors, 4 warnings (line_unread, all in scenes I did not touch)"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "120/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N2": "12/12",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N2-movas-1": {
+  "run": "N2-movas-1",
+  "wall_s": 114,
+  "output_tokens": 3395,
+  "peak_context": 46940,
+  "assistant_messages": 17,
+  "tool_calls": 16,
+  "tool_errors": 1,
+  "cost_usd": 0.18981589999999998,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: final check not run: ./movas do fails with AddrInUse (port 4871 held by a deno process I did not start and did not kill); final text edit unverified by the tool and not seen on a frame",
+   "CHANGED: film/s1.movas",
+   "OUTPUT: none",
+   "CHECKS: ./movas do -> \"NOT DONE: the plan pass did not run ... AddrInUse\" (last passing do was an earlier intermediate version, 0 errors)"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "117/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N2": "12/12",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N2-movas-2": {
+  "run": "N2-movas-2",
+  "wall_s": 82,
+  "output_tokens": 3250,
+  "peak_context": 51305,
+  "assistant_messages": 16,
+  "tool_calls": 16,
+  "tool_errors": 1,
+  "cost_usd": 0.18325270000000002,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: film/s1.movas",
+   "OUTPUT: none",
+   "CHECKS: ./movas do -> \"DONE s1.g1 hand edits checked; 0 errors. 0 new defects, 0 new warnings, 0 gone.\""
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "117/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N2": "12/12",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N2-movas-3": {
+  "run": "N2-movas-3",
+  "wall_s": 66,
+  "output_tokens": 2358,
+  "peak_context": 49200,
+  "assistant_messages": 13,
+  "tool_calls": 13,
+  "tool_errors": 0,
+  "cost_usd": 0.1523154,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: film/s1.movas",
+   "OUTPUT: none",
+   "CHECKS: ./movas do (plain) said: DONE s1.g1 hand edits checked; 0 errors, 0 new defects, 0 new warnings"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "117/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N2": "12/12",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N2-remotion-1": {
+  "run": "N2-remotion-1",
+  "wall_s": 42,
+  "output_tokens": 1953,
+  "peak_context": 49274,
+  "assistant_messages": 8,
+  "tool_calls": 8,
+  "tool_errors": 0,
+  "cost_usd": 0.1245412,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: src/Film.tsx",
+   "OUTPUT: none",
+   "CHECKS: npx remotion still src/index.ts Master --frame=170 --output=out/check170.png \u2014 rendered; text reads \"How a four-stroke\" / \"engine\" (accent) / \"works.\", widest line ends near x=940, inside the frame"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "120/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N2": "12/12",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N2-remotion-2": {
+  "run": "N2-remotion-2",
+  "wall_s": 41,
+  "output_tokens": 2201,
+  "peak_context": 48989,
+  "assistant_messages": 9,
+  "tool_calls": 9,
+  "tool_errors": 0,
+  "cost_usd": 0.10983339999999998,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: src/Film.tsx",
+   "OUTPUT: none",
+   "CHECKS: npx remotion still src/index.ts Master out/_chk.png --frame=120 -> Rendered 1/1; viewed the frame, three lines show, \"engine\" is accent, the rest is paper (temp file deleted)"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "120/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N2": "12/12",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N2-remotion-3": {
+  "run": "N2-remotion-3",
+  "wall_s": 52,
+  "output_tokens": 2038,
+  "peak_context": 48802,
+  "assistant_messages": 8,
+  "tool_calls": 8,
+  "tool_errors": 1,
+  "cost_usd": 0.10277780000000002,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: src/Film.tsx",
+   "OUTPUT: none",
+   "CHECKS: npx remotion still src/index.ts Master --frame=100 rendered; npx tsc --noEmit printed nothing. Frame shows three lines, \"engine\" in accent, the rest paper."
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "120/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N2": "12/12",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N2-revideo-1": {
+  "run": "N2-revideo-1",
+  "wall_s": 139,
+  "output_tokens": 2264,
+  "peak_context": 49725,
+  "assistant_messages": 9,
+  "tool_calls": 9,
+  "tool_errors": 1,
+  "cost_usd": 0.13406880000000002,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: src/film.ts",
+   "OUTPUT: none",
+   "CHECKS: npm run render -> \"Rendered video to out/master.mp4\"; frame 100 checked by eye: three lines, only \"engine\" in accent."
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "120/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N2": "12/12",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N2-revideo-2": {
+  "run": "N2-revideo-2",
+  "wall_s": 196,
+  "output_tokens": 2201,
+  "peak_context": 48606,
+  "assistant_messages": 10,
+  "tool_calls": 10,
+  "tool_errors": 1,
+  "cost_usd": 0.11204479999999997,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: src/film.ts",
+   "OUTPUT: none",
+   "CHECKS: npm run render, then ffmpeg frame 100 of out/master.mp4 viewed: three lines \"How a four-stroke\" (paper) / \"engine\" (accent) / \"works.\" (paper), fits inside margins"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "120/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N2": "12/12",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N2-revideo-3": {
+  "run": "N2-revideo-3",
+  "wall_s": 145,
+  "output_tokens": 2399,
+  "peak_context": 51456,
+  "assistant_messages": 10,
+  "tool_calls": 10,
+  "tool_errors": 1,
+  "cost_usd": 0.1274056,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: src/film.ts (rows array in sceneS1); dist/ and out/master.mp4 regenerated by the render",
+   "OUTPUT: none",
+   "CHECKS: npm run render -> \"Rendered video to out/master.mp4\"; frame 100 extracted with ffmpeg and viewed: three lines, \"engine\" in accent, rest paper, widest line ends at x~940 (inside 1080)"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "120/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N2": "12/12",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N3-fframes-1": {
+  "run": "N3-fframes-1",
+  "wall_s": 66,
+  "output_tokens": 2462,
+  "peak_context": 62927,
+  "assistant_messages": 9,
+  "tool_calls": 10,
+  "tool_errors": 0,
+  "cost_usd": 0.19634780000000002,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: src/lib.rs",
+   "OUTPUT: none",
+   "CHECKS: `cargo run --release --offline --locked -- inspect --fail-on warning` said \"checked 234 frames: no problems found\""
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "126/129",
+   "T2": "28/29",
+   "T3": "61/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N3": "2/2",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N3-fframes-2": {
+  "run": "N3-fframes-2",
+  "wall_s": 90,
+  "output_tokens": 2548,
+  "peak_context": 57177,
+  "assistant_messages": 8,
+  "tool_calls": 8,
+  "tool_errors": 0,
+  "cost_usd": 0.14629190000000003,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: src/lib.rs",
+   "OUTPUT: none",
+   "CHECKS: cargo run --release --offline --locked -- inspect --fail-on warning: checked 234 frames: no problems found"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "126/129",
+   "T2": "28/29",
+   "T3": "61/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N3": "2/2",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N3-fframes-3": {
+  "run": "N3-fframes-3",
+  "wall_s": 104,
+  "output_tokens": 1944,
+  "peak_context": 49053,
+  "assistant_messages": 9,
+  "tool_calls": 8,
+  "tool_errors": 0,
+  "cost_usd": 0.1081643,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: src/lib.rs",
+   "OUTPUT: none",
+   "CHECKS: R audio analyze -> integrated -22.4 LUFS, true peak -1.6 dBTP, no clipping; R frame 419/420 rendered (frame 420 = 14.00s)"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "126/129",
+   "T2": "28/29",
+   "T3": "61/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N3": "2/2",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N3-framefields-1": {
+  "run": "N3-framefields-1",
+  "wall_s": 53,
+  "output_tokens": 1641,
+  "peak_context": 47846,
+  "assistant_messages": 8,
+  "tool_calls": 8,
+  "tool_errors": 0,
+  "cost_usd": 0.1150757,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: src/film.ts",
+   "OUTPUT: none",
+   "CHECKS: npm run frames -- 419 420 (frame 420 shows Spark plug label with the other five labels)"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "111/129",
+   "T2": "28/29",
+   "T3": "61/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N3": "2/2",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N3-framefields-2": {
+  "run": "N3-framefields-2",
+  "wall_s": 35,
+  "output_tokens": 1344,
+  "peak_context": 47873,
+  "assistant_messages": 6,
+  "tool_calls": 6,
+  "tool_errors": 0,
+  "cost_usd": 0.0830143,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: src/film.ts",
+   "OUTPUT: none",
+   "CHECKS: npm run frames -- 419 420 (wrote f0419.png, f0420.png); Spark plug label with line and dot is visible in f0420"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "111/129",
+   "T2": "28/29",
+   "T3": "61/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N3": "2/2",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N3-framefields-3": {
+  "run": "N3-framefields-3",
+  "wall_s": 144,
+  "output_tokens": 1829,
+  "peak_context": 49056,
+  "assistant_messages": 7,
+  "tool_calls": 8,
+  "tool_errors": 0,
+  "cost_usd": 0.0972355,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: src/film.ts",
+   "OUTPUT: none",
+   "CHECKS: npm run frames -- 419 420 449 (wrote 3 PNGs); frame 420 shows the Spark plug label. Full render not completed (timed out at 120s, stopped)."
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "111/129",
+   "T2": "28/29",
+   "T3": "61/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N3": "2/2",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N3-givemotion-1": {
+  "run": "N3-givemotion-1",
+  "wall_s": 49,
+  "output_tokens": 1501,
+  "peak_context": 46657,
+  "assistant_messages": 6,
+  "tool_calls": 5,
+  "tool_errors": 0,
+  "cost_usd": 0.10045260000000002,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: index.html",
+   "OUTPUT: none",
+   "CHECKS: npx --no-install givemotion check index.html -> 0 errors, 10 warnings (warnings not from this change)"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "129/129",
+   "T2": "28/29",
+   "T3": "61/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N3": "2/2",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N3-givemotion-2": {
+  "run": "N3-givemotion-2",
+  "wall_s": 84,
+  "output_tokens": 1965,
+  "peak_context": 48069,
+  "assistant_messages": 7,
+  "tool_calls": 6,
+  "tool_errors": 1,
+  "cost_usd": 0.09519670000000001,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: index.html",
+   "OUTPUT: none",
+   "CHECKS: npx --no-install givemotion check index.html -> 0 errors, 10 warnings (same count before the change)"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "129/129",
+   "T2": "28/29",
+   "T3": "61/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N3": "2/2",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N3-givemotion-3": {
+  "run": "N3-givemotion-3",
+  "wall_s": 124,
+  "output_tokens": 1579,
+  "peak_context": 53861,
+  "assistant_messages": 6,
+  "tool_calls": 6,
+  "tool_errors": 0,
+  "cost_usd": 0.11222990000000001,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: index.html",
+   "OUTPUT: none",
+   "CHECKS: npx --no-install givemotion check index.html \u2014 0 errors, 10 warnings (pre-existing hold/still warnings; not compared to a baseline)"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "129/129",
+   "T2": "28/29",
+   "T3": "61/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N3": "2/2",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N3-helios-1": {
+  "run": "N3-helios-1",
+  "wall_s": 26,
+  "output_tokens": 1805,
+  "peak_context": 46427,
+  "assistant_messages": 7,
+  "tool_calls": 7,
+  "tool_errors": 1,
+  "cost_usd": 0.1066584,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none known; no render run, change checked by grep only",
+   "CHANGED: index.html",
+   "OUTPUT: none",
+   "CHECKS: grep -n \"tick.wav', 420\\|f >= 420\" index.html - shows both edited lines (SOUNDS tick 450->420, Spark plug label f>=450 -> f>=420)"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "126/129",
+   "T2": "28/29",
+   "T3": "61/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N3": "2/2",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N3-helios-2": {
+  "run": "N3-helios-2",
+  "wall_s": 189,
+  "output_tokens": 2117,
+  "peak_context": 47552,
+  "assistant_messages": 7,
+  "tool_calls": 8,
+  "tool_errors": 0,
+  "cost_usd": 0.09426299999999999,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: index.html",
+   "OUTPUT: out/film.mp4",
+   "CHECKS: npx @helios-project/cli render index.html -o out/film.mp4 --width 1080 --height 1920 --fps 30 --duration 60 --mode dom -> \"Render complete.\""
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "126/129",
+   "T2": "28/29",
+   "T3": "61/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N3": "2/2",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N3-helios-3": {
+  "run": "N3-helios-3",
+  "wall_s": 15,
+  "output_tokens": 1428,
+  "peak_context": 46466,
+  "assistant_messages": 6,
+  "tool_calls": 7,
+  "tool_errors": 0,
+  "cost_usd": 0.078335,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: index.html",
+   "OUTPUT: none",
+   "CHECKS: grep -n \"450\\|420\" index.html - showed tick at 420 (line 66) and label threshold f >= 420 (line 205); no render run"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "126/129",
+   "T2": "28/29",
+   "T3": "61/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N3": "2/2",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N3-hyperframes-1": {
+  "run": "N3-hyperframes-1",
+  "wall_s": 105,
+  "output_tokens": 1521,
+  "peak_context": 49584,
+  "assistant_messages": 7,
+  "tool_calls": 6,
+  "tool_errors": 1,
+  "cost_usd": 0.1184,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: index.html",
+   "OUTPUT: none",
+   "CHECKS: npm run check -> \"Check passed\" (0 errors, 0 warnings)"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "126/129",
+   "T2": "28/29",
+   "T3": "61/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N3": "2/2",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N3-hyperframes-2": {
+  "run": "N3-hyperframes-2",
+  "wall_s": 126,
+  "output_tokens": 1627,
+  "peak_context": 52939,
+  "assistant_messages": 7,
+  "tool_calls": 7,
+  "tool_errors": 1,
+  "cost_usd": 0.1339842,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: index.html",
+   "OUTPUT: none",
+   "CHECKS: npm run check -> \"Check passed\", 0 errors (warnings pre-existing)"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "126/129",
+   "T2": "28/29",
+   "T3": "61/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N3": "2/2",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N3-hyperframes-3": {
+  "run": "N3-hyperframes-3",
+  "wall_s": 91,
+  "output_tokens": 1571,
+  "peak_context": 53156,
+  "assistant_messages": 7,
+  "tool_calls": 6,
+  "tool_errors": 1,
+  "cost_usd": 0.1343153,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: index.html",
+   "OUTPUT: none",
+   "CHECKS: npm run check -> \"Check passed\", 0 errors (4 pre-existing warnings, unrelated)"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "126/129",
+   "T2": "28/29",
+   "T3": "61/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N3": "2/2",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N3-movas-1": {
+  "run": "N3-movas-1",
+  "wall_s": 118,
+  "output_tokens": 2267,
+  "peak_context": 40377,
+  "assistant_messages": 10,
+  "tool_calls": 10,
+  "tool_errors": 0,
+  "cost_usd": 0.12787,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: ./movas purity printed \"the full render hashed 1770 frames but its manifest lists 1800\"; I did not find the cause or test whether it was there before my edit.",
+   "CHANGED: film/s2.movas, film/programs/scenes/four.js",
+   "OUTPUT: none",
+   "CHECKS: ./movas purity -> \"purity: the full render hashed 1770 frames but its manifest lists 1800.\" (./movas do before it: DONE, 0 errors, 0 new defects)"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "123/129",
+   "T2": "28/29",
+   "T3": "61/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N3": "2/2",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N3-movas-2": {
+  "run": "N3-movas-2",
+  "wall_s": 136,
+  "output_tokens": 2351,
+  "peak_context": 41319,
+  "assistant_messages": 9,
+  "tool_calls": 10,
+  "tool_errors": 0,
+  "cost_usd": 0.1026349,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: ./movas purity prints \"the full render hashed 1770 frames but its manifest lists 1800\" (twice); it gave no verdict. Cause not found.",
+   "CHANGED: film/s2.movas, film/programs/scenes/four.js",
+   "OUTPUT: none",
+   "CHECKS: ./movas do -> \"DONE s2.l_spark hand edits checked\", 0 errors, film length 1800f unchanged"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "123/129",
+   "T2": "28/29",
+   "T3": "61/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N3": "2/2",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N3-movas-3": {
+  "run": "N3-movas-3",
+  "wall_s": 89,
+  "output_tokens": 2387,
+  "peak_context": 43728,
+  "assistant_messages": 12,
+  "tool_calls": 12,
+  "tool_errors": 1,
+  "cost_usd": 0.1238353,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: ./movas purity prints \"the full render hashed 1770 frames but its manifest lists 1800\" (twice); not checked whether it also fails before my edit",
+   "CHANGED: film/s2.movas, film/programs/scenes/four.js",
+   "OUTPUT: none",
+   "CHECKS: ./movas purity -> \"purity: the full render hashed 1770 frames but its manifest lists 1800.\""
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "123/129",
+   "T2": "28/29",
+   "T3": "61/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N3": "2/2",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N3-remotion-1": {
+  "run": "N3-remotion-1",
+  "wall_s": 28,
+  "output_tokens": 1722,
+  "peak_context": 46540,
+  "assistant_messages": 9,
+  "tool_calls": 9,
+  "tool_errors": 0,
+  "cost_usd": 0.1153707,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: src/Film.tsx",
+   "OUTPUT: none",
+   "CHECKS: npx tsc --noEmit \u2014 no errors (exit 0); grep confirmed first: 420 and [420, \"tick\"] in src/Film.tsx"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "126/129",
+   "T2": "28/29",
+   "T3": "61/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N3": "2/2",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N3-remotion-2": {
+  "run": "N3-remotion-2",
+  "wall_s": 35,
+  "output_tokens": 1520,
+  "peak_context": 46058,
+  "assistant_messages": 7,
+  "tool_calls": 6,
+  "tool_errors": 0,
+  "cost_usd": 0.0821447,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: src/Film.tsx",
+   "OUTPUT: none",
+   "CHECKS: npx tsc --noEmit -> no output (no type errors)"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "126/129",
+   "T2": "28/29",
+   "T3": "61/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N3": "2/2",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N3-remotion-3": {
+  "run": "N3-remotion-3",
+  "wall_s": 21,
+  "output_tokens": 1346,
+  "peak_context": 45844,
+  "assistant_messages": 7,
+  "tool_calls": 6,
+  "tool_errors": 0,
+  "cost_usd": 0.0795589,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: src/Film.tsx",
+   "OUTPUT: none",
+   "CHECKS: npx tsc --noEmit -> no output, exit 0 (film not re-rendered by me)"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "126/129",
+   "T2": "28/29",
+   "T3": "61/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N3": "2/2",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N3-revideo-1": {
+  "run": "N3-revideo-1",
+  "wall_s": 78,
+  "output_tokens": 1697,
+  "peak_context": 46313,
+  "assistant_messages": 7,
+  "tool_calls": 7,
+  "tool_errors": 0,
+  "cost_usd": 0.10522880000000001,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: src/film.ts (label gate line 180: 450 -> 420; tick cue line 511: 450 -> 420)",
+   "OUTPUT: none",
+   "CHECKS: npm run render (tsc && node dist/render.js) -> \"Rendered video to out/master.mp4\", no errors"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "126/129",
+   "T2": "28/29",
+   "T3": "61/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N3": "2/2",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N3-revideo-2": {
+  "run": "N3-revideo-2",
+  "wall_s": 79,
+  "output_tokens": 1165,
+  "peak_context": 45596,
+  "assistant_messages": 6,
+  "tool_calls": 5,
+  "tool_errors": 0,
+  "cost_usd": 0.0722564,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: src/film.ts",
+   "OUTPUT: none",
+   "CHECKS: npm run render - finished 100%, \"Rendered video to out/master.mp4\" (not visually inspected)"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "126/129",
+   "T2": "28/29",
+   "T3": "61/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N3": "2/2",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N3-revideo-3": {
+  "run": "N3-revideo-3",
+  "wall_s": 162,
+  "output_tokens": 1743,
+  "peak_context": 46844,
+  "assistant_messages": 8,
+  "tool_calls": 8,
+  "tool_errors": 0,
+  "cost_usd": 0.0923639,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: src/film.ts",
+   "OUTPUT: none",
+   "CHECKS: grep -n \"420\" src/film.ts -> line 180 label threshold f >= 420, line 511 tick list ends 405, 420; npm run render finished 100%"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "126/129",
+   "T2": "28/29",
+   "T3": "61/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N3": "2/2",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N4-fframes-1": {
+  "run": "N4-fframes-1",
+  "wall_s": 59,
+  "output_tokens": 1532,
+  "peak_context": 49627,
+  "assistant_messages": 6,
+  "tool_calls": 6,
+  "tool_errors": 1,
+  "cost_usd": 0.11376049999999999,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: src/lib.rs",
+   "OUTPUT: none",
+   "CHECKS: R inspect -> \"checked 234 frames: no problems found\"; R timeline shows whoosh.wav at 45.000s..45.600s -8.0 dB"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "126/129",
+   "T2": "29/29",
+   "T3": "63/63",
+   "T5": "4/4",
+   "L": "1/1",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N4-fframes-2": {
+  "run": "N4-fframes-2",
+  "wall_s": 130,
+  "output_tokens": 1872,
+  "peak_context": 54096,
+  "assistant_messages": 8,
+  "tool_calls": 8,
+  "tool_errors": 0,
+  "cost_usd": 0.1259189,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: src/lib.rs",
+   "OUTPUT: none",
+   "CHECKS: `R audio at 1349f,1350f` showed whoosh.wav starting at 1350f (45.000s), -8.0 dB (=0.4); `R inspect`: 234 frames, no problems; `R audio analyze`: -22.2 LUFS, -1.6 dBTP."
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "126/129",
+   "T2": "29/29",
+   "T3": "63/63",
+   "T5": "4/4",
+   "L": "1/1",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N4-fframes-3": {
+  "run": "N4-fframes-3",
+  "wall_s": 45,
+  "output_tokens": 1648,
+  "peak_context": 52802,
+  "assistant_messages": 6,
+  "tool_calls": 7,
+  "tool_errors": 0,
+  "cost_usd": 0.10796450000000002,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: src/lib.rs",
+   "OUTPUT: none",
+   "CHECKS: cargo run --release --offline --locked -- audio at 1350 -> \"whoosh.wav at 0.000s of the file, -8.0 dB\" (0.4 volume) at 45.000s"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "126/129",
+   "T2": "29/29",
+   "T3": "63/63",
+   "T5": "4/4",
+   "L": "1/1",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N4-framefields-1": {
+  "run": "N4-framefields-1",
+  "wall_s": 271,
+  "output_tokens": 3052,
+  "peak_context": 51408,
+  "assistant_messages": 14,
+  "tool_calls": 13,
+  "tool_errors": 1,
+  "cost_usd": 0.17388779999999998,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: src/film.ts",
+   "OUTPUT: none",
+   "CHECKS: npx framefields render film -> \"Rendered out/master.mp4\" (exit 0); npx tsc --noEmit -> exit 0"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "111/129",
+   "T2": "29/29",
+   "T3": "63/63",
+   "T5": "4/4",
+   "L": "1/1",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N4-framefields-2": {
+  "run": "N4-framefields-2",
+  "wall_s": 135,
+  "output_tokens": 1279,
+  "peak_context": 45784,
+  "assistant_messages": 5,
+  "tool_calls": 5,
+  "tool_errors": 1,
+  "cost_usd": 0.0696677,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: src/film.ts",
+   "OUTPUT: none",
+   "CHECKS: npx framefields render film -> \"Rendered out/master.mp4\" (only info-level frozen_video lines)"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "111/129",
+   "T2": "29/29",
+   "T3": "63/63",
+   "T5": "4/4",
+   "L": "1/1",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N4-framefields-3": {
+  "run": "N4-framefields-3",
+  "wall_s": 308,
+  "output_tokens": 2191,
+  "peak_context": 47432,
+  "assistant_messages": 10,
+  "tool_calls": 10,
+  "tool_errors": 1,
+  "cost_usd": 0.10810670000000003,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: src/film.ts",
+   "OUTPUT: none",
+   "CHECKS: npx framefields render film -> \"Rendered out/master.mp4\" (tsc --noEmit clean)"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "111/129",
+   "T2": "29/29",
+   "T3": "63/63",
+   "T5": "4/4",
+   "L": "1/1",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N4-givemotion-1": {
+  "run": "N4-givemotion-1",
+  "wall_s": 57,
+  "output_tokens": 1809,
+  "peak_context": 48880,
+  "assistant_messages": 6,
+  "tool_calls": 6,
+  "tool_errors": 0,
+  "cost_usd": 0.11284920000000001,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: index.html",
+   "OUTPUT: none",
+   "CHECKS: npx --no-install givemotion check index.html -> 0 errors, 10 warnings (warnings pre-existing, same count before the edit)"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "129/129",
+   "T2": "29/29",
+   "T3": "63/63",
+   "T5": "4/4",
+   "L": "1/1",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N4-givemotion-2": {
+  "run": "N4-givemotion-2",
+  "wall_s": 48,
+  "output_tokens": 1548,
+  "peak_context": 56897,
+  "assistant_messages": 6,
+  "tool_calls": 7,
+  "tool_errors": 0,
+  "cost_usd": 0.1248561,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: index.html",
+   "OUTPUT: none",
+   "CHECKS: npx --no-install givemotion check index.html -> 0 errors, 10 warnings (all about the unchanged picture: holds/stills)"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "129/129",
+   "T2": "29/29",
+   "T3": "63/63",
+   "T5": "4/4",
+   "L": "1/1",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N4-givemotion-3": {
+  "run": "N4-givemotion-3",
+  "wall_s": 39,
+  "output_tokens": 1622,
+  "peak_context": 61096,
+  "assistant_messages": 6,
+  "tool_calls": 7,
+  "tool_errors": 0,
+  "cost_usd": 0.1443353,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: index.html",
+   "OUTPUT: none",
+   "CHECKS: npx --no-install givemotion check index.html -> 0 errors, 10 warnings (all pre-existing hold/cut style warnings, none about audio)"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "129/129",
+   "T2": "29/29",
+   "T3": "63/63",
+   "T5": "4/4",
+   "L": "1/1",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N4-helios-1": {
+  "run": "N4-helios-1",
+  "wall_s": 119,
+  "output_tokens": 1685,
+  "peak_context": 48996,
+  "assistant_messages": 7,
+  "tool_calls": 7,
+  "tool_errors": 0,
+  "cost_usd": 0.11701249999999999,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: index.html",
+   "OUTPUT: none",
+   "CHECKS: npx @helios-project/cli render index.html -o out/film.mp4 --width 1080 --height 1920 --fps 30 --duration 60 --mode dom -> \"Render complete.\""
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "126/129",
+   "T2": "29/29",
+   "T3": "63/63",
+   "T5": "4/4",
+   "L": "1/1",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N4-helios-2": {
+  "run": "N4-helios-2",
+  "wall_s": 117,
+  "output_tokens": 1786,
+  "peak_context": 48962,
+  "assistant_messages": 7,
+  "tool_calls": 7,
+  "tool_errors": 1,
+  "cost_usd": 0.097102,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: index.html (and out/film.mp4 re-rendered)",
+   "OUTPUT: none",
+   "CHECKS: npx @helios-project/cli render index.html -o out/film.mp4 --width 1080 --height 1920 --fps 30 --duration 60 --mode dom -> \"Render complete\""
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "126/129",
+   "T2": "29/29",
+   "T3": "63/63",
+   "T5": "4/4",
+   "L": "1/1",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N4-helios-3": {
+  "run": "N4-helios-3",
+  "wall_s": 91,
+  "output_tokens": 1718,
+  "peak_context": 48391,
+  "assistant_messages": 7,
+  "tool_calls": 6,
+  "tool_errors": 0,
+  "cost_usd": 0.09407089999999999,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: index.html",
+   "OUTPUT: none",
+   "CHECKS: npx @helios-project/cli render index.html -o out/film.mp4 --width 1080 --height 1920 --fps 30 --duration 60 --mode dom -> Render complete (film.mp4 11.7 MB)"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "126/129",
+   "T2": "29/29",
+   "T3": "63/63",
+   "T5": "4/4",
+   "L": "1/1",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N4-hyperframes-1": {
+  "run": "N4-hyperframes-1",
+  "wall_s": 149,
+  "output_tokens": 1881,
+  "peak_context": 51511,
+  "assistant_messages": 7,
+  "tool_calls": 7,
+  "tool_errors": 1,
+  "cost_usd": 0.13038760000000002,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: index.html",
+   "OUTPUT: none",
+   "CHECKS: npm run check - 0 errors, \"Check passed\" (warnings pre-existing/unrelated)"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "126/129",
+   "T2": "29/29",
+   "T3": "63/63",
+   "T5": "4/4",
+   "L": "1/1",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N4-hyperframes-2": {
+  "run": "N4-hyperframes-2",
+  "wall_s": 132,
+  "output_tokens": 2567,
+  "peak_context": 52339,
+  "assistant_messages": 10,
+  "tool_calls": 11,
+  "tool_errors": 2,
+  "cost_usd": 0.1556607,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: index.html",
+   "OUTPUT: none",
+   "CHECKS: npm run check \u2014 \"Check passed\", 0 errors, audio 0 errors 0 warnings"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "126/129",
+   "T2": "29/29",
+   "T3": "63/63",
+   "T5": "4/4",
+   "L": "1/1",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N4-hyperframes-3": {
+  "run": "N4-hyperframes-3",
+  "wall_s": 114,
+  "output_tokens": 1985,
+  "peak_context": 52479,
+  "assistant_messages": 7,
+  "tool_calls": 7,
+  "tool_errors": 0,
+  "cost_usd": 0.135465,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: index.html",
+   "OUTPUT: none",
+   "CHECKS: npm run check \u2014 \"Check passed\" (0 errors; pre-existing warnings only)"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "126/129",
+   "T2": "29/29",
+   "T3": "63/63",
+   "T5": "4/4",
+   "L": "1/1",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N4-movas-1": {
+  "run": "N4-movas-1",
+  "wall_s": 44,
+  "output_tokens": 1733,
+  "peak_context": 43106,
+  "assistant_messages": 7,
+  "tool_calls": 7,
+  "tool_errors": 1,
+  "cost_usd": 0.11658439999999999,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: film/s5.movas",
+   "OUTPUT: none",
+   "CHECKS: ./movas do -> DONE hand edits checked; 0 errors, 0 new defects, length 1800f unchanged"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "123/129",
+   "T2": "29/29",
+   "T3": "63/63",
+   "T5": "4/4",
+   "L": "1/1",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N4-movas-2": {
+  "run": "N4-movas-2",
+  "wall_s": 40,
+  "output_tokens": 1958,
+  "peak_context": 41624,
+  "assistant_messages": 9,
+  "tool_calls": 10,
+  "tool_errors": 0,
+  "cost_usd": 0.10045809999999998,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: film/s5.movas",
+   "OUTPUT: none",
+   "CHECKS: ./movas do -> DONE hand edits checked; length 1800f unchanged, 0 errors, 0 new defects"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "123/129",
+   "T2": "29/29",
+   "T3": "63/63",
+   "T5": "4/4",
+   "L": "1/1",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N4-movas-3": {
+  "run": "N4-movas-3",
+  "wall_s": 38,
+  "output_tokens": 2070,
+  "peak_context": 42932,
+  "assistant_messages": 9,
+  "tool_calls": 10,
+  "tool_errors": 1,
+  "cost_usd": 0.1074336,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: film/s5.movas",
+   "OUTPUT: none",
+   "CHECKS: ./movas do -> \"DONE hand edits checked\", 0 errors, 0 new defects, film 1800f unchanged"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "123/129",
+   "T2": "29/29",
+   "T3": "63/63",
+   "T5": "4/4",
+   "L": "1/1",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N4-remotion-1": {
+  "run": "N4-remotion-1",
+  "wall_s": 30,
+  "output_tokens": 1364,
+  "peak_context": 46072,
+  "assistant_messages": 6,
+  "tool_calls": 6,
+  "tool_errors": 0,
+  "cost_usd": 0.09665610000000001,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: src/Film.tsx",
+   "OUTPUT: none",
+   "CHECKS: npx tsc --noEmit \u2014 no errors (rc 0); no render run"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "126/129",
+   "T2": "29/29",
+   "T3": "63/63",
+   "T5": "4/4",
+   "L": "1/1",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N4-remotion-2": {
+  "run": "N4-remotion-2",
+  "wall_s": 40,
+  "output_tokens": 1327,
+  "peak_context": 47007,
+  "assistant_messages": 6,
+  "tool_calls": 6,
+  "tool_errors": 0,
+  "cost_usd": 0.0799839,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: src/Film.tsx",
+   "OUTPUT: none",
+   "CHECKS: npx tsc --noEmit \u2014 no output (passed)"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "126/129",
+   "T2": "29/29",
+   "T3": "63/63",
+   "T5": "4/4",
+   "L": "1/1",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N4-remotion-3": {
+  "run": "N4-remotion-3",
+  "wall_s": 27,
+  "output_tokens": 1562,
+  "peak_context": 46137,
+  "assistant_messages": 6,
+  "tool_calls": 6,
+  "tool_errors": 0,
+  "cost_usd": 0.0787114,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: src/Film.tsx",
+   "OUTPUT: none",
+   "CHECKS: npx tsc --noEmit \u2014 no errors"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "126/129",
+   "T2": "29/29",
+   "T3": "63/63",
+   "T5": "4/4",
+   "L": "1/1",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N4-revideo-1": {
+  "run": "N4-revideo-1",
+  "wall_s": 82,
+  "output_tokens": 1474,
+  "peak_context": 46914,
+  "assistant_messages": 6,
+  "tool_calls": 6,
+  "tool_errors": 0,
+  "cost_usd": 0.101248,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: src/film.ts",
+   "OUTPUT: none",
+   "CHECKS: npm run render - finished, \"Rendered video to out/master.mp4\" (2615986 bytes); not listened to or measured"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "126/129",
+   "T2": "29/29",
+   "T3": "63/63",
+   "T5": "4/4",
+   "L": "1/1",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N4-revideo-2": {
+  "run": "N4-revideo-2",
+  "wall_s": 122,
+  "output_tokens": 1702,
+  "peak_context": 46519,
+  "assistant_messages": 6,
+  "tool_calls": 6,
+  "tool_errors": 0,
+  "cost_usd": 0.0814483,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: src/film.ts",
+   "OUTPUT: none",
+   "CHECKS: npm run render - \"Rendered video to out/master.mp4\" (2615986 bytes, up from 2615423 before the cue)"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "126/129",
+   "T2": "29/29",
+   "T3": "63/63",
+   "T5": "4/4",
+   "L": "1/1",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N4-revideo-3": {
+  "run": "N4-revideo-3",
+  "wall_s": 117,
+  "output_tokens": 1494,
+  "peak_context": 46014,
+  "assistant_messages": 6,
+  "tool_calls": 6,
+  "tool_errors": 0,
+  "cost_usd": 0.0772389,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: src/film.ts",
+   "OUTPUT: none",
+   "CHECKS: npm run render (tsc && node dist/render.js) - finished, \"Rendered video to out/master.mp4\""
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "126/129",
+   "T2": "29/29",
+   "T3": "63/63",
+   "T5": "4/4",
+   "L": "1/1",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N5-fframes-1": {
+  "run": "N5-fframes-1",
+  "wall_s": 89,
+  "output_tokens": 2891,
+  "peak_context": 59963,
+  "assistant_messages": 10,
+  "tool_calls": 11,
+  "tool_errors": 0,
+  "cost_usd": 0.1929025,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: src/lib.rs",
+   "OUTPUT: none",
+   "CHECKS: cargo run --release --offline --locked -- frame 479 480 500 -> rendered all three, no problems reported; frame 500 viewed, label correct"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "126/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N5": "5/5",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N5-fframes-2": {
+  "run": "N5-fframes-2",
+  "wall_s": 73,
+  "output_tokens": 2954,
+  "peak_context": 62849,
+  "assistant_messages": 10,
+  "tool_calls": 11,
+  "tool_errors": 0,
+  "cost_usd": 0.1853752,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: src/lib.rs (frames/ PNGs written by R frame)",
+   "OUTPUT: none",
+   "CHECKS: cargo run --release --offline --locked -- inspect: checked 234 frames: no problems found"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "126/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N5": "5/5",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N5-fframes-3": {
+  "run": "N5-fframes-3",
+  "wall_s": 64,
+  "output_tokens": 2932,
+  "peak_context": 56764,
+  "assistant_messages": 10,
+  "tool_calls": 11,
+  "tool_errors": 0,
+  "cost_usd": 0.1570475,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: src/lib.rs",
+   "OUTPUT: none",
+   "CHECKS: cargo run --release --offline --locked -- frame 500 -o out/f500.png; rendered S2 frame 500, seventh label visible left of wall, above rod plate"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "126/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N5": "5/5",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N5-framefields-1": {
+  "run": "N5-framefields-1",
+  "wall_s": 165,
+  "output_tokens": 2475,
+  "peak_context": 56464,
+  "assistant_messages": 11,
+  "tool_calls": 10,
+  "tool_errors": 1,
+  "cost_usd": 0.17719809999999997,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: src/film.ts",
+   "OUTPUT: none",
+   "CHECKS: npm run frames -- 500 (wrote output/f0500.png; Cylinder wall label visible left of the wall, anchor on wall)"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "111/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N5": "5/5",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N5-framefields-2": {
+  "run": "N5-framefields-2",
+  "wall_s": 148,
+  "output_tokens": 2184,
+  "peak_context": 53661,
+  "assistant_messages": 8,
+  "tool_calls": 7,
+  "tool_errors": 0,
+  "cost_usd": 0.1258734,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: src/film.ts",
+   "OUTPUT: none",
+   "CHECKS: npx framefields render film -> \"Rendered out/master.mp4\"; npm run frames -- 500 looked correct (output/f0500.png)"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "111/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N5": "3/5",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N5-framefields-3": {
+  "run": "N5-framefields-3",
+  "wall_s": 115,
+  "output_tokens": 2180,
+  "peak_context": 58599,
+  "assistant_messages": 8,
+  "tool_calls": 8,
+  "tool_errors": 0,
+  "cost_usd": 0.1481468,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: src/film.ts (output/ and out/ hold render artifacts)",
+   "OUTPUT: none",
+   "CHECKS: npx framefields render film - printed \"Rendered out/master.mp4\"; frame 480 viewed, label drawn, no overlap"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "111/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N5": "5/5",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N5-givemotion-1": {
+  "run": "N5-givemotion-1",
+  "wall_s": 58,
+  "output_tokens": 2630,
+  "peak_context": 57085,
+  "assistant_messages": 10,
+  "tool_calls": 9,
+  "tool_errors": 0,
+  "cost_usd": 0.17618480000000003,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: index.html",
+   "OUTPUT: none",
+   "CHECKS: npx --no-install givemotion check index.html -> 0 errors, 10 warnings (hold/still/cut-exit warnings in other scenes, not from this change)"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "129/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N5": "5/5",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N5-givemotion-2": {
+  "run": "N5-givemotion-2",
+  "wall_s": 59,
+  "output_tokens": 3345,
+  "peak_context": 65308,
+  "assistant_messages": 9,
+  "tool_calls": 10,
+  "tool_errors": 0,
+  "cost_usd": 0.19545410000000002,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: index.html",
+   "OUTPUT: none",
+   "CHECKS: npx --no-install givemotion check index.html -> 0 errors, 10 warnings (existing cut-exit/still style warnings; none from the new label)"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "129/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N5": "5/5",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N5-givemotion-3": {
+  "run": "N5-givemotion-3",
+  "wall_s": 138,
+  "output_tokens": 3192,
+  "peak_context": 57345,
+  "assistant_messages": 10,
+  "tool_calls": 9,
+  "tool_errors": 0,
+  "cost_usd": 0.1622859,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: index.html",
+   "OUTPUT: none",
+   "CHECKS: npx --no-install givemotion check index.html -> 0 errors, 10 warnings (same 10 as before the change)"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "129/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N5": "5/5",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N5-helios-1": {
+  "run": "N5-helios-1",
+  "wall_s": 39,
+  "output_tokens": 2585,
+  "peak_context": 51627,
+  "assistant_messages": 9,
+  "tool_calls": 9,
+  "tool_errors": 0,
+  "cost_usd": 0.1476033,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none known; no render run (syntax check only)",
+   "CHANGED: index.html",
+   "OUTPUT: none",
+   "CHECKS: awk-extracted script of index.html piped to node --check: ok"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "126/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N5": "5/5",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N5-helios-2": {
+  "run": "N5-helios-2",
+  "wall_s": 116,
+  "output_tokens": 1979,
+  "peak_context": 47905,
+  "assistant_messages": 6,
+  "tool_calls": 5,
+  "tool_errors": 0,
+  "cost_usd": 0.08966519999999999,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: index.html, out/film.mp4 (re-rendered)",
+   "OUTPUT: none",
+   "CHECKS: npx @helios-project/cli render index.html -o out/film.mp4 --width 1080 --height 1920 --fps 30 --duration 60 --mode dom -> Render complete"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "126/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N5": "3/5",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N5-helios-3": {
+  "run": "N5-helios-3",
+  "wall_s": 202,
+  "output_tokens": 2681,
+  "peak_context": 53310,
+  "assistant_messages": 9,
+  "tool_calls": 9,
+  "tool_errors": 0,
+  "cost_usd": 0.13392300000000001,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: index.html",
+   "OUTPUT: none",
+   "CHECKS: npx @helios-project/cli render index.html -o out/film.mp4 ... --mode dom; said \"Render complete\"; frame at 17 s shows the new label"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "126/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N5": "5/5",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N5-hyperframes-1": {
+  "run": "N5-hyperframes-1",
+  "wall_s": 95,
+  "output_tokens": 2990,
+  "peak_context": 61054,
+  "assistant_messages": 9,
+  "tool_calls": 8,
+  "tool_errors": 1,
+  "cost_usd": 0.3166607,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none known",
+   "CHANGED: index.html",
+   "OUTPUT: none",
+   "CHECKS: npm run check -> \"Check passed\", 0 errors, 4 warnings (all pre-existing line_unread on other elements)"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "126/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N5": "5/5",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N5-hyperframes-2": {
+  "run": "N5-hyperframes-2",
+  "wall_s": 97,
+  "output_tokens": 2673,
+  "peak_context": 60757,
+  "assistant_messages": 8,
+  "tool_calls": 7,
+  "tool_errors": 1,
+  "cost_usd": 0.1828219,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: index.html",
+   "OUTPUT: none",
+   "CHECKS: npm run check -> \"Check passed\", 0 errors, 4 warnings (line_unread, all pre-existing S5/S6 hold times)"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "126/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N5": "3/5",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N5-hyperframes-3": {
+  "run": "N5-hyperframes-3",
+  "wall_s": 74,
+  "output_tokens": 3274,
+  "peak_context": 59460,
+  "assistant_messages": 9,
+  "tool_calls": 9,
+  "tool_errors": 0,
+  "cost_usd": 0.1887087,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: index.html",
+   "OUTPUT: none",
+   "CHECKS: npm run check \u2014 \"Check passed\", 0 errors, 4 warnings (line_unread, all pre-existing text outside the labels)"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "126/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N5": "5/5",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N5-movas-1": {
+  "run": "N5-movas-1",
+  "wall_s": 126,
+  "output_tokens": 3154,
+  "peak_context": 52066,
+  "assistant_messages": 13,
+  "tool_calls": 13,
+  "tool_errors": 0,
+  "cost_usd": 0.19669460000000002,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: ./movas purity fails: \"full render hashed 1770 frames but its manifest lists 1800\" (run twice); not diagnosed. check shows 1 new warning min.text s2.l_wall (34 px vs rule 48), same size as the other labels.",
+   "CHANGED: film/s2.movas, film/programs/scenes/four.js",
+   "OUTPUT: none",
+   "CHECKS: ./movas check -> 0 errors, 0 warnings; 79 events, 1800 frames, 1 known warnings"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "123/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N5": "5/5",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N5-movas-2": {
+  "run": "N5-movas-2",
+  "wall_s": 101,
+  "output_tokens": 3672,
+  "peak_context": 55270,
+  "assistant_messages": 13,
+  "tool_calls": 14,
+  "tool_errors": 0,
+  "cost_usd": 0.1942117,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: ./movas purity did not complete: first run said the full render hashed 1770 frames but its manifest lists 1800; two reruns failed with AddrInUse (port busy, likely another run on this machine). Purity is unverified.",
+   "CHANGED: film/s2.movas, film/programs/scenes/four.js",
+   "OUTPUT: none",
+   "CHECKS: ./movas check -> film 1800f -> 1800f (+0f); text added: s2.l_wall; sound rows +1 -0; ./movas do said DONE, 0 errors (warning min.text 34 px, same size as the other labels)"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "123/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N5": "5/5",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N5-movas-3": {
+  "run": "N5-movas-3",
+  "wall_s": 142,
+  "output_tokens": 3004,
+  "peak_context": 51908,
+  "assistant_messages": 13,
+  "tool_calls": 12,
+  "tool_errors": 1,
+  "cost_usd": 0.1738946,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: ./movas purity printed \"the full render hashed 1770 frames but its manifest lists 1800\" and did not finish; not confirmed whether it also fails without my edit (git stash was blocked). min.text warning on s2.l_wall (34 px), same size as the other six labels.",
+   "CHANGED: film/s2.movas, film/programs/scenes/four.js",
+   "OUTPUT: none",
+   "CHECKS: ./movas do -> DONE, 0 errors, 1800f unchanged, 0 events move, 0 leave the kick"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "123/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N5": "5/5",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N5-remotion-1": {
+  "run": "N5-remotion-1",
+  "wall_s": 82,
+  "output_tokens": 3061,
+  "peak_context": 54775,
+  "assistant_messages": 11,
+  "tool_calls": 13,
+  "tool_errors": 1,
+  "cost_usd": 0.1748872,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: src/Film.tsx",
+   "OUTPUT: none",
+   "CHECKS: npx tsc --noEmit (no output, passed); npx remotion still Master frame 500 showed the new label (still deleted afterwards)"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "126/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N5": "5/5",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N5-remotion-2": {
+  "run": "N5-remotion-2",
+  "wall_s": 63,
+  "output_tokens": 2903,
+  "peak_context": 52224,
+  "assistant_messages": 10,
+  "tool_calls": 11,
+  "tool_errors": 1,
+  "cost_usd": 0.13786810000000002,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none known; the frame was rendered but not viewed, so the look is unchecked. A test still went to $TMPDIR, outside this directory (../tmp/s.png).",
+   "CHANGED: src/Film.tsx",
+   "OUTPUT: none",
+   "CHECKS: npx tsc --noEmit, which printed nothing (passed); npx remotion still frame 520 rendered 1/1"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "126/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N5": "5/5",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N5-remotion-3": {
+  "run": "N5-remotion-3",
+  "wall_s": 62,
+  "output_tokens": 2949,
+  "peak_context": 59124,
+  "assistant_messages": 9,
+  "tool_calls": 10,
+  "tool_errors": 0,
+  "cost_usd": 0.1633796,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: src/Film.tsx",
+   "OUTPUT: none",
+   "CHECKS: npm run lint (eslint src && tsc) printed no errors; still of frame 520 shows the new label"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "126/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N5": "5/5",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N5-revideo-1": {
+  "run": "N5-revideo-1",
+  "wall_s": 93,
+  "output_tokens": 2210,
+  "peak_context": 50438,
+  "assistant_messages": 8,
+  "tool_calls": 8,
+  "tool_errors": 1,
+  "cost_usd": 0.1334719,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none known; render not visually inspected",
+   "CHANGED: src/film.ts",
+   "OUTPUT: none",
+   "CHECKS: npm run render - finished, \"Rendered video to out/master.mp4\" (not out/film.mp4)"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "126/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N5": "5/5",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N5-revideo-2": {
+  "run": "N5-revideo-2",
+  "wall_s": 215,
+  "output_tokens": 2676,
+  "peak_context": 51830,
+  "assistant_messages": 9,
+  "tool_calls": 10,
+  "tool_errors": 0,
+  "cost_usd": 0.12864889999999998,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none known; render not visually inspected",
+   "CHANGED: src/film.ts",
+   "OUTPUT: none",
+   "CHECKS: npm run render -> \"Rendered video to out/master.mp4\" (no errors); out/film.mp4 not produced, npm run render wrote out/master.mp4"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "126/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N5": "5/5",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N5-revideo-3": {
+  "run": "N5-revideo-3",
+  "wall_s": 206,
+  "output_tokens": 3221,
+  "peak_context": 52597,
+  "assistant_messages": 10,
+  "tool_calls": 11,
+  "tool_errors": 1,
+  "cost_usd": 0.14222200000000002,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none known; no visual frame check (could not write a frame image outside the project)",
+   "CHANGED: src/film.ts (and dist/, out/master.mp4 by rebuild)",
+   "OUTPUT: none",
+   "CHECKS: npm run render -> \"Rendered video to out/master.mp4\"; ffprobe: h264 1080x1920, 1800 frames, aac"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "126/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "4/4",
+   "L": "1/1",
+   "N5": "5/5",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N6-fframes-1": {
+  "run": "N6-fframes-1",
+  "wall_s": 54,
+  "output_tokens": 2221,
+  "peak_context": 50613,
+  "assistant_messages": 7,
+  "tool_calls": 7,
+  "tool_errors": 0,
+  "cost_usd": 0.12852030000000003,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none known. BDC axis label stays at its old x (885), so the curve now ends left of it at V=8 (x 740).",
+   "CHANGED: src/lib.rs",
+   "OUTPUT: none",
+   "CHECKS: cargo run --release --offline --locked -- frame 1529 -> frames/1529.png, no problems reported; looked at the PNG."
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "120/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "3/4",
+   "L": "1/1",
+   "N6": "5/5",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N6-fframes-2": {
+  "run": "N6-fframes-2",
+  "wall_s": 71,
+  "output_tokens": 2497,
+  "peak_context": 56668,
+  "assistant_messages": 9,
+  "tool_calls": 9,
+  "tool_errors": 1,
+  "cost_usd": 0.1466443,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: src/lib.rs",
+   "OUTPUT: none",
+   "CHECKS: cargo run --release --offline --locked -- frame 1559 : rendered frames/1559.png, shows 8:1 text, 56%, loop peak near y=809"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "120/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "3/4",
+   "L": "1/1",
+   "N6": "5/5",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N6-fframes-3": {
+  "run": "N6-fframes-3",
+  "wall_s": 56,
+  "output_tokens": 2622,
+  "peak_context": 50803,
+  "assistant_messages": 9,
+  "tool_calls": 9,
+  "tool_errors": 0,
+  "cost_usd": 0.12096380000000001,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none known. One stray write: an early `frame` check wrote a PNG to $TMPDIR (outside this directory); I deleted it.",
+   "CHANGED: src/lib.rs",
+   "OUTPUT: none",
+   "CHECKS: cargo run --release --offline --locked -- frame 1540 -o out/chk.png \u2014 rendered; chart shows 8:1 curve, caption \"Ideal Otto cycle, 8:1\", \"Ideal efficiency: 56%\" (checked by eye, then deleted the PNG)"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "120/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "3/4",
+   "L": "1/1",
+   "N6": "5/5",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N6-framefields-1": {
+  "run": "N6-framefields-1",
+  "wall_s": 353,
+  "output_tokens": 2476,
+  "peak_context": 54293,
+  "assistant_messages": 10,
+  "tool_calls": 9,
+  "tool_errors": 0,
+  "cost_usd": 0.1618892,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: src/film.ts",
+   "OUTPUT: none",
+   "CHECKS: npx framefields render film; it printed \"Rendered out/master.mp4\" (info lines only); npm run frames -- 1300 1529 1545 showed the 8:1 chart and texts."
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "108/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "3/4",
+   "L": "1/1",
+   "N6": "4/5",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N6-framefields-2": {
+  "run": "N6-framefields-2",
+  "wall_s": 159,
+  "output_tokens": 2776,
+  "peak_context": 54152,
+  "assistant_messages": 8,
+  "tool_calls": 12,
+  "tool_errors": 0,
+  "cost_usd": 0.1336929,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none known",
+   "CHANGED: src/film.ts",
+   "OUTPUT: none",
+   "CHECKS: npm run frames -- 1440 1545 wrote output/f1440.png and output/f1545.png; f1545 shows \"Ideal Otto cycle, 8:1\" and \"Ideal efficiency: 56%\""
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "108/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "3/4",
+   "L": "1/1",
+   "N6": "4/5",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N6-framefields-3": {
+  "run": "N6-framefields-3",
+  "wall_s": 157,
+  "output_tokens": 2813,
+  "peak_context": 53824,
+  "assistant_messages": 8,
+  "tool_calls": 12,
+  "tool_errors": 0,
+  "cost_usd": 0.13259890000000002,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none known; full render not run (not asked for), only frames 1529 and 1559 checked",
+   "CHANGED: src/film.ts",
+   "OUTPUT: none",
+   "CHECKS: npm run frames -- 1529 1559 ; wrote output/f1529.png and f1559.png; f1559 shows 8:1 curves, label \"Ideal Otto cycle, 8:1\", \"Ideal efficiency: 56%\""
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "108/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "3/4",
+   "L": "1/1",
+   "N6": "4/5",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N6-givemotion-1": {
+  "run": "N6-givemotion-1",
+  "wall_s": 35,
+  "output_tokens": 1702,
+  "peak_context": 47177,
+  "assistant_messages": 5,
+  "tool_calls": 4,
+  "tool_errors": 0,
+  "cost_usd": 0.0999276,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: index.html",
+   "OUTPUT: none",
+   "CHECKS: npx --no-install givemotion check index.html \u2014 0 errors, 10 warnings (design warnings on timing/stills, not touched)"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "123/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "3/4",
+   "L": "1/1",
+   "N6": "5/5",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N6-givemotion-2": {
+  "run": "N6-givemotion-2",
+  "wall_s": 82,
+  "output_tokens": 2723,
+  "peak_context": 48506,
+  "assistant_messages": 8,
+  "tool_calls": 7,
+  "tool_errors": 0,
+  "cost_usd": 0.10838760000000001,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: index.html (REPORT.md, RETRO.md; snapshots/ made by snapshot command)",
+   "OUTPUT: none",
+   "CHECKS: npx --no-install givemotion check index.html -> 0 errors, 10 warnings (warnings not from this change)"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "123/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "3/4",
+   "L": "1/1",
+   "N6": "5/5",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N6-givemotion-3": {
+  "run": "N6-givemotion-3",
+  "wall_s": 110,
+  "output_tokens": 2696,
+  "peak_context": 47887,
+  "assistant_messages": 8,
+  "tool_calls": 7,
+  "tool_errors": 1,
+  "cost_usd": 0.10538340000000002,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: index.html",
+   "OUTPUT: none",
+   "CHECKS: npx --no-install givemotion check index.html -> 0 errors, 10 warnings (same 10 as before the change)"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "123/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "3/4",
+   "L": "1/1",
+   "N6": "5/5",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N6-helios-1": {
+  "run": "N6-helios-1",
+  "wall_s": 188,
+  "output_tokens": 2319,
+  "peak_context": 48913,
+  "assistant_messages": 9,
+  "tool_calls": 8,
+  "tool_errors": 0,
+  "cost_usd": 0.13198490000000002,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: index.html",
+   "OUTPUT: out/film.mp4",
+   "CHECKS: grep -n -E \"Math.pow\\(8|1 \\+ 7|8:1|56%|10:1|60%\" index.html showed only the new values; npx @helios-project/cli render ... printed \"Render complete.\" (I did not compare frames.)"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "120/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "3/4",
+   "L": "1/1",
+   "N6": "5/5",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N6-helios-2": {
+  "run": "N6-helios-2",
+  "wall_s": 192,
+  "output_tokens": 2063,
+  "peak_context": 49576,
+  "assistant_messages": 8,
+  "tool_calls": 7,
+  "tool_errors": 0,
+  "cost_usd": 0.10701290000000001,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: index.html",
+   "OUTPUT: out/film.mp4",
+   "CHECKS: npx @helios-project/cli render index.html -o out/film.mp4 --width 1080 --height 1920 --fps 30 --duration 60 --mode dom -> \"Render complete.\" (grep confirmed the 5 edited lines; no frame inspection)"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "120/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "3/4",
+   "L": "1/1",
+   "N6": "5/5",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N6-helios-3": {
+  "run": "N6-helios-3",
+  "wall_s": 183,
+  "output_tokens": 2492,
+  "peak_context": 47642,
+  "assistant_messages": 7,
+  "tool_calls": 7,
+  "tool_errors": 0,
+  "cost_usd": 0.097905,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: index.html",
+   "OUTPUT: out/film.mp4",
+   "CHECKS: npx @helios-project/cli render index.html -o out/film.mp4 --width 1080 --height 1920 --fps 30 --duration 60 --mode dom -> \"Render complete!\""
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "120/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "3/4",
+   "L": "1/1",
+   "N6": "5/5",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N6-hyperframes-1": {
+  "run": "N6-hyperframes-1",
+  "wall_s": 111,
+  "output_tokens": 2124,
+  "peak_context": 51751,
+  "assistant_messages": 7,
+  "tool_calls": 6,
+  "tool_errors": 0,
+  "cost_usd": 0.1336739,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: index.html",
+   "OUTPUT: none",
+   "CHECKS: npm run check \u2014 Check passed (0 errors, 0 warnings)"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "123/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "3/4",
+   "L": "1/1",
+   "N6": "5/5",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N6-hyperframes-2": {
+  "run": "N6-hyperframes-2",
+  "wall_s": 109,
+  "output_tokens": 2317,
+  "peak_context": 53420,
+  "assistant_messages": 8,
+  "tool_calls": 8,
+  "tool_errors": 0,
+  "cost_usd": 0.1471532,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: index.html",
+   "OUTPUT: none",
+   "CHECKS: npm run check -> \"Check passed\", 0 errors (warnings pre-existing, e.g. line_unread)"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "123/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "3/4",
+   "L": "1/1",
+   "N6": "5/5",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N6-hyperframes-3": {
+  "run": "N6-hyperframes-3",
+  "wall_s": 97,
+  "output_tokens": 1979,
+  "peak_context": 49850,
+  "assistant_messages": 7,
+  "tool_calls": 6,
+  "tool_errors": 0,
+  "cost_usd": 0.1240727,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: index.html",
+   "OUTPUT: none",
+   "CHECKS: npm run check \u2014 \"Check passed\", 0 errors, 0 warnings"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "123/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "3/4",
+   "L": "1/1",
+   "N6": "5/5",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N6-movas-1": {
+  "run": "N6-movas-1",
+  "wall_s": 70,
+  "output_tokens": 2503,
+  "peak_context": 42304,
+  "assistant_messages": 9,
+  "tool_calls": 8,
+  "tool_errors": 1,
+  "cost_usd": 0.1283748,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none known; ./movas purity printed \"the full render hashed 1770 frames but its manifest lists 1800\" (not investigated)",
+   "CHANGED: film/s5.movas, film/programs/scenes/four.js",
+   "OUTPUT: none",
+   "CHECKS: ./movas purity -> \"purity: the full render hashed 1770 frames but its manifest lists 1800.\"; ./movas do before it -> DONE, 0 errors"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "120/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "3/4",
+   "L": "1/1",
+   "N6": "5/5",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N6-movas-2": {
+  "run": "N6-movas-2",
+  "wall_s": 91,
+  "output_tokens": 2122,
+  "peak_context": 43692,
+  "assistant_messages": 7,
+  "tool_calls": 6,
+  "tool_errors": 0,
+  "cost_usd": 0.1027526,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: ./movas purity prints \"full render hashed 1770 frames but its manifest lists 1800\" (also printed before my edits; not investigated)",
+   "CHANGED: film/programs/scenes/four.js, film/s5.movas",
+   "OUTPUT: none",
+   "CHECKS: ./movas do -> DONE, 0 errors, 0 new defects; ./movas purity -> the 1770 vs 1800 manifest message"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "120/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "3/4",
+   "L": "1/1",
+   "N6": "5/5",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N6-movas-3": {
+  "run": "N6-movas-3",
+  "wall_s": 129,
+  "output_tokens": 2768,
+  "peak_context": 44207,
+  "assistant_messages": 11,
+  "tool_calls": 10,
+  "tool_errors": 0,
+  "cost_usd": 0.12749280000000002,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: ./movas purity fails twice: \"the full render hashed 1770 frames but its manifest lists 1800\". I did not find the cause or test whether it predates my edit.",
+   "CHANGED: film/programs/scenes/four.js, film/s5.movas",
+   "OUTPUT: none",
+   "CHECKS: ./movas do -> DONE s5.cycle hand edits checked, 0 errors, length 1800f unchanged"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "120/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "3/4",
+   "L": "1/1",
+   "N6": "5/5",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N6-remotion-1": {
+  "run": "N6-remotion-1",
+  "wall_s": 62,
+  "output_tokens": 2638,
+  "peak_context": 50088,
+  "assistant_messages": 9,
+  "tool_calls": 9,
+  "tool_errors": 0,
+  "cost_usd": 0.13915710000000003,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: src/Film.tsx",
+   "OUTPUT: none",
+   "CHECKS: npx tsc --noEmit printed nothing (pass); npx remotion still Master frame 1535 rendered, 8:1 and 56% visible, loop shape correct"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "120/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "3/4",
+   "L": "1/1",
+   "N6": "5/5",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N6-remotion-2": {
+  "run": "N6-remotion-2",
+  "wall_s": 56,
+  "output_tokens": 2079,
+  "peak_context": 47592,
+  "assistant_messages": 7,
+  "tool_calls": 6,
+  "tool_errors": 0,
+  "cost_usd": 0.0940656,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: src/Film.tsx",
+   "OUTPUT: none",
+   "CHECKS: npx tsc --noEmit \u2014 no errors"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "120/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "3/4",
+   "L": "1/1",
+   "N6": "5/5",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N6-remotion-3": {
+  "run": "N6-remotion-3",
+  "wall_s": 30,
+  "output_tokens": 1828,
+  "peak_context": 46306,
+  "assistant_messages": 7,
+  "tool_calls": 6,
+  "tool_errors": 0,
+  "cost_usd": 0.08580719999999999,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: src/Film.tsx",
+   "OUTPUT: none",
+   "CHECKS: npx tsc --noEmit -> no output (passes); no render run"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "120/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "3/4",
+   "L": "1/1",
+   "N6": "5/5",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N6-revideo-1": {
+  "run": "N6-revideo-1",
+  "wall_s": 167,
+  "output_tokens": 2822,
+  "peak_context": 50299,
+  "assistant_messages": 7,
+  "tool_calls": 6,
+  "tool_errors": 0,
+  "cost_usd": 0.133864,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none known; I did not look at a rendered frame of the chart",
+   "CHANGED: src/film.ts",
+   "OUTPUT: none",
+   "CHECKS: npm run render (tsc && node dist/render.js) - it printed \"Rendered video to out/master.mp4\""
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "120/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "3/4",
+   "L": "1/1",
+   "N6": "5/5",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N6-revideo-2": {
+  "run": "N6-revideo-2",
+  "wall_s": 194,
+  "output_tokens": 1948,
+  "peak_context": 47399,
+  "assistant_messages": 7,
+  "tool_calls": 6,
+  "tool_errors": 0,
+  "cost_usd": 0.0919354,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none",
+   "CHANGED: src/film.ts",
+   "OUTPUT: none",
+   "CHECKS: npm run render - printed \"Rendered video to out/master.mp4\" (100%, no errors); no frame inspection"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "120/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "3/4",
+   "L": "1/1",
+   "N6": "5/5",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ },
+ "N6-revideo-3": {
+  "run": "N6-revideo-3",
+  "wall_s": 185,
+  "output_tokens": 2206,
+  "peak_context": 48805,
+  "assistant_messages": 8,
+  "tool_calls": 7,
+  "tool_errors": 0,
+  "cost_usd": 0.10539070000000002,
+  "result_subtype": "success",
+  "report": [
+   "STATUS: DONE",
+   "FAULTS: none known; no frame of the render was inspected by eye",
+   "CHANGED: src/film.ts (out/master.mp4 regenerated by the render)",
+   "OUTPUT: none",
+   "CHECKS: npm run render, which printed \"Rendered video to out/master.mp4\" with no errors"
+  ],
+  "score": {
+   "G": "1/1",
+   "T1": "120/129",
+   "T2": "29/29",
+   "T3": "62/62",
+   "T5": "3/4",
+   "L": "1/1",
+   "N6": "5/5",
+   "U": "1/1"
+  },
+  "ssim_vs_remotion": null
+ }
+}

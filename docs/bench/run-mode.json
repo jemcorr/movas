@@ -1,0 +1,138 @@
+{
+  "bar_pct": 110.0,
+  "date": "2026-11-24T04:14:29+00:00",
+  "gate_rows": [
+    {
+      "arm": "movas",
+      "time": "2026-11-23T22:34:13Z"
+    },
+    {
+      "arm": "remotion",
+      "time": "2026-11-24T04:01:57Z"
+    }
+  ],
+  "mode": "sandbox",
+  "rule": "A33, A34, A38, A40, harness 3.10",
+  "shares": [
+    {
+      "arm": "movas",
+      "median_pct": 98,
+      "round_shares_pct": [
+        98,
+        98,
+        97
+      ],
+      "rounds": [
+        {
+          "inside": 15.34,
+          "order": "inside-first",
+          "outside": 15.636,
+          "round": 1
+        },
+        {
+          "inside": 14.953,
+          "order": "outside-first",
+          "outside": 15.226,
+          "round": 2
+        },
+        {
+          "inside": 14.906,
+          "order": "inside-first",
+          "outside": 15.388,
+          "round": 3
+        }
+      ],
+      "sandbox": "scripted"
+    },
+    {
+      "arm": "movas",
+      "median_pct": 98,
+      "round_shares_pct": [
+        98,
+        98,
+        97
+      ],
+      "rounds": [
+        {
+          "inside": 15.34,
+          "order": "inside-first",
+          "outside": 15.636,
+          "round": 1
+        },
+        {
+          "inside": 14.953,
+          "order": "outside-first",
+          "outside": 15.226,
+          "round": 2
+        },
+        {
+          "inside": 14.906,
+          "order": "inside-first",
+          "outside": 15.388,
+          "round": 3
+        }
+      ],
+      "sandbox": "session"
+    },
+    {
+      "arm": "remotion",
+      "median_pct": 100,
+      "round_shares_pct": [
+        100,
+        100,
+        100
+      ],
+      "rounds": [
+        {
+          "inside": 28.547,
+          "order": "inside-first",
+          "outside": 28.428,
+          "round": 1
+        },
+        {
+          "inside": 28.501,
+          "order": "outside-first",
+          "outside": 28.441,
+          "round": 2
+        },
+        {
+          "inside": 28.649,
+          "order": "inside-first",
+          "outside": 28.547,
+          "round": 3
+        }
+      ],
+      "sandbox": "scripted"
+    },
+    {
+      "arm": "remotion",
+      "median_pct": 100,
+      "round_shares_pct": [
+        100,
+        100,
+        100
+      ],
+      "rounds": [
+        {
+          "inside": 28.547,
+          "order": "inside-first",
+          "outside": 28.428,
+          "round": 1
+        },
+        {
+          "inside": 28.501,
+          "order": "outside-first",
+          "outside": 28.441,
+          "round": 2
+        },
+        {
+          "inside": 28.649,
+          "order": "inside-first",
+          "outside": 28.547,
+          "round": 3
+        }
+      ],
+      "sandbox": "session"
+    }
+  ]
+}

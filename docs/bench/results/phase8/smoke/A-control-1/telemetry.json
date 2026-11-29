@@ -1,0 +1,59 @@
+{
+ "run": "A-control-1",
+ "cost_usd": 6.873349400000004,
+ "model": [
+  "claude-opus-5-5"
+ ],
+ "input_tokens": 134,
+ "cache_read_tokens": 12241447,
+ "cache_write_tokens": 236523,
+ "output_tokens": 126617,
+ "thinking_tokens": 53447,
+ "peak_context": 236525,
+ "assistant_turns": 67,
+ "num_turns": 74,
+ "tool_calls": 73,
+ "tool_errors": 1,
+ "wall_s": 3680,
+ "session_s": 3678.7,
+ "result_events": 1,
+ "model_s": 1167.8,
+ "tool_s": 2507.1,
+ "rest_s": 5.1,
+ "families": {
+  "files": {
+   "calls": 36,
+   "s": 50.0,
+   "errors": 0
+  },
+  "probe": {
+   "calls": 15,
+   "s": 185.3,
+   "errors": 0
+  },
+  "other": {
+   "calls": 21,
+   "s": 2271.6,
+   "errors": 0
+  },
+  "wait": {
+   "calls": 1,
+   "s": 0.2,
+   "errors": 1
+  }
+ },
+ "status": "DONE",
+ "said_done": true,
+ "faults": "none known; render.sh was not re-run end to end after the last edits (master was built by the same video+mux steps it calls); frames are approximations of the float64 reference (see notes)",
+ "fault_pattern": "approximations|built|calls|edits|float|reference|steps|video",
+ "fault_calls": 49,
+ "fault_s": 2405.7,
+ "result_subtype": "success",
+ "coverage": {
+  "result_event": true,
+  "api_time": true,
+  "calls_untimed": 0,
+  "calls_without_result": 0
+ },
+ "cap_hit": false
+}

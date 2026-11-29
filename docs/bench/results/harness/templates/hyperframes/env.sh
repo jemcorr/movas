@@ -1,0 +1,2 @@
+export HYPERFRAMES_NO_TELEMETRY=1 DO_NOT_TRACK=1 HYPERFRAMES_NO_UPDATE_CHECK=1 HYPERFRAMES_SKIP_SKILLS=1 HYPERFRAMES_NO_AUTO_INSTALL=1 npm_config_offline=true
+export HYPERFRAMES_BROWSER_PATH="/Users/eduardocorrea/git/movas/bench/tools/_bin/chrome-nosb"

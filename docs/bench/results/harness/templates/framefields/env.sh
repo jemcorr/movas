@@ -1,0 +1,1 @@
+export DO_NOT_TRACK=1 FRAMEFIELDS_NO_TELEMETRY=1 FRAMEFIELDS_TELEMETRY=0 NO_UPDATE_NOTIFIER=1 npm_config_update_notifier=false npm_config_offline=true

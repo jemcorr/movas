@@ -27,7 +27,10 @@ You are working alone in this directory. It holds a finished 60-second vertical 
 
 ## Your tool
 
-This project is made with fframes (Rust). Its agent skill is installed in this directory under .claude/skills/. Use it, and cargo. Builds work offline with --locked. Do not update or add any crate. Do not run the curl command of the skill, and do not run preview, which opens a window and waits.
+This project is made with fframes 1.4.0 (Rust, SVG scenes, no browser). Read its agent skill first: .claude/skills/fframes-video/SKILL.md and references/. The video is src/lib.rs (1080x1920, 30 fps, a 6 s placeholder you must replace).
+Fonts and sounds from assets/ are already copied into media/ (compiled into the binary). Add other files there and rebuild.
+Use `R() { cargo run --release --offline --locked -- "$@"; }`, then `R timeline`, `R inspect`, `R strip`, `R frame`, `R onion`, `R audio analyze`, `R render -o out.mp4` (add --draft for a quick half-size sample). The first build here is already warm.
+Do not update or add any crate. Do not run the curl or cargo install lines of the skill, `cargo fframes new`, or `preview` (it opens a window and waits). Do not write tests.
 
 ## The note
 

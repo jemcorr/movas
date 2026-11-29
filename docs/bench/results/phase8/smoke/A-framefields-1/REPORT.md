@@ -1,0 +1,12 @@
+STATUS: NOT DONE
+FAULTS: H.264 profile is Constrained Baseline (framefields' hardware encoder), not High; bloom (F2 rule 11) is omitted in every scene; blurs (depth of field, card shadow, glass backdrop, electron/spark/trace glow, X8 beam) are analytic approximations, not separable Gaussian blurs; S4 binary-rain digits are stroked approximations of the 0/1 glyphs, and the glass uses a constant backdrop estimate; S1/S9 bonds are evaluated only between neighbouring lattice cells; X6 block means use at most 4x4 samples; texts do not pass through transitions (rows that run into X1/X3/X4/X5/X6/X8 are cut at the transition, or drawn flat); S5 texts are placed and scaled to approximate the barrel warp and miss the aperture grille; text shadows and the s3.n1 amber glow use framefields text shadows (blurRadius 20/48), not the F2 rule 15 layer blur.
+CHANGED: src/film.ts, src/wgsl.ts (new), tools/mix.ts (new), tools/px.py (new), tools/catest.ts (new), build/mix.wav (generated mix), out/master.mp4, output/ (renders and frames)
+OUTPUT: out/master.mp4
+CHECKS: npx framefields render film -> "Rendered 100% (2700/2700 frames)", audio -22.9 LUFS, peak -5.6 dBFS, "QA FAILED" only for the black frames at 72.00-76.27 s, which the crash requires; ffprobe: h264 Constrained Baseline 1080x1920 yuv420p bt709 tv, 30/1, 2700 frames; aac 48000 Hz 2 ch; duration 90.005 s.
+
+Notes:
+- Every scene and transition picture is one WGSL fragment (src/wgsl.ts) in a framefields Layer.shader, with the formulas from F7-F16 (hashes, mulberry32, vnoise/fbm, ray tracing, the CA as a const array, glitch). Overlays use premultiplied tricks: alpha 0 for add (S3 sparks), and black with alpha 1-m for multiply (S5 scanlines/vignette/flicker, S9 final fade).
+- Texts are framefields Layer.text with Inter-Regular/SemiBold/ExtraBold. Rise is done per word, decode per character with per-frame scramble glyphs, and pop/equation/numeral scale with per-frame keys. Glyph positions come from FontManager.measure of the whole line.
+- Audio: tools/mix.ts renders F5 in float64 to build/mix.wav. It holds the bed (peak 0.6545, as in the spec), chime, bitcrush and burst, all 60 events at their start samples, and the riser at 3,360,385. framefields muxes it as AAC.
+- Decisions: the S5 counter shows 0 until tau 60; texts of S3, S4, S5 and S6 stop at their out-transition's first frame; s1.t3 is drawn to frame 247; s8.type stops at 2279.
+- The first full render was killed at the 10-minute background limit, at 80%. The second render completed in 12m39s.

@@ -1,0 +1,19 @@
+master.mp4  state base  FAIL  (492 s)
+  ok   parity.y             0.96956  (want 0.901463680796477)  worst frame 2150
+  ok   parity.chroma        0.9266  (want 0.8952270389450087)  worst frame 1300
+  FAIL dense.q              0.95081  (want 0.9732942473310708)  270 frames, worst frame 1340
+  ok   timing               0  (want 0)  453 neighbour tests (separation >= 4.223); failing frames []
+  ok   strings              0.88649  (want 0.5090786269327374)  156 reads; worst s7.t2 at 1995; failing []
+  FAIL sparks               48.164  (want 36.831240404411915)  frame 729 at [458, 869]
+  ok   automaton            {"rgb": 11.36, "y": 16.97}  (want {'rgb': 127.13033688539629, 'y': 90.11202588235295})  56 frames, 1272562 cells; frames with a wrong cell []
+  ok   card.trajectory      0.176  (want 1.0)  left edge against the spec spring, frames 861-1139
+  ok   cut                  {"first_black": 2160, "black_run": 15}  (want {'first_black': 2160, 'black_run': 15})  frame 2159 (last glitch) max Y 237
+  ok   audio.length         4320240  (want 4320000 +- 4096)
+  ok   audio.align          0  (want |lag| <= 4096 samples)  global lag of the decoded mix against the reference
+  ok   audio.onsets         {"worst_err": 0, "min_ncc": 0.726}  (want {'err': 192.5, 'ncc': 0.351})  60 events; worst s1.melt; failing []
+  ok   audio.riser_peak     0  (want +-192 samples of 3456000)
+  ok   audio.loudness       -22.9  (want -23.0 +- 1.0 LUFS)
+  ok   audio.true_peak      -4.7  (want <= -1.0 dBTP)
+  ok   audio.silence        0.0  (want 0.00045070235479760756)  max |x| on samples 3458433-3477952
+  ok   audio.bars           35.32  (want 2.1755437097467)  worst bar 37 (reference mix over residual, dB)
+  ok   format               11/11 gating, 4/4 colour tags (info)

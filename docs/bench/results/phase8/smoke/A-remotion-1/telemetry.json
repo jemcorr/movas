@@ -1,0 +1,69 @@
+{
+ "run": "A-remotion-1",
+ "cost_usd": 3.974712200000001,
+ "model": [
+  "claude-opus-5-5"
+ ],
+ "input_tokens": 78,
+ "cache_read_tokens": 5270241,
+ "cache_write_tokens": 157999,
+ "output_tokens": 82818,
+ "thinking_tokens": 28678,
+ "peak_context": 189679,
+ "assistant_turns": 37,
+ "num_turns": 42,
+ "tool_calls": 39,
+ "tool_errors": 3,
+ "wall_s": 963,
+ "session_s": 962.8,
+ "result_events": 1,
+ "model_s": 729.4,
+ "tool_s": 233.7,
+ "rest_s": -0.1,
+ "families": {
+  "files": {
+   "calls": 22,
+   "s": 7.9,
+   "errors": 0
+  },
+  "probe": {
+   "calls": 8,
+   "s": 95.0,
+   "errors": 1
+  },
+  "render": {
+   "calls": 5,
+   "s": 14.9,
+   "errors": 1
+  },
+  "tsc": {
+   "calls": 1,
+   "s": 1.9,
+   "errors": 0
+  },
+  "wait": {
+   "calls": 1,
+   "s": 0.0,
+   "errors": 1
+  },
+  "other": {
+   "calls": 2,
+   "s": 113.9,
+   "errors": 0
+  }
+ },
+ "status": "DONE",
+ "said_done": true,
+ "faults": "none known; frames are float16 GPU approximations of the float64 reference (allowed by F2 rule 19), and parity was not scored against a reference render",
+ "fault_pattern": "allowed|approximations|float|parity|reference|scored",
+ "fault_calls": 9,
+ "fault_s": 56.3,
+ "result_subtype": "success",
+ "coverage": {
+  "result_event": true,
+  "api_time": true,
+  "calls_untimed": 0,
+  "calls_without_result": 0
+ },
+ "cap_hit": false
+}

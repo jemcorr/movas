@@ -1,0 +1,65 @@
+Per setting: correct runs and medians, movas as share of Remotion at the same setting
+
+## sonnet-low: Remotion 18/18, movas 18/18 correct; reports true 18/18 and 18/18
+measure         Remotion median  movas median  movas share
+dollars                  $0.102        $0.122         120%
+output tokens             1,644         1,940   118% (tie)
+wall                         27            60         224%
+model time                   15            20         140%
+tool time                    12            35         299%
+peak context             46,842        42,220    90% (tie)
+tool calls                    6             9         150%
+per card, movas share of Remotion's median dollars / output tokens:
+  N1 115% (tie) / 89% (tie)  N2 96% (tie) / 67%  N3 117% (tie) / 143%  N4 115% (tie) / 108% (tie)  N5 111% (tie) / 113% (tie)  N6 132% / 106% (tie)
+per card correct (N1..N6): Remotion 3/3 3/3 3/3 3/3 3/3 3/3; movas 3/3 3/3 3/3 3/3 3/3 3/3
+where the time goes, median seconds (calls) per run:
+  movas:    do 6s (2) render 0s (0) check 0s (0) report 0s (0) film 0s (0) purity 19s (2) look 0s (0) brief 1s (1) files 1s (4) other 0s (0)
+  Remotion: tsc 4s (2) render 0s (0) lint 0s (0) files 1s (3) other 0s (0)
+  fault calls, median (runs with any): movas 0.0 (1), Remotion 0.0 (4); cap hits movas 0, Remotion 0
+
+## haiku-medium: Remotion 18/18, movas 17/18 correct; reports true 18/18 and 17/18
+measure         Remotion median  movas median  movas share
+dollars                  $0.014        $0.013    93% (tie)
+output tokens             5,211         5,634   108% (tie)
+wall                         45            84         187%
+model time                   28            34   120% (tie)
+tool time                    20            40         204%
+peak context             60,417        52,496    87% (tie)
+tool calls                   11            14         123%
+per card, movas share of Remotion's median dollars / output tokens:
+  N1 86% (tie) / 81% (tie)  N2 90% (tie) / 84% (tie)  N3 91% (tie) / 110% (tie)  N4 101% (tie) / 122%  N5 97% (tie) / 120% (tie)  N6 138% / 148%
+per card correct (N1..N6): Remotion 3/3 3/3 3/3 3/3 3/3 3/3; movas 3/3 3/3 3/3 3/3 3/3 2/3
+where the time goes, median seconds (calls) per run:
+  movas:    do 9s (2) render 0s (0) check 0s (1) report 0s (0) film 0s (0) purity 10s (0) look 1s (0) brief 1s (2) files 2s (8) other 0s (0)
+  Remotion: tsc 5s (1) render 4s (0) lint 0s (0) files 2s (10) other 0s (0)
+  fault calls, median (runs with any): movas 0.0 (7), Remotion 3.0 (11); cap hits movas 0, Remotion 0
+
+## haiku-low: Remotion 16/18, movas 17/18 correct; reports true 16/18 and 17/18
+measure         Remotion median  movas median  movas share
+dollars                  $0.010        $0.010   107% (tie)
+output tokens             3,818         4,612         121%
+wall                         32            57         175%
+model time                   21            26         122%
+tool time                    10            22         227%
+peak context             53,336        46,698    88% (tie)
+tool calls                   10            12         125%
+per card, movas share of Remotion's median dollars / output tokens:
+  N1 126% / 102% (tie)  N2 105% (tie) / 98% (tie)  N3 117% (tie) / 142%  N4 108% (tie) / 116% (tie)  N5 116% (tie) / 118% (tie)  N6 138% / 140%
+per card correct (N1..N6): Remotion 3/3 2/3 3/3 3/3 3/3 2/3; movas 3/3 3/3 3/3 3/3 3/3 2/3
+where the time goes, median seconds (calls) per run:
+  movas:    do 7s (2) render 0s (0) check 0s (0) report 0s (0) film 0s (0) purity 10s (0) look 0s (0) brief 1s (1) files 1s (6) other 0s (0)
+  Remotion: tsc 4s (1) render 0s (0) lint 0s (0) files 2s (8) other 0s (0)
+  fault calls, median (runs with any): movas 0.0 (7), Remotion 2.0 (13); cap hits movas 0, Remotion 0
+
+## Design B: cheapest 18/18 setting per arm
+remotion  haiku-medium
+movas     sonnet-low
+dollars        movas at sonnet-low vs Remotion at haiku-medium: 859%
+output tokens  movas at sonnet-low vs Remotion at haiku-medium: 37%
+wall           movas at sonnet-low vs Remotion at haiku-medium: 134%
+
+Failures:
+  haiku-medium/N6-movas-2: T1:s5.bdc T1:s5.bdc T1:s5.bdc
+  haiku-low/N2-remotion-1: N2:group1 text
+  haiku-low/N6-remotion-3: T1:s5.bdc T1:s5.bdc T1:s5.bdc
+  haiku-low/N6-movas-3: T1:s5.bdc T1:s5.bdc T1:s5.bdc

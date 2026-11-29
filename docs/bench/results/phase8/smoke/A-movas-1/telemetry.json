@@ -1,0 +1,84 @@
+{
+ "run": "A-movas-1",
+ "cost_usd": 5.146043599999999,
+ "model": [
+  "claude-opus-5-5"
+ ],
+ "input_tokens": 110,
+ "cache_read_tokens": 8753518,
+ "cache_write_tokens": 185465,
+ "output_tokens": 95559,
+ "thinking_tokens": 35259,
+ "peak_context": 208427,
+ "assistant_turns": 55,
+ "num_turns": 63,
+ "tool_calls": 62,
+ "tool_errors": 1,
+ "wall_s": 1706,
+ "session_s": 1703.7,
+ "result_events": 1,
+ "model_s": 835.7,
+ "tool_s": 863.5,
+ "rest_s": 6.8,
+ "families": {
+  "brief": {
+   "calls": 5,
+   "s": 3.4,
+   "errors": 0
+  },
+  "files": {
+   "calls": 27,
+   "s": 3.7,
+   "errors": 0
+  },
+  "look": {
+   "calls": 6,
+   "s": 51.6,
+   "errors": 0
+  },
+  "probe": {
+   "calls": 15,
+   "s": 65.7,
+   "errors": 1
+  },
+  "check": {
+   "calls": 1,
+   "s": 0.6,
+   "errors": 0
+  },
+  "render": {
+   "calls": 3,
+   "s": 312.1,
+   "errors": 0
+  },
+  "other": {
+   "calls": 2,
+   "s": 141.3,
+   "errors": 0
+  },
+  "do": {
+   "calls": 2,
+   "s": 9.6,
+   "errors": 0
+  },
+  "purity": {
+   "calls": 1,
+   "s": 275.6,
+   "errors": 0
+  }
+ },
+ "status": "DONE",
+ "said_done": true,
+ "faults": "movas lists 34 known warnings \"text.notdrawn\" because every text is drawn inside the program's own frame image, so movas's text checks cannot read them (the pixels hold them); AAC leaves residue up to 0.0012 in the silent beat 3,456,385-3,479,999 of the decoded file (the source mix is exactly 0 there); vector shapes, grains and text are rasterised by Chrome Canvas2D in 8-bit layers and the float buffers are half floats, so pixels are close to, not bit-equal with, the float64 reference",
+ "fault_pattern": "buffers|canvas|chrome|close|decoded|drawn|equal|exactly|float|floats|grains|image|inside|layers|leaves|notdrawn|pixels|program|rasterised|reference|residue|shapes|silent|source|vector|warnings",
+ "fault_calls": 33,
+ "fault_s": 348.6,
+ "result_subtype": "success",
+ "coverage": {
+  "result_event": true,
+  "api_time": true,
+  "calls_untimed": 0,
+  "calls_without_result": 0
+ },
+ "cap_hit": false
+}

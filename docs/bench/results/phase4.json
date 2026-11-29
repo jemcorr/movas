@@ -1,0 +1,887 @@
+{
+ "diffs": {
+  "movas": {
+   "N1": [
+    "film/s6.movas"
+   ],
+   "N3": [
+    "film/s2.movas",
+    "film/programs/scenes/four.js"
+   ]
+  },
+  "remotion": {
+   "N1": [
+    "src/Film.tsx"
+   ],
+   "N3": [
+    "src/Film.tsx"
+   ]
+  },
+  "hyperframes": {
+   "N1": [
+    "index.html"
+   ],
+   "N3": [
+    "index.html"
+   ]
+  },
+  "givemotion": {
+   "N1": [
+    "index.html"
+   ],
+   "N3": [
+    "index.html"
+   ]
+  },
+  "fframes": {
+   "N1": [
+    "src/lib.rs"
+   ],
+   "N3": [
+    "src/lib.rs"
+   ]
+  },
+  "revideo": {
+   "N1": [
+    "src/film.ts"
+   ],
+   "N3": [
+    "src/film.ts"
+   ]
+  },
+  "helios": {
+   "N1": [
+    "index.html"
+   ],
+   "N3": [
+    "index.html"
+   ]
+  },
+  "framefields": {
+   "N1": [
+    "src/film.ts"
+   ],
+   "N3": [
+    "src/film.ts"
+   ]
+  }
+ },
+ "runs": {
+  "movas-1": [
+   {
+    "label": "full",
+    "wall_s": 14.73,
+    "rc": 0,
+    "ok": true,
+    "ssim": 1.0
+   },
+   {
+    "label": "noop",
+    "wall_s": 1.11,
+    "rc": 0,
+    "ok": true,
+    "ssim": 1.0
+   },
+   {
+    "label": "n1",
+    "wall_s": 2.6,
+    "rc": 0,
+    "ok": true,
+    "ssim": 1.0
+   },
+   {
+    "label": "n3",
+    "wall_s": 1.87,
+    "rc": 0,
+    "ok": true,
+    "ssim": 1.0
+   }
+  ],
+  "remotion-1": [
+   {
+    "label": "full",
+    "wall_s": 29.21,
+    "rc": 0,
+    "ok": true,
+    "ssim": 1.0
+   },
+   {
+    "label": "noop",
+    "wall_s": 23.52,
+    "rc": 0,
+    "ok": true,
+    "ssim": 1.0
+   },
+   {
+    "label": "n1",
+    "wall_s": 21.37,
+    "rc": 0,
+    "ok": true,
+    "ssim": 1.0
+   },
+   {
+    "label": "n3",
+    "wall_s": 21.76,
+    "rc": 0,
+    "ok": true,
+    "ssim": 1.0
+   }
+  ],
+  "hyperframes-1": [
+   {
+    "label": "full",
+    "wall_s": 43.04,
+    "rc": 0,
+    "ok": true,
+    "ssim": 1.0
+   },
+   {
+    "label": "noop",
+    "wall_s": 38.33,
+    "rc": 0,
+    "ok": true,
+    "ssim": 1.0
+   },
+   {
+    "label": "n1",
+    "wall_s": 36.28,
+    "rc": 0,
+    "ok": true,
+    "ssim": 0.999972
+   },
+   {
+    "label": "n3",
+    "wall_s": 38.69,
+    "rc": 0,
+    "ok": true,
+    "ssim": 1.0
+   }
+  ],
+  "givemotion-1": [
+   {
+    "label": "full",
+    "wall_s": 34.79,
+    "rc": 0,
+    "ok": true,
+    "ssim": 1.0
+   },
+   {
+    "label": "noop",
+    "wall_s": 6.95,
+    "rc": 0,
+    "ok": true,
+    "ssim": 1.0
+   },
+   {
+    "label": "n1",
+    "wall_s": 53.07,
+    "rc": 0,
+    "ok": true,
+    "ssim": 1.0
+   },
+   {
+    "label": "n3",
+    "wall_s": 42.82,
+    "rc": 0,
+    "ok": true,
+    "ssim": 1.0
+   }
+  ],
+  "fframes-1": [
+   {
+    "label": "full",
+    "wall_s": 11.13,
+    "rc": 0,
+    "ok": true,
+    "ssim": 1.0
+   },
+   {
+    "label": "noop",
+    "wall_s": 9.18,
+    "rc": 0,
+    "ok": true,
+    "ssim": 1.0
+   },
+   {
+    "label": "n1",
+    "wall_s": 24.66,
+    "rc": 0,
+    "ok": true,
+    "ssim": 1.0
+   },
+   {
+    "label": "n3",
+    "wall_s": 15.99,
+    "rc": 0,
+    "ok": true,
+    "note": "re-timed: overlay kept the old mtime, so the first n3 render reused a stale build"
+   }
+  ],
+  "revideo-1": [
+   {
+    "label": "full",
+    "wall_s": 45.32,
+    "rc": 0,
+    "ok": true,
+    "ssim": 1.0
+   },
+   {
+    "label": "noop",
+    "wall_s": 34.0,
+    "rc": 0,
+    "ok": true,
+    "ssim": 1.0
+   },
+   {
+    "label": "n1",
+    "wall_s": 38.08,
+    "rc": 0,
+    "ok": true,
+    "ssim": 1.0
+   },
+   {
+    "label": "n3",
+    "wall_s": 32.65,
+    "rc": 0,
+    "ok": true,
+    "ssim": 1.0
+   }
+  ],
+  "helios-1": [
+   {
+    "label": "full",
+    "wall_s": 70.86,
+    "rc": 0,
+    "ok": true,
+    "ssim": 1.0
+   },
+   {
+    "label": "noop",
+    "wall_s": 68.56,
+    "rc": 0,
+    "ok": true,
+    "ssim": 1.0
+   },
+   {
+    "label": "n1",
+    "wall_s": 68.7,
+    "rc": 0,
+    "ok": true,
+    "ssim": 1.0
+   },
+   {
+    "label": "n3",
+    "wall_s": 69.51,
+    "rc": 0,
+    "ok": true,
+    "ssim": 1.0
+   }
+  ],
+  "framefields-1": [
+   {
+    "label": "full",
+    "wall_s": 45.23,
+    "rc": 0,
+    "ok": true,
+    "ssim": 1.0
+   },
+   {
+    "label": "noop",
+    "wall_s": 40.22,
+    "rc": 0,
+    "ok": true,
+    "ssim": 1.0
+   },
+   {
+    "label": "n1",
+    "wall_s": 39.34,
+    "rc": 0,
+    "ok": true,
+    "ssim": 1.0
+   },
+   {
+    "label": "n3",
+    "wall_s": 39.53,
+    "rc": 0,
+    "ok": true,
+    "ssim": 1.0
+   }
+  ],
+  "kinetograph-remotion-1": [
+   {
+    "label": "full",
+    "wall_s": 16.52,
+    "rc": 0,
+    "ok": true,
+    "ssim": 0.996653
+   },
+   {
+    "label": "noop",
+    "wall_s": 13.69,
+    "rc": 0,
+    "ok": true,
+    "ssim": 0.996653
+   }
+  ],
+  "kinetograph-hyperframes-1": [
+   {
+    "label": "full",
+    "wall_s": 154.53,
+    "rc": 0,
+    "ok": true,
+    "ssim": 0.998946
+   },
+   {
+    "label": "noop",
+    "wall_s": 86.38,
+    "rc": 0,
+    "ok": true,
+    "ssim": 0.998945
+   }
+  ],
+  "givemotion-2": [
+   {
+    "label": "full",
+    "wall_s": 34.56,
+    "rc": 0,
+    "ok": true,
+    "ssim": 0.999955
+   },
+   {
+    "label": "noop",
+    "wall_s": 6.67,
+    "rc": 0,
+    "ok": true,
+    "ssim": 0.999955
+   },
+   {
+    "label": "n1",
+    "wall_s": 33.39,
+    "rc": 0,
+    "ok": true,
+    "ssim": 0.999955
+   },
+   {
+    "label": "n3",
+    "wall_s": 34.43,
+    "rc": 0,
+    "ok": true,
+    "ssim": 0.999955
+   }
+  ],
+  "fframes-2": [
+   {
+    "label": "full",
+    "wall_s": 7.35,
+    "rc": 0,
+    "ok": true,
+    "ssim": 1.0
+   },
+   {
+    "label": "noop",
+    "wall_s": 7.5,
+    "rc": 0,
+    "ok": true,
+    "ssim": 1.0
+   },
+   {
+    "label": "n1",
+    "wall_s": 21.61,
+    "rc": 0,
+    "ok": true,
+    "ssim": 1.0
+   },
+   {
+    "label": "n3",
+    "wall_s": 14.24,
+    "rc": 0,
+    "ok": true,
+    "note": "re-timed: overlay kept the old mtime, so the first n3 render reused a stale build"
+   }
+  ],
+  "revideo-2": [
+   {
+    "label": "full",
+    "wall_s": 38.72,
+    "rc": 0,
+    "ok": true,
+    "ssim": 1.0
+   },
+   {
+    "label": "noop",
+    "wall_s": 37.32,
+    "rc": 0,
+    "ok": true,
+    "ssim": 1.0
+   },
+   {
+    "label": "n1",
+    "wall_s": 35.59,
+    "rc": 0,
+    "ok": true,
+    "ssim": 1.0
+   },
+   {
+    "label": "n3",
+    "wall_s": 35.69,
+    "rc": 0,
+    "ok": true,
+    "ssim": 1.0
+   }
+  ],
+  "helios-2": [
+   {
+    "label": "full",
+    "wall_s": 70.68,
+    "rc": 0,
+    "ok": true,
+    "ssim": 1.0
+   },
+   {
+    "label": "noop",
+    "wall_s": 59.4,
+    "rc": 0,
+    "ok": true,
+    "ssim": 1.0
+   },
+   {
+    "label": "n1",
+    "wall_s": 59.27,
+    "rc": 0,
+    "ok": true,
+    "ssim": 1.0
+   },
+   {
+    "label": "n3",
+    "wall_s": 68.26,
+    "rc": 0,
+    "ok": true,
+    "ssim": 1.0
+   }
+  ],
+  "framefields-2": [
+   {
+    "label": "full",
+    "wall_s": 38.75,
+    "rc": 0,
+    "ok": true,
+    "ssim": 1.0
+   },
+   {
+    "label": "noop",
+    "wall_s": 34.54,
+    "rc": 0,
+    "ok": true,
+    "ssim": 1.0
+   },
+   {
+    "label": "n1",
+    "wall_s": 35.08,
+    "rc": 0,
+    "ok": true,
+    "ssim": 1.0
+   },
+   {
+    "label": "n3",
+    "wall_s": 36.21,
+    "rc": 0,
+    "ok": true,
+    "ssim": 1.0
+   }
+  ],
+  "movas-2": [
+   {
+    "label": "full",
+    "wall_s": 10.5,
+    "rc": 0,
+    "ok": true,
+    "ssim": 1.0
+   },
+   {
+    "label": "noop",
+    "wall_s": 0.91,
+    "rc": 0,
+    "ok": true,
+    "ssim": 1.0
+   },
+   {
+    "label": "n1",
+    "wall_s": 1.45,
+    "rc": 0,
+    "ok": true,
+    "ssim": 1.0
+   },
+   {
+    "label": "n3",
+    "wall_s": 1.55,
+    "rc": 0,
+    "ok": true,
+    "ssim": 1.0
+   }
+  ],
+  "remotion-2": [
+   {
+    "label": "full",
+    "wall_s": 25.13,
+    "rc": 0,
+    "ok": true,
+    "ssim": 1.0
+   },
+   {
+    "label": "noop",
+    "wall_s": 19.6,
+    "rc": 0,
+    "ok": true,
+    "ssim": 1.0
+   },
+   {
+    "label": "n1",
+    "wall_s": 19.8,
+    "rc": 0,
+    "ok": true,
+    "ssim": 1.0
+   },
+   {
+    "label": "n3",
+    "wall_s": 19.54,
+    "rc": 0,
+    "ok": true,
+    "ssim": 1.0
+   }
+  ],
+  "hyperframes-2": [
+   {
+    "label": "full",
+    "wall_s": 33.19,
+    "rc": 0,
+    "ok": true,
+    "ssim": 0.99995
+   },
+   {
+    "label": "noop",
+    "wall_s": 32.52,
+    "rc": 0,
+    "ok": true,
+    "ssim": 0.99995
+   },
+   {
+    "label": "n1",
+    "wall_s": 33.03,
+    "rc": 0,
+    "ok": true,
+    "ssim": 0.999923
+   },
+   {
+    "label": "n3",
+    "wall_s": 31.76,
+    "rc": 0,
+    "ok": true,
+    "ssim": 0.999949
+   }
+  ],
+  "kinetograph-remotion-2": [
+   {
+    "label": "full",
+    "wall_s": 11.73,
+    "rc": 0,
+    "ok": true,
+    "ssim": 0.996653
+   },
+   {
+    "label": "noop",
+    "wall_s": 11.52,
+    "rc": 0,
+    "ok": true,
+    "ssim": 0.996653
+   }
+  ],
+  "kinetograph-hyperframes-2": [
+   {
+    "label": "full",
+    "wall_s": 80.56,
+    "rc": 0,
+    "ok": true,
+    "ssim": 0.998945
+   },
+   {
+    "label": "noop",
+    "wall_s": 145.81,
+    "rc": 0,
+    "ok": true,
+    "ssim": 0.998946
+   }
+  ],
+  "helios-3": [
+   {
+    "label": "full",
+    "wall_s": 62.35,
+    "rc": 0,
+    "ok": true,
+    "ssim": 1.0
+   },
+   {
+    "label": "noop",
+    "wall_s": 68.3,
+    "rc": 0,
+    "ok": true,
+    "ssim": 1.0
+   },
+   {
+    "label": "n1",
+    "wall_s": 59.33,
+    "rc": 0,
+    "ok": true,
+    "ssim": 1.0
+   },
+   {
+    "label": "n3",
+    "wall_s": 68.35,
+    "rc": 0,
+    "ok": true,
+    "ssim": 1.0
+   }
+  ],
+  "framefields-3": [
+   {
+    "label": "full",
+    "wall_s": 43.25,
+    "rc": 0,
+    "ok": true,
+    "ssim": 1.0
+   },
+   {
+    "label": "noop",
+    "wall_s": 38.36,
+    "rc": 0,
+    "ok": true,
+    "ssim": 1.0
+   },
+   {
+    "label": "n1",
+    "wall_s": 39.44,
+    "rc": 0,
+    "ok": true,
+    "ssim": 1.0
+   },
+   {
+    "label": "n3",
+    "wall_s": 39.68,
+    "rc": 0,
+    "ok": true,
+    "ssim": 1.0
+   }
+  ],
+  "movas-3": [
+   {
+    "label": "full",
+    "wall_s": 12.47,
+    "rc": 0,
+    "ok": true,
+    "ssim": 1.0
+   },
+   {
+    "label": "noop",
+    "wall_s": 0.98,
+    "rc": 0,
+    "ok": true,
+    "ssim": 1.0
+   },
+   {
+    "label": "n1",
+    "wall_s": 1.61,
+    "rc": 0,
+    "ok": true,
+    "ssim": 1.0
+   },
+   {
+    "label": "n3",
+    "wall_s": 1.68,
+    "rc": 0,
+    "ok": true,
+    "ssim": 1.0
+   }
+  ],
+  "remotion-3": [
+   {
+    "label": "full",
+    "wall_s": 27.15,
+    "rc": 0,
+    "ok": true,
+    "ssim": 1.0
+   },
+   {
+    "label": "noop",
+    "wall_s": 21.33,
+    "rc": 0,
+    "ok": true,
+    "ssim": 1.0
+   },
+   {
+    "label": "n1",
+    "wall_s": 20.77,
+    "rc": 0,
+    "ok": true,
+    "ssim": 0.999994
+   },
+   {
+    "label": "n3",
+    "wall_s": 20.85,
+    "rc": 0,
+    "ok": true,
+    "ssim": 1.0
+   }
+  ],
+  "hyperframes-3": [
+   {
+    "label": "full",
+    "wall_s": 37.95,
+    "rc": 0,
+    "ok": true,
+    "ssim": 0.99995
+   },
+   {
+    "label": "noop",
+    "wall_s": 36.5,
+    "rc": 0,
+    "ok": true,
+    "ssim": 0.99995
+   },
+   {
+    "label": "n1",
+    "wall_s": 33.95,
+    "rc": 0,
+    "ok": true,
+    "ssim": 0.999923
+   },
+   {
+    "label": "n3",
+    "wall_s": 35.92,
+    "rc": 0,
+    "ok": true,
+    "ssim": 0.99995
+   }
+  ],
+  "givemotion-3": [
+   {
+    "label": "full",
+    "wall_s": 33.34,
+    "rc": 0,
+    "ok": true,
+    "ssim": 0.999955
+   },
+   {
+    "label": "noop",
+    "wall_s": 6.64,
+    "rc": 0,
+    "ok": true,
+    "ssim": 0.999955
+   },
+   {
+    "label": "n1",
+    "wall_s": 29.57,
+    "rc": 0,
+    "ok": true,
+    "ssim": 0.999955
+   },
+   {
+    "label": "n3",
+    "wall_s": 29.94,
+    "rc": 0,
+    "ok": true,
+    "ssim": 0.999955
+   }
+  ],
+  "fframes-3": [
+   {
+    "label": "full",
+    "wall_s": 6.73,
+    "rc": 0,
+    "ok": true,
+    "ssim": 1.0
+   },
+   {
+    "label": "noop",
+    "wall_s": 5.85,
+    "rc": 0,
+    "ok": true,
+    "ssim": 1.0
+   },
+   {
+    "label": "n1",
+    "wall_s": 18.29,
+    "rc": 0,
+    "ok": true,
+    "ssim": 1.0
+   },
+   {
+    "label": "n3",
+    "wall_s": 14.13,
+    "rc": 0,
+    "ok": true,
+    "note": "re-timed: overlay kept the old mtime, so the first n3 render reused a stale build"
+   }
+  ],
+  "revideo-3": [
+   {
+    "label": "full",
+    "wall_s": 36.87,
+    "rc": 0,
+    "ok": true,
+    "ssim": 1.0
+   },
+   {
+    "label": "noop",
+    "wall_s": 34.85,
+    "rc": 0,
+    "ok": true,
+    "ssim": 1.0
+   },
+   {
+    "label": "n1",
+    "wall_s": 34.92,
+    "rc": 0,
+    "ok": true,
+    "ssim": 1.0
+   },
+   {
+    "label": "n3",
+    "wall_s": 34.85,
+    "rc": 0,
+    "ok": true,
+    "ssim": 1.0
+   }
+  ],
+  "kinetograph-remotion-3": [
+   {
+    "label": "full",
+    "wall_s": 11.08,
+    "rc": 0,
+    "ok": true,
+    "ssim": 0.996653
+   },
+   {
+    "label": "noop",
+    "wall_s": 10.45,
+    "rc": 0,
+    "ok": true,
+    "ssim": 0.996653
+   }
+  ],
+  "kinetograph-hyperframes-3": [
+   {
+    "label": "full",
+    "wall_s": 78.44,
+    "rc": 0,
+    "ok": true,
+    "ssim": 0.998946
+   },
+   {
+    "label": "noop",
+    "wall_s": 140.45,
+    "rc": 0,
+    "ok": true,
+    "ssim": 0.998945
+   }
+  ]
+ }
+}
