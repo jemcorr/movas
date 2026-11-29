@@ -322,9 +322,25 @@ const result = await new Promise<any>((resolve, reject) => {
       ctl!.send('{"t":"ack"}');
     }).catch(reject);
   };
+  // Frames arrive as deltas from the page's sender (runtime/sender.js): frame length, block size, a flag byte a block, then the
+  // flagged blocks. Each frame is rebuilt whole from the frame before it, in arrival order, before it goes anywhere.
+  let last: Uint8Array<ArrayBuffer> | null = null;
+  const undelta = (m: Uint8Array<ArrayBuffer>) => {
+    const dv = new DataView(m.buffer, m.byteOffset, m.byteLength), n = dv.getUint32(0, true), B = dv.getUint32(4, true), nb = Math.ceil(n / B);
+    const out = new Uint8Array(n), base = last && last.length === n ? last : null;
+    let o = 8 + nb;
+    for (let k = 0; k < nb; k++) {
+      const a = k * B, len = Math.min(B, n - a);
+      if (m[8 + k]) { out.set(m.subarray(o, o + len), a); o += len; }
+      else if (base) out.set(base.subarray(a, a + len), a);
+      else throw new Error("protocol: a delta frame with no frame before it");
+    }
+    if (o !== m.length) throw new Error("protocol: a delta frame of the wrong length");
+    last = out; return out;
+  };
   sockets["/frames"] = (fs) => {
     fs.binaryType = "arraybuffer";
-    fs.onmessage = (e) => { if (typeof e.data === "string") reject(new Error("protocol: text on the frame socket")); else onFrame(new Uint8Array(e.data)); };
+    fs.onmessage = (e) => { if (typeof e.data === "string") { reject(new Error("protocol: text on the frame socket")); return; } let f: Uint8Array<ArrayBuffer>; try { f = undelta(new Uint8Array(e.data)); } catch (err) { reject(err); return; } onFrame(f); };
     // Frames stop if this socket goes; without this the render would wait for the page until the timeout. After a finished render it is a no-op.
     fs.onclose = () => reject(new Error("the frame socket closed"));
   };
