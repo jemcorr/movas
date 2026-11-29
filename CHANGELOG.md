@@ -4,6 +4,12 @@ movas follows [Semantic Versioning](https://semver.org/). The version lives in `
 
 While the version is 0.x, a minor bump may break the score syntax, the CLI or the render output; a patch bump does not. From 1.0.0, a breaking change needs a major bump.
 
+## 0.5.0 (unreleased)
+
+### Added
+
+- A quoted text may hold `{= expr }`. The compiler writes in its value, so a derived number is never typed by hand: `text eff "Ideal efficiency: {= round(100*(1-8^-0.4)) }%"` shows `Ideal efficiency: 56%`. A broken formula is a `text.formula` error.
+
 ## 0.4.2 (2026-11-29)
 
 ### Changed

@@ -2,6 +2,7 @@
 // Each test works on a new film under .work/, and never on this tree's film/. Prints PASS name, or FAIL name: reason.
 import { evaluate, MeaningError, readMeaning, tokens, type Meaning, type Row } from "./rules.ts";
 import { wordsProof } from "./do_edit.ts";
+import { loadFilm } from "./movas.ts";
 
 const ROOT = new URL("..", import.meta.url).pathname.replace(/\/$/, "");
 const WORK = Deno.env.get("MOVAS_WORK") ?? `${ROOT}/.work`;
@@ -599,6 +600,14 @@ export async function install({ extra }) {
     const d = await filmOf("chat", "pan", [["film/s02-two.movas", "tag label on=P @q2+1s", "tag label @q2+1s"], ["film/meaning.txt", "use chat\n", 'use chat\nrule t.panel where verb=tag need verb=msg same=panel say="x"\n']]);
     const r = await report(d);
     return r.cannot.some((l) => l.startsWith("- t.panel") && l.includes("s02.label")) ? null : `no refusal: ${r.cannot.join(" | ").slice(0, 400)}`;
+  }],
+  ["text.formula", async () => {
+    // A formula in quoted text compiles to its value; a broken one is an error and keeps the formula.
+    const good = await filmOf("chat", "formula-ok", [["film/s01-one.movas", '"Here it is, and thank you."', '"Here it is, {= round(100*(1-8^-0.4)) }%."']]);
+    const line = loadFilm(`${good}/film`, {}).scenes.s01?.lines.find((l) => l.id === "d");
+    if (line?.text !== "Here it is, 56%.") return `compiled text: ${line?.text}`;
+    const bad = await movas(await filmOf("chat", "formula-bad", [["film/s01-one.movas", '"Here it is, and thank you."', '"Here it is, {= 1/0 }."']]), ["check"]);
+    return !bad.ok && bad.text.includes("text.formula") ? null : `check: ${bad.text.slice(0, 300)}`;
   }],
 ];
 

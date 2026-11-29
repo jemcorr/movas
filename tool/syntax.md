@@ -15,6 +15,8 @@ Verbs:
 - `var name "value"` at film level and `${name}` anywhere make variants. `MOVAS_SET='{"name":"x"}' ./movas render` overrides it.
 - `flash=color:peak:lenf` on any line. `assert id on=kick` fails the build if an event leaves the kick.
 
+A quoted text may hold `{= expr }`: the compiler replaces it with the value, so a derived number is never typed by hand. The expression takes numbers (`12`, `0.4`, `1e3`), `+ - * /`, `^` (right-associative, and tighter than a unary minus on its left: `-2^2` is -4, `2^-1` is 0.5), parentheses, and the functions `round(x)`, `round(x, d)`, `floor`, `ceil`, `abs`, `sqrt`, `min(a, b, ...)` and `max(a, b, ...)`. `round` rounds half away from zero, so `round(-0.5)` is -1 and `round(2.345, 2)` is 2.35; with d > 0 the value keeps d decimals. Example: `text eff "Ideal efficiency: {= round(100*(1-8^-0.4)) }%"` shows `Ideal efficiency: 56%`. A formula that does not parse, uses an unknown name or gives no finite value is a `text.formula` error.
+
 Scene header: `scene s09 "Title" program=stage pre= post=`. `pre` and `post` are frames of overlap drawn outside the scene.
 
 Reading floors come from the word count and the rule in `film/rules.movas`. A longer sentence makes `p.floor` and `p.out` later, and everything after them follows by itself. Do not compensate by hand.

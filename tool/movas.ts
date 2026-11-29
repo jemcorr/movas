@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { createHash } from "node:crypto";
 
 export type Loc = { file: string; line: number };
-export type Line = { loc: Loc; verb: string; id?: string; at?: string; kv: Record<string, string>; text?: string; words: string[] };
+export type Line = { loc: Loc; verb: string; id?: string; at?: string; kv: Record<string, string>; text?: string; words: string[]; formulaErr?: string };
 export type Problem = { level: "error" | "warn"; code: string; msg: string; loc?: Loc; id?: string };
 
 // ---------- Parsing: one cue per line ----------
@@ -36,9 +36,157 @@ export const parseLine = (src: string, loc: Loc): Line | null => {
   return out;
 };
 
+// ---------- Formulas in quoted text: {= expr } ----------
+// The score keeps the formula; the compiler swaps in its value. Recursive descent, no eval.
+type Node = { k: "num"; v: number } | { k: "neg"; a: Node } | { k: "bin"; op: string; a: Node; b: Node } | { k: "call"; name: string; args: Node[] };
+type Tok = { k: "num"; v: number } | { k: "id"; v: string } | { k: "op"; v: string };
+const FUNCS = new Map<string, [number, number]>([["round", [1, 2]], ["floor", [1, 1]], ["ceil", [1, 1]], ["abs", [1, 1]], ["sqrt", [1, 1]], ["min", [1, Infinity]], ["max", [1, Infinity]]]);
+
+const tokenize = (src: string): Tok[] => {
+  const out: Tok[] = [];
+  let i = 0;
+  while (i < src.length) {
+    const c = src[i];
+    if (/\s/.test(c)) { i++; continue; }
+    const n = /^(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/.exec(src.slice(i));
+    if (n) { out.push({ k: "num", v: Number(n[0]) }); i += n[0].length; continue; }
+    const id = /^[A-Za-z_]\w*/.exec(src.slice(i));
+    if (id) { out.push({ k: "id", v: id[0] }); i += id[0].length; continue; }
+    if ("+-*/^(),".includes(c)) { out.push({ k: "op", v: c }); i++; continue; }
+    throw new Error(`does not parse: the character "${c}" is not part of a formula`);
+  }
+  return out;
+};
+
+const parseFormula = (src: string): Node => {
+  const t = tokenize(src);
+  let p = 0;
+  const isOp = (v: string) => { const x = t[p]; return x?.k === "op" && x.v === v; };
+  const eat = (v: string) => { if (!isOp(v)) throw new Error(`does not parse: expected "${v}"${t[p] ? "" : " before the end"}`); p++; };
+  const expr = (): Node => {
+    let a = term();
+    while (isOp("+") || isOp("-")) { const op = (t[p++] as { v: string }).v; a = { k: "bin", op, a, b: term() }; }
+    return a;
+  };
+  const term = (): Node => {
+    let a = unary();
+    while (isOp("*") || isOp("/")) { const op = (t[p++] as { v: string }).v; a = { k: "bin", op, a, b: unary() }; }
+    return a;
+  };
+  // Unary minus sits below ^, so -2^2 is -(2^2), and the exponent of ^ may carry its own sign: 2^-1.
+  const unary = (): Node => (isOp("-") ? (p++, { k: "neg", a: unary() }) : power());
+  const power = (): Node => {
+    const a = primary();
+    if (isOp("^")) { p++; return { k: "bin", op: "^", a, b: unary() }; }
+    return a;
+  };
+  const primary = (): Node => {
+    const x = t[p];
+    if (!x) throw new Error("does not parse: the formula ends too soon");
+    if (x.k === "num") { p++; return { k: "num", v: x.v }; }
+    if (x.k === "id") {
+      p++;
+      if (!isOp("(")) throw new Error(`uses the unknown name "${x.v}"`);
+      const arity = FUNCS.get(x.v);
+      if (!arity) throw new Error(`uses the unknown function "${x.v}"`);
+      p++;
+      const args = [expr()];
+      while (isOp(",")) { p++; args.push(expr()); }
+      eat(")");
+      if (args.length < arity[0] || args.length > arity[1]) {
+        const want = arity[1] === Infinity ? `at least ${arity[0]}` : arity[0] === arity[1] ? `${arity[0]}` : `${arity[0]} or ${arity[1]}`;
+        throw new Error(`calls ${x.v} with ${args.length} argument${args.length === 1 ? "" : "s"}, which takes ${want}`);
+      }
+      return { k: "call", name: x.v, args };
+    }
+    if (x.v === "(") { p++; const a = expr(); eat(")"); return a; }
+    throw new Error(`does not parse: unexpected "${x.v}"`);
+  };
+  const root = expr();
+  if (p < t.length) throw new Error(`does not parse: unexpected "${(t[p] as { v: unknown }).v}"`);
+  return root;
+};
+
+// Half away from zero, done on the decimal string so 2.345 rounds to 2.35 (its binary value is 2.34499...).
+const roundHalfAway = (x: number, d: number): number => {
+  if (!Number.isFinite(x) || Math.abs(x) >= 1e21) return x;
+  const sign = x < 0 ? -1 : 1, [m, e = "0"] = String(Math.abs(x)).split("e");
+  const r = Math.round(Number(`${m}e${Number(e) + d}`));
+  return sign * (r / 10 ** d);
+};
+
+const evalNode = (n: Node): number => {
+  switch (n.k) {
+    case "num": return n.v;
+    case "neg": return -evalNode(n.a);
+    case "bin": {
+      const a = evalNode(n.a), b = evalNode(n.b);
+      return n.op === "+" ? a + b : n.op === "-" ? a - b : n.op === "*" ? a * b : n.op === "/" ? a / b : a ** b;
+    }
+    case "call": {
+      const v = n.args.map(evalNode);
+      switch (n.name) {
+        case "round": {
+          const d = v.length > 1 ? v[1] : 0;
+          if (!Number.isInteger(d) || d < 0 || d > 20) throw new Error("round takes a whole number of decimals from 0 to 20");
+          return roundHalfAway(v[0], d);
+        }
+        case "floor": return Math.floor(v[0]);
+        case "ceil": return Math.ceil(v[0]);
+        case "abs": return Math.abs(v[0]);
+        case "sqrt": return Math.sqrt(v[0]);
+        case "min": return Math.min(...v);
+        default: return Math.max(...v);
+      }
+    }
+  }
+};
+
+/** Evaluates one formula (the text between the braces) and formats it. Returns the value or a reason. */
+const formulaValue = (src: string): { value?: string; reason?: string } => {
+  let ast: Node;
+  try { ast = parseFormula(src); } catch (e) { return { reason: (e as Error).message }; }
+  try {
+    const v = evalNode(ast);
+    if (!Number.isFinite(v)) return { reason: "gives a value that is not finite" };
+    // The outermost operation decides the format: round(x, d) with d > 0 keeps d decimals.
+    if (ast.k === "call" && ast.name === "round" && ast.args.length === 2) {
+      const d = evalNode(ast.args[1]);
+      if (d > 0) return { value: v.toFixed(d) };
+    }
+    if (Number.isInteger(v)) return { value: String(v) };
+    return { value: String(Number(v.toPrecision(12))) };
+  } catch (e) {
+    return { reason: (e as Error).message };
+  }
+};
+
+/** Replaces each {= expr } in s with its value. On failure, returns s unchanged and err as `the formula "{= ... }" <reason>`. */
+export const evalFormulaText = (s: string): { text: string; err?: string } => {
+  if (!s.includes("{=")) return { text: s };
+  let out = "", i = 0;
+  for (;;) {
+    const open = s.indexOf("{=", i);
+    if (open < 0) return { text: out + s.slice(i) };
+    const close = s.indexOf("}", open);
+    if (close < 0) return { text: s, err: `the formula "${s.slice(open)}" has no closing }` };
+    const src = s.slice(open + 2, close);
+    const r = formulaValue(src);
+    if (r.reason !== undefined) return { text: s, err: `the formula "{= ${src.trim()} }" ${r.reason}` };
+    out += s.slice(i, open) + r.value;
+    i = close + 1;
+  }
+};
+
 export const parseFile = (file: string, text: string): Line[] => {
   const lines: Line[] = [];
-  text.split("\n").forEach((src, i) => { const l = parseLine(src, { file, line: i + 1 }); if (l) lines.push(l); });
+  text.split("\n").forEach((src, i) => {
+    const l = parseLine(src, { file, line: i + 1 });
+    if (!l) return;
+    if (l.text?.includes("{=")) { const r = evalFormulaText(l.text); l.text = r.text; if (r.err) l.formulaErr = r.err; }
+    for (const k of Object.keys(l.kv)) if (l.kv[k].includes("{=")) { const r = evalFormulaText(l.kv[k]); l.kv[k] = r.text; if (r.err) l.formulaErr = r.err; }
+    lines.push(l);
+  });
   return lines;
 };
 
@@ -618,6 +766,13 @@ export const solve = (film: Film, publicDir?: string): Solved => {
       return !!row && rows.some((l) => l.text === author && (l.at ?? "").replace(/^@/, "").split(/[+-]/)[0] === row.id);
     });
     if (!found) P.push({ level: "error", code: "credits.missing", msg: `asset ${a.id ?? ""}: no credits row pairs title "${title}" with author "${author}"`, loc: a.loc, id: a.id });
+  }
+
+  // A formula in quoted text that does not parse, names nothing known or gives no finite value is an error. The text keeps the formula.
+  for (const sid of film.order) for (const l of film.scenes[sid]?.lines ?? []) {
+    if (!l.formulaErr) continue;
+    const id = l.id ? `${sid}.${l.id}` : `${sid}.${l.verb}`;
+    P.push({ level: "error", code: "text.formula", msg: `${id}: ${l.formulaErr}`, loc: l.loc, id: l.id ? id : undefined });
   }
 
   // A quoted string on a verb that takes no text belongs to no key. A wrong `movas do` or a hand edit leaves one behind.

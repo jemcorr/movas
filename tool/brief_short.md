@@ -16,6 +16,8 @@ When `do` says NOT DONE or edit by hand, or the note needs a program, edit by ha
 
 `do` chooses word groups, times and panel values by a fixed policy, keeps all later events in sync, updates repeats of changed words, runs the checks and, when the edit moved or changed something in the score, makes one frame and prints its path: read that file to see the change. After a program-only edit, plain `do` prints which frames changed against the last save (at least those: what a program bakes into an image or draws in GL can change more) and a sheet of the first changed range; use `look` for any other range. It prints what it did, the alternative as one command, what it did not check, and a report you can send. Use its numbers. You do not need to redo its arithmetic or read `tool/`.
 
+When a note asks for a number that follows from others (a percentage, a ratio, a rounded value), write it as a formula in the text, {= ... }, and let the compiler work it out; do not type a number you computed in your head.
+
 Give plain words: `do` picks word groups that fit the frame and keeps their count and accent. Write ` / ` or `*` only when the director spells out which words go in which group, on a punch or dock line: `"First / *second group*"`. When the groups are separate lines, run do on each line.
 
 A `do` that ends DONE with no new defects saves that version: the next `do` compares with it, so each note reports only its own change. `./movas undo` goes back one saved version each time, programs included; `./movas do undo` undoes only the last `do` edit.
