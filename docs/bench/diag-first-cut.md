@@ -1,0 +1,59 @@
+# Why movas loses first cuts (tricky round, phase 8)
+
+Scope: the 3 movas and 3 fframes first cuts in `bench/lean-runs/tricky/A-{movas,fframes}-{1,2,3}/`, from `stream.jsonl`, `telemetry.json`, `score.txt`, `RETRO.md` and the code each agent left. The install the agents read is `bench/tools/movas-0.2.2/`.
+
+## Answer first
+
+- Both arms used the tool as an encoder only. Every run wrote its own renderer: movas runs a WebGL2 float pipeline with Canvas 2D text inside one `image` bake or `gl` program, fframes runs a CPU float raster in Rust. fframes-1 RETRO says it "used fframes only as an encoder/CLI". The renderer is 46 to 71k output tokens in both arms, so most of the token cost comes from the spec, not from the tool.
+- movas loses on correctness at the defaults, not on cost. Its Canvas text is wrong unless the program sets `fontKerning = "normal"`. Its cache can ship a stale master after a program edit. Its checks say "Checks clean" when they saw no words. fframes text goes through usvgr/rustybuzz with OpenType defaults on, so it is right without extra settings: fframes-2 and -3 scored `strings` 0.996 and 0.993.
+- The agents bypassed movas's text op because `programs.md` offers text only as a compositor op (line 32). Their films composite text inside their own float GL pipelines, with per-glyph pen positions, decode glyphs and blurred shadow layers. `programs.md` line 34 says "The checks do not see words drawn as images" and gives no way around that. Nothing in the brief exposes `setCtx` (`runtime/reelrt.js:169`) or a shaping helper to program code. movas-3 passed only because it set `fontKerning = "normal"` itself (`film/programs/sand/text.js:31,103`, `film.js:354,619`). movas-1 and movas-2 never set it.
+
+## Token and time breakdown per run
+
+The phase split is an estimate. Each turn's output is its streamed thinking-token estimate plus visible characters / 3.3, scaled to the telemetry total (scale 1.15 to 1.47). Tool seconds are measured from `tool_use` to `tool_result`.
+
+| Run | Score | Out tok | Wall | Renderer code | Audio | Docs + API probing | Look / sheets | Render wait | Purity wait | Errors |
+|---|---|---|---|---|---|---|---|---|---|---|
+| movas-1 | FAIL strings | 100.7k | 24.4 min | 46k | 24k | 1.7k + 6.7k (image-bake prototype) | 6.5k, 96 s | 304 s (one failed 5-min render) | 138 s | 6 |
+| movas-2 | FAIL strings | 73.7k | 17.1 min | about 48k | 8k | 1.6k + 5.2k (throwing from `install`) | about 6k, 86 s | 149 s + second render from cache | 154 s | 3 |
+| movas-3 | PASS | 116.1k | 35.2 min | 71k | 10k | 4.3k + 2.7k probe, 12k cache diagnosis | 5.4k, 135 s | 770 s (two `rm -rf .work/cache` full renders, 320 + 274 s) | 69 s | 4 |
+| fframes-1 | PASS | 92.5k | 19.3 min | 50k | 6k | 0.8k docs, 26k before the first file (vendored source greps) | 0.9k | 311 s (cargo + frames) | none | 1 |
+| fframes-2 | PASS | 110.1k | 33.9 min (609 s idle gap) | 69k | 14k | 33k before the first file (`cargo doc`, source reads) | 1.0k | 160 s | none | 4 |
+| fframes-3 | PASS | 95.3k | 28.0 min | 55k | 15k | 23k before the first file | 0.1k | 811 s (one 600 s wait timeout) | none | 3 |
+
+Reading: movas reaches its first code faster. Its pre-code phase is 5 to 7k tokens, against 23 to 33k for fframes, where the agents dig API facts out of vendored source. movas then pays the same for the renderer. Audio is hand-synthesised in all six runs (6 to 24k), so it does not separate the arms. Purity cost 69 to 154 s per movas run and found 0 differing frames each time.
+
+## Findings beyond the text defaults
+
+1. **The cache served a stale master (movas-2).** At 780 s the agent edited `film/programs/scenes/s01.js` to shape the equation as one line. `look` showed the edit. The final render then logged `"framesDrawn": 0, "chunksDrawn": 0` (`.work/render2.log`), so the edit never reached `out/master.mp4`. Cause: `runtime/render.ts:186-193` hashes program directories by GL program name and skips `scenes/`. The `image` op key (`"sand" + F`) and the `gl` op params (`{f}`) do not change when code changes. Here the edit changed no glyph: the master crop at f1100 against the post-edit look crop gives a mean absolute difference of 0.65, which is encoder noise. So the stale cache did not change this score, but the same mechanism drops any program edit without a warning. movas-3 hit the same bug ("render cache ignored edits in imported modules"), deleted `.work/cache` by hand and paid two full no-cache renders.
+2. **`do` reported a false "clean".** movas-1 and movas-3 printed `DONE ... Checks clean` with every word inside one `image` or `gl` op. The words were invisible to `report`, `do` and the text checks. The tool already says "motion inside sand not checked". It says nothing about unchecked text.
+3. **The `gl` contract is undocumented.** All three RETROs ask for it. `./movas help gl` fails with `no scene gl` (movas-1, movas-2). movas-1 and movas-2 fell back to `image` + `bake`. movas-2 and movas-3 learned the `install` and `draw` arguments by throwing errors. movas-3 also found by trial that float FBOs need `EXT_color_buffer_float` (GL error 1286) and that the target is flipped against the video.
+4. **Media paths fail late.** `music bed file=audio/mix.wav` passes `check`, then the render fails on `stat '.../assets/audio/mix.wav'`. movas-1 lost a 5-minute render this way. movas-3's render failed the same way at 243 s.
+5. **Small ergonomics (all three runs).** `do` says `NOT DONE: there is no saved version` before the first `save`. The master goes to `.work/out/`, and each agent copied it to `out/` by hand. Each agent wrote its own contact-sheet script, and each hit sandbox errors writing it to the scratchpad. The render log shows no progress when stdout is not a TTY (movas-1 spent 5 polling calls). `look start+60f` fails with `no event start`, and movas-2 computed `$((f-24))` event offsets because the brief never says that `look 60` takes an absolute frame.
+6. **Unexplained parity match.** movas-1 and movas-2 scored exactly the same parity (y 0.92332, chroma 0.93616, worst frame 2150). movas-3 scored 0.963 and fframes 0.975 to 0.983. A match to 5 digits across two independent runs suggests a shared systematic term, perhaps in the WebGL or Canvas path. This is not investigated.
+
+## What makes fframes cheap to get right
+
+- **The defaults are right.** rustybuzz applies default OpenType features, contextual alternates included, so the spec's "default features" holds without a setting. fframes-1 wrote its own cmap+GPOS shaper, substituted the `.case` glyphs by hand for one line, and scored only 0.613 on `strings`.
+- **There is no hidden state.** A CPU float raster has no FBO orientation, extension or blend state, and no browser text defaults. The spec's formulas port line for line, and parity is the highest of the round (0.975 to 0.983).
+- **There is no cache.** Every render draws every frame, so a stale output cannot happen. It is slower and simpler.
+- fframes is not cheaper in tokens. Its median output is 95k against movas's 101k, and it spends 23 to 33k on API discovery. Its RETROs ask for the same things movas's do: a raw-pixel API, exposed shaping, audio defaults in the docs, and render progress.
+
+## Ranked generic improvements
+
+1. **Make every 2D context on the page shape like the text op.** In `page.js`, wrap `HTMLCanvasElement` and `OffscreenCanvas` `getContext("2d")` so a new context starts with the `setCtx` defaults: `fontKerning = "normal"` and `textRendering = "geometricPrecision"`. Evidence: movas-1 and movas-2 failed only `strings`, only on `s4.eq`, and only because their own `fillText` ran with Blink's default. movas-3 passed with the setting. Expected effect: removes the only failure in 2 of 3 cuts. This is a hypothesis until those cuts are re-rendered with the change. Why it is generic: a program that draws its own text gets the same shaping as the `text` op in any film. Cost: it can move pixels in films that rely on `auto`. Put `page.js` in the runtime key and run `purity`.
+2. **Hash all program code into the chunk key.** Add the `film/programs/` tree (`scenes/*.js` and every imported module) and the tool's `programs/` to `keyBase`. A finer import graph can come later. Evidence: movas-2 `render2.log` `framesDrawn 0` after an edit. movas-3 needed two manual cache wipes, about 10 min of no-cache renders and about 12k tokens of diagnosis. Expected effect: no silent stale master, and no manual `rm -rf .work/cache`, which saves about 5 to 10 min in runs that edit after a render. Why it is generic: any film whose pixels depend on program code. Cost: a program edit redraws everything, but the memory notes say that already happens on real edits.
+3. **Give programs movas's text, and let the checks see it.** Export from `lib.js` a `textCtx(ctx, o)` that applies `setCtx`, and a `shapeLine(text, o)` that returns pen positions of the line shaped once. The spec rule "per-glyph animations move glyphs from those positions" is a common motion-design need. Add a `say(id, text, box)` a program calls to register words it draws itself, so `report`, `do` and strings checks read them. Document all three in `programs.md` under "text inside a gl or image program". Evidence: all three movas runs hand-wrote text code (`main.js:94-139`, `s01.js:157-216`, `sand/text.js`). `programs.md:34` gives only a warning. Expected effect: right text by construction, plus check coverage for any shader-heavy film.
+4. **Say what was not checked.** When score text lines match no `text` op and no `html` `data-id` in the plan, `do` and `report` print "N of M text lines are drawn by no text op: words and boxes not checked" and never print "Checks clean". Evidence: `DONE ... Checks clean` in movas-1 and movas-3 with 0 visible words. Expected effect: no false confidence. It points the agent at its own text, the defect class that failed 2 of 3 cuts. Why it is generic: an honest coverage line in the style of "motion inside X not checked".
+5. **Document the `gl` program contract and make `help gl` work.** Cover the `install({gl, programs, extra, solved, fmt})` arguments, `programs[name] = {draw(params) | texture(params), track?}`, the target (RGBA8 FBO, y orientation against the video), the GL state a program must restore, and `EXT_color_buffer_float` for float targets. Add one 20-line float-pass example. Evidence: all three RETROs, two `help gl` failures, probe phases of 2.7 to 6.7k tokens and about 2 min each, and movas-3's error 1286 and flip debugging. Expected effect: about -3 to -7k tokens and -2 to -4 min per first cut. Fewer image-bake bypasses also keeps the `track` and cache paths in use.
+6. **Check media paths at `check` time, and resolve them from the film root as well as `assets/`.** Evidence: movas-1 (a 5-minute render lost) and movas-3. Expected effect: one failed full render fewer in 2 of 3 runs.
+7. **Remove ergonomic friction.**
+   - The first `do` with no saved version saves the baseline and continues. All three runs hit `NOT DONE`.
+   - `render` writes or copies to `out/` and takes a relative `--out`.
+   - `render` prints progress lines when stdout is not a TTY.
+   - `look 60 135 205 ...` puts any frame list on one sheet, and the brief says `look <n>` takes an absolute frame.
+
+   Evidence: all three runs. Expected effect: about 1 to 3k tokens and 2 to 5 turns per run.
+8. **Make `purity` cheaper.** It cost 69 to 154 s per run and caught nothing in all three runs. Keep it, because it guards a real bug class. Reuse the final render's raw-frame hashes (`--pixhash`) as its forward reference, or run it next to the render. Expected effect: about -30 to -60 s wall. This is the lowest priority.
+
+Not recommended from this evidence: a movas audio engine. All six runs synthesised the mix themselves, and movas muxed the mix at lag 0 and gain 0.999. A faster renderer is not recommended either: the renderer code, not the render, dominates tokens in both arms.
