@@ -172,7 +172,8 @@ const addedLines = (before: Solved, now: Solved): string[] => {
     const at = `${id} at f${e.frame} (${(e.frame / fps).toFixed(2)} s)`;
     if (!prev) return `  added: ${at}`;
     const db = +(e.beat - prev.beat).toFixed(3), ds = ((e.frame - prev.frame) / fps).toFixed(2);
-    return `  added: ${at}, ${beat ? `${db} beats (${ds} s)` : `${ds} s`} after ${prev.id} at f${prev.frame}`;
+    const beatForm = beat && db > 0 ? ` (as a beat offset: @${prev.id.slice(scene.length + 1)}+${db}b)` : "";
+    return `  added: ${at}, ${beat ? `${db} beats (${ds} s)` : `${ds} s`} after ${prev.id} at f${prev.frame}${beatForm}`;
   });
 };
 const fmt = (x: number) => String(Number(x.toFixed(4)));
@@ -1209,16 +1210,31 @@ const restsOf = (plan: any): Record<string, Rest> | null => {
   const r: Record<string, Rest> = {}; for (const x of ts) if (x?.id && Array.isArray(x.rest)) r[x.id] = { b: x.rest, t: String(x.text ?? "") }; return r;
 };
 /** Texts that rest somewhere else than in the version before, with their words unchanged: a layout the edit moved. */
-const textMoveLine = (before: any, now: any): string | null => {
-  const a = restsOf(before), b = restsOf(now); if (!a || !b) return null;
-  const moved: string[] = [];
+const textMoves = (before: any, now: any): { id: string; desc: string }[] => {
+  const a = restsOf(before), b = restsOf(now); if (!a || !b) return [];
+  const moved: { id: string; desc: string }[] = [];
   for (const [id, r1] of Object.entries(b)) {
     const r0 = a[id]; if (!r0 || r0.t !== r1.t) continue;
     const dx = Math.round(((r1.b[0] + r1.b[2]) - (r0.b[0] + r0.b[2])) / 2), dy = Math.round(((r1.b[1] + r1.b[3]) - (r0.b[1] + r0.b[3])) / 2);
-    if (Math.abs(dx) > 2 || Math.abs(dy) > 2) moved.push(`${id} ${dx ? `x ${signed(dx)}` : ""}${dx && dy ? " " : ""}${dy ? `y ${signed(dy)}` : ""} px`);
+    if (Math.abs(dx) > 2 || Math.abs(dy) > 2) moved.push({ id, desc: `${id} ${dx ? `x ${signed(dx)}` : ""}${dx && dy ? " " : ""}${dy ? `y ${signed(dy)}` : ""} px` });
   }
+  return moved;
+};
+/** The ids named by `--moves=<id>[,<id>...]`. */
+const movesFlag = (flags: Set<string>): Set<string> => {
+  const f = [...flags].find((x) => x.startsWith("--moves="));
+  return new Set(f ? f.slice("--moves=".length).split(",").map((x) => x.trim()).filter(Boolean) : []);
+};
+/** The moved texts the edit did not name: named by `--moves`, or (for a verb do) the edited line and its own key texts `<eid>.<key>`. */
+const unconfirmedMoves = (moved: { id: string }[], flags: Set<string>, own?: string): string[] => {
+  const named = movesFlag(flags);
+  return moved.map((m) => m.id).filter((id) => !named.has(id) && !(own && (id === own || id.startsWith(`${own}.`))));
+};
+const movesLine = (moved: { id: string; desc: string }[], unconfirmed: string[]): string | null => {
   if (!moved.length) return null;
-  return `  texts moved (words unchanged): ${moved.slice(0, 6).join(", ")}${moved.length > 6 ? `, and ${moved.length - 6} more` : ""}. Check that the note asks for each move.`;
+  const list = `${moved.slice(0, 6).map((m) => m.desc).join(", ")}${moved.length > 6 ? `, and ${moved.length - 6} more` : ""}`;
+  if (!unconfirmed.length) return `  texts moved (words unchanged, confirmed): ${list}.`;
+  return `  texts moved (words unchanged): ${list}. The edit did not name them. If the note asks for them, confirm with: ./movas do --moves=${unconfirmed.join(",")}. If not, put them back.`;
 };
 const SAVED_PIC = (ctx: DoCtx) => `${ctx.HERE}/.movas/saved-picture.json`;
 const keepSavedPicture = async (ctx: DoCtx, id: string | null, plan: any) => {
@@ -1459,7 +1475,9 @@ const finish = async (
   const { newD, newW } = res;
   const md = ctx.meaningDelta ? await ctx.meaningDelta() : null;
   const pur = await purityRows(purity);
-  const out: string[] = [`${(newD.length || md?.newValidated || pur.failed) ? "DONE WITH NEW DEFECTS" : "DONE"} ${run.scene}.${run.lid} ${what}`];
+  const moved = textMoves(picBefore, res.plan);
+  const movedUnc = unconfirmedMoves(moved, o.flags ?? new Set(), `${run.scene}.${run.lid}`);
+  const out: string[] = [`${(newD.length || md?.newValidated || pur.failed) ? "DONE WITH NEW DEFECTS" : movedUnc.length ? "DONE WITH UNCONFIRMED MOVES" : "DONE"} ${run.scene}.${run.lid} ${what}`];
   if (run.split) {
     const r = run.split.rejected;
     out.push(`  split: margin ${margin(run.split.margin)} px.${r ? ` Not taken: "${r.text}" margin ${margin(r.margin)} px. To take it: ./movas do ${run.scene}.${run.lid} "${r.text}"` : ""}`);
@@ -1469,7 +1487,7 @@ const finish = async (
   const kick = cost.kick;
   out.push(`  length: film ${run.before.durationFrames}f -> ${now.durationFrames}f (${signed(cost.frames)}f). ${cost.moved} events move, ${cost.phase} change bar phase, ${kick.length} leave the kick${kick.length ? `: ${kick.slice(0, 3).join(", ")}` : ""}`);
   { const sm = soundMoveLine(impact(run.before, now)); if (sm) out.push(sm); }
-  { const tm = textMoveLine(picBefore, res.plan); if (tm) out.push(tm); }
+  { const tm = movesLine(moved, movedUnc); if (tm) out.push(tm); }
   out.push(...addedLines(run.before, now));
   out.push(...progFix);
   // A verb edits only the score, so the bed is the saved one unless it was changed by hand since the save.
@@ -1498,7 +1516,7 @@ const finish = async (
   out.push(...dec.rows);
   if (frame1) out.push(`  ${frame1}`);
   if (prev) out.push(...prev);
-  const savedId = await saveIfClean(ctx, `do: ${run.scene}.${run.lid} ${what}`, res.an, newD.length + newW.length + (pur.failed ? 1 : 0), md?.newValidated);
+  const savedId = await saveIfClean(ctx, `do: ${run.scene}.${run.lid} ${what}`, res.an, newD.length + newW.length + (pur.failed ? 1 : 0) + (movedUnc.length ? 1 : 0), md?.newValidated);
   await keepSavedPicture(ctx, savedId, res.plan);
   if (savedId) out.push(`  saved: ${savedId}. The next do compares with this version.`);
   out.push("  undo: ./movas do undo");
@@ -1634,10 +1652,12 @@ const handReport = async (ctx: DoCtx, preview: boolean, flags: Set<string> = new
   const { newD, newW } = res;
   const md = ctx.meaningDelta ? await ctx.meaningDelta() : null;
   const pur = await purityRows(purity);
-  const out: string[] = [`${(newD.length || md?.newValidated || pur.failed) ? "DONE WITH NEW DEFECTS" : "DONE"} ${firstId} hand edits checked`];
+  const moved = textMoves(picBefore, res.plan);
+  const movedUnc = unconfirmedMoves(moved, flags);
+  const out: string[] = [`${(newD.length || md?.newValidated || pur.failed) ? "DONE WITH NEW DEFECTS" : movedUnc.length ? "DONE WITH UNCONFIRMED MOVES" : "DONE"} ${firstId} hand edits checked`];
   out.push(`  length: film ${before.durationFrames}f -> ${now.durationFrames}f (${signed(cost.frames)}f). ${cost.moved} events move, ${cost.phase} change bar phase, ${cost.kick.length} leave the kick${cost.kick.length ? `: ${cost.kick.slice(0, 3).join(", ")}` : ""}`);
   { const sm = soundMoveLine(i); if (sm) out.push(sm); }
-  { const tm = textMoveLine(picBefore, res.plan); if (tm) out.push(tm); }
+  { const tm = movesLine(moved, movedUnc); if (tm) out.push(tm); }
   out.push(...addedLines(before, now));
   // The plan's hashes cover display lists, not program code: after a program edit, what a program bakes into an image or draws in GL can change more frames.
   if (pic) out.push(progs
@@ -1660,7 +1680,7 @@ const handReport = async (ctx: DoCtx, preview: boolean, flags: Set<string> = new
   if (prev) out.push(...prev);
   // A clean DONE becomes the saved version, so the next do reports only the edits after it. With new defects or warnings
   // it does not: they would turn into known issues and stop being reported.
-  const savedId = await saveIfClean(ctx, `do: ${firstId}`, res.an, newD.length + newW.length + (pur.failed ? 1 : 0), md?.newValidated);
+  const savedId = await saveIfClean(ctx, `do: ${firstId}`, res.an, newD.length + newW.length + (pur.failed ? 1 : 0) + (movedUnc.length ? 1 : 0), md?.newValidated);
   await keepSavedPicture(ctx, savedId, res.plan);
   if (savedId) out.push(`  saved: ${savedId}. The next do compares with this version. ./movas undo goes back to the version before it.`);
   else out.push(`  undo: hand edits have no do undo. ./movas undo restores film/, film/programs included, from the last saved version.${newW.length && !newD.length ? " Not saved, since it has new warnings: ./movas save <msg> accepts them." : ""}`);

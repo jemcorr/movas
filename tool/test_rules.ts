@@ -428,6 +428,20 @@ export async function install({ extra }) {
     const h2 = await movas(d, ["do"]);
     return /picture: 0 of \d+ frames change\./.test(h2.out) && !h2.out.includes("another movas build") ? null : `second plain do: ${h2.text.slice(0, 500)}`;
   }],
+  ["do.unconfirmed-move", async () => {
+    // A hand edit moves one text (s01.p, top=200 to 260) and keeps its words: plain do does not confirm it and does not save; --moves=<ids> confirms them.
+    const d = await filmOf("debt", "unc"), path = `${d}/film/s01-notice.movas`;
+    for (const a of [["save"], ["do"]]) { const r = await movas(d, a); if (a[0] === "save" && !r.ok) return `save failed: ${r.text.slice(-300)}`; }
+    const before = await Deno.readTextFile(path);
+    if (!before.includes("top=200")) return "fixture has no top=200 on s01.p";
+    await Deno.writeTextFile(path, before.replace("top=200", "top=260"));
+    const h = await movas(d, ["do"]);
+    // The punch has two word groups, so both move: the line names both ids, and --moves names them all.
+    const id = /confirm with: \.\/movas do --moves=(\S+)\. If not/.exec(h.out)?.[1];
+    if (!id || !/^DONE WITH UNCONFIRMED MOVES /m.test(h.out) || !h.out.includes("--moves=")) return `want DONE WITH UNCONFIRMED MOVES and --moves=: ${h.text.slice(0, 500)}`;
+    const c = await movas(d, ["do", `--moves=${id}`]);
+    return /^DONE /m.test(c.out) && !/UNCONFIRMED/.test(c.out) && c.out.includes("confirmed") ? null : `want DONE with confirmed moves for ${id}: ${c.text.slice(0, 500)}`;
+  }],
   ["do.group-markup", async () => {
     // ` / ` or `*` on a text line is refused before any write; a punch line still takes its groups and accent.
     const d = await filmOf("debt", "grpmark"), path = `${d}/film/s01-notice.movas`;

@@ -10,6 +10,10 @@ While the version is 0.x, a minor bump may break the score syntax, the CLI or th
 
 - A quoted text may hold `{= expr }`. The compiler writes in its value, so a derived number is never typed by hand: `text eff "Ideal efficiency: {= round(100*(1-8^-0.4)) }%"` shows `Ideal efficiency: 56%`. A broken formula is a `text.formula` error.
 
+### Changed
+
+- `do` ends DONE WITH UNCONFIRMED MOVES when a text moved that the edit did not name, and does not save that version. `./movas do --moves=<ids>` confirms the named moves; the edited line's own texts are confirmed already. Before, the move was an info line and the version was saved.
+
 ## 0.4.2 (2026-11-29)
 
 ### Changed
